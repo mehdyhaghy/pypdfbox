@@ -138,10 +138,10 @@ def test_read_number_short_int_b0_28_signed_big_endian() -> None:
 
 def test_read_number_fixed_b0_255_decodes_signed_int_dot_fraction() -> None:
     parser = Type2CharStringParser("TestFont")
-    # 0x00 0x01 0x80 0x00 → integer 1, fraction 0x8000/65535 ≈ 0.5
+    # 0x00 0x01 0x80 0x00 → integer 1, fraction 0x8000/65536 = 0.5
     val, idx = parser.read_number(b"\x00\x01\x80\x00", 0, 255)
     assert idx == 4
-    assert val == pytest.approx(1.0 + 0x8000 / 65535.0, rel=1e-9)
+    assert val == pytest.approx(1.0 + 0x8000 / 65536.0, rel=1e-9)
 
 
 def test_read_number_fixed_b0_255_negative_integer_part() -> None:

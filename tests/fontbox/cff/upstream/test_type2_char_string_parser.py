@@ -1,6 +1,6 @@
 """Port of upstream ``Type2CharStringParserTest`` from
 ``fontbox/src/test/java/org/apache/fontbox/cff/Type2CharStringParserTest.java``
-(PDFBOX-6308: subroutine nesting limit)."""
+(PDFBOX-6308: subroutine nesting limit; PDFBOX-6344: fixed point operand)."""
 
 import pytest
 
@@ -31,6 +31,17 @@ def _create_subr_chain(length: int) -> list[bytes]:
     subrs = [bytes([SUBR_0 + i, CALLSUBR, RETURN]) for i in range(1, length)]
     subrs.append(bytes([NUMBER_100, NUMBER_100, RMOVETO, RETURN]))
     return subrs
+
+
+def test_fixed_point_operand() -> None:
+    # 255 followed by a 16.16 fixed point number: 0x00018000 = 1.5,
+    # 0xFFFE8000 = -1.5 (PDFBOX-6344)
+    char_string = bytes(
+        [255, 0x00, 0x01, 0x80, 0x00, 255, 0xFF, 0xFE, 0x80, 0x00, RMOVETO, ENDCHAR]
+    )
+    sequence = Type2CharStringParser("test").parse(char_string, [], None, None)
+    assert float(sequence[0]) == 1.5
+    assert float(sequence[1]) == -1.5
 
 
 def test_local_subr_calling_itself() -> None:

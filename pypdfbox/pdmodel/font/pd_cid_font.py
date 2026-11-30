@@ -21,6 +21,7 @@ _W2: COSName = COSName.get_pdf_name("W2")
 _CID_TO_GID_MAP: COSName = COSName.get_pdf_name("CIDToGIDMap")
 _IDENTITY: COSName = COSName.get_pdf_name("Identity")
 _W2_RANGE_EXPANSION_LIMIT: int = 4096
+_W_RANGE_EXPANSION_LIMIT: int = 65536
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,12 @@ class PDCIDFont(PDFont):
         self._parent = parent_type0_font
         # Lazy caches for parsed /W and /W2 tables (PDF 32000-1 §9.7.4.3).
         self._widths: dict[int, float] | None = None
+        # ``c1 c2 w`` ranges from /W, kept unexpanded like upstream's
+        # ``widthRanges`` (PDFBOX-6319: expanding a huge range ran out of
+        # memory). Single-CID widths win over ranges; the first matching
+        # range wins over later ones.
+        self._width_ranges: list[tuple[int, int, float]] = []
+        self._single_widths: dict[int, float] = {}
         self._widths2: dict[int, tuple[float, float, float]] | None = None
         self._w2_ranges: list[tuple[int, int, tuple[float, float, float]]] | None = (
             None
@@ -159,6 +166,7 @@ class PDCIDFont(PDFont):
 
     def set_w(self, arr: COSArray | None) -> None:
         self._widths = None
+        self._width_ranges = []
         self._clear_code_to_width()
         if arr is None:
             self._dict.remove_item(_W)
@@ -198,22 +206,53 @@ class PDCIDFont(PDFont):
         * ``c1 c2 w`` — every CID in the inclusive range ``c1..c2`` gets
           width ``w``.
 
+        Width lookups keep ``c1 c2 w`` ranges unexpanded, like upstream
+        (PDFBOX-6319), so single-CID widths win over ranges and the first
+        matching range wins. This map is a convenience view with the same
+        precedence; a range covering more than
+        ``_W_RANGE_EXPANSION_LIMIT`` CIDs is left out of it to keep a
+        malformed ``/W`` from exhausting memory.
+
         Result is cached on first call. Mutating ``/W`` after the cache is
         populated requires :meth:`clear_widths_cache`.
         """
         if self._widths is not None:
             return self._widths
-        widths: dict[int, float] = {}
+        return self._read_w()
+
+    def _read_w(self) -> dict[int, float]:
+        single: dict[int, float] = {}
+        ranges: list[tuple[int, int, float]] = []
         w = self.get_w()
         if w is not None:
-            self._parse_w_array(w, widths)
-        self._widths = widths
-        return widths
+            self._parse_w_array(w, single, ranges)
+        view: dict[int, float] = {}
+        for start, end, width in reversed(ranges):
+            if end - start < _W_RANGE_EXPANSION_LIMIT:
+                for cid in range(start, end + 1):
+                    view[cid] = width
+        view.update(single)
+        self._single_widths = single
+        self._width_ranges = ranges
+        self._widths = view
+        return view
+
+    def _get_explicit_width(self, cid: int) -> float | None:
+        """The ``/W`` width of ``cid``: a single-CID entry first, then
+        the first range that covers it; ``None`` when ``/W`` has neither."""
+        if self._widths is None:
+            self._read_w()
+        w = self._single_widths.get(cid)
+        if w is not None:
+            return w
+        for start, end, width in self._width_ranges:
+            if start <= cid <= end:
+                return width
+        return None
 
     def get_glyph_width(self, cid: int) -> float:
         """Width of ``cid`` in 1/1000 em, falling back to ``/DW`` when unmapped."""
-        widths = self.get_widths()
-        w = widths.get(cid)
+        w = self._get_explicit_width(cid)
         if w is not None:
             return w
         return self.get_default_width()
@@ -235,13 +274,10 @@ class PDCIDFont(PDFont):
         the constructor) but exposes a snake_case method on the Python
         side so callers that mutate ``/W`` directly on the dictionary can
         re-prime the lazy width cache without going through the
-        :meth:`set_w` setter. Returns the freshly-parsed map.
+        :meth:`set_w` setter. Returns the freshly-parsed map of single-CID
+        widths (see :meth:`get_widths`).
         """
-        widths: dict[int, float] = {}
-        w = self.get_w()
-        if w is not None:
-            self._parse_w_array(w, widths)
-        self._widths = widths
+        widths = self._read_w()
         self._clear_code_to_width()
         return widths
 
@@ -268,12 +304,17 @@ class PDCIDFont(PDFont):
     def clear_widths_cache(self) -> None:
         """Drop cached parsed ``/W`` and ``/W2`` tables."""
         self._widths = None
+        self._width_ranges = []
         self._clear_code_to_width()
         self._widths2 = None
         self._w2_ranges = None
 
     @staticmethod
-    def _parse_w_array(arr: COSArray, out: dict[int, float]) -> None:
+    def _parse_w_array(
+        arr: COSArray,
+        out: dict[int, float],
+        ranges: list[tuple[int, int, float]],
+    ) -> None:
         i = 0
         n = arr.size()
         while i < n:
@@ -303,9 +344,8 @@ class PDCIDFont(PDFont):
                     i += 3
                     continue
                 c2 = second.int_value()
-                w = third.float_value()
-                for cid in range(c, c2 + 1):
-                    out[cid] = w
+                if c2 >= c:
+                    ranges.append((c, c2, third.float_value()))
                 i += 3
             else:
                 # Upstream ``readWidths`` treats any non-array second entry
@@ -602,12 +642,20 @@ class PDCIDFont(PDFont):
         Mirrors upstream ``PDCIDFont.getAverageFontWidth``, summing in
         float like upstream.
         """
+        if self._widths is None:
+            self._read_w()
         total = 0.0
         count = 0
-        for width in self.get_widths().values():
+        for width in self._single_widths.values():
             if width > 0.0:
                 total = f32(total + width)
                 count += 1
+        # PDFBOX-6319: each positive range counts once per CID it covers.
+        for start, end, width in self._width_ranges:
+            if width > 0.0:
+                size = end - start + 1
+                total = f32(total + f32(size * width))
+                count += size
         average = f32(total / count) if count else 0.0
         if average <= 0.0 or math.isnan(average):
             average = float(self.get_default_width())
@@ -628,8 +676,7 @@ class PDCIDFont(PDFont):
         """``True`` when ``cid`` resolves to a non-zero advance — either
         explicitly via ``/W`` or via a non-zero ``/DW`` fallback.
         """
-        widths = self.get_widths()
-        w = widths.get(cid)
+        w = self._get_explicit_width(cid)
         if w is not None:
             return w > 0.0
         return self.get_default_width() > 0.0
@@ -778,7 +825,7 @@ class PDCIDFont(PDFont):
         program widths per PDFBOX-563).
         """
         cid = self.code_to_cid(code)
-        return cid in self.get_widths()
+        return self._get_explicit_width(cid) is not None
 
     # ---------- vertical displacement (PDF 32000-1 §9.7.4.3) ----------
 

@@ -5942,10 +5942,9 @@ class PDFTextStripper:
         beads there are ``2 * N + 1`` slots: slot ``i * 2 + 1`` holds glyphs
         inside bead ``i``, slot ``i * 2`` the glyphs left of or above bead
         ``i`` that did not land inside an earlier bead, and the last slot
-        everything else. Upstream flips each bead rectangle into the glyphs'
-        upper-left frame against the *media box* height and shifts it by the
-        cropbox corner, then tests ``getX()`` / ``getY()`` with the inclusive
-        ``PDRectangle.contains``.
+        everything else. Upstream moves each bead rectangle into the glyphs'
+        cropbox-relative, rotated, upper-left frame (PDFBOX-6340), then tests
+        ``getX()`` / ``getY()`` with the inclusive ``PDRectangle.contains``.
 
         Returns every slot in index order when ``keep_empty`` is set (as
         upstream iterates them), otherwise only the non-empty ones; an empty
@@ -5964,9 +5963,10 @@ class PDFTextStripper:
 
     @staticmethod
     def _bead_rectangles_java(page: PDPage) -> list[tuple[float, float, float, float] | None]:
-        """Upstream ``fillBeadRectangles``: each bead rectangle flipped into
-        the glyphs' upper-left frame against the media box height and shifted
-        by the cropbox corner; ``None`` for a bead without a rectangle."""
+        """Upstream ``fillBeadRectangles``: each bead rectangle moved into
+        the frame of ``TextPosition.get_x()`` / ``get_y()`` (relative to the
+        cropbox, rotated like the page, y=0 at the top), PDFBOX-6340;
+        ``None`` for a bead without a rectangle."""
         try:
             beads = page.get_thread_beads()
         except Exception:  # defensive: malformed /B
@@ -5974,16 +5974,30 @@ class PDFTextStripper:
         if not beads:
             return []
         try:
-            media_ury = _f32(float(page.get_media_box().get_upper_right_y()))
-        except Exception:  # defensive
-            media_ury = 0.0
-        try:
             crop = page.get_crop_box()
             crop_llx = _f32(float(crop.get_lower_left_x()))
             crop_lly = _f32(float(crop.get_lower_left_y()))
+            crop_w = _f32(float(crop.get_width()))
+            crop_h = _f32(float(crop.get_height()))
         except Exception:  # defensive: missing/odd CropBox
-            crop_llx = 0.0
-            crop_lly = 0.0
+            crop_llx = crop_lly = crop_w = crop_h = 0.0
+        try:
+            rotation = int(page.get_rotation())
+        except Exception:  # defensive
+            rotation = 0
+
+        def to_glyph(x: float, y: float) -> tuple[float, float]:
+            # upstream toGlyphCoordinates
+            cx = _f32(x - crop_llx)
+            cy = _f32(y - crop_lly)
+            if rotation == 90:
+                return cy, cx
+            if rotation == 180:
+                return _f32(crop_w - cx), cy
+            if rotation == 270:
+                return _f32(crop_h - cy), _f32(crop_w - cx)
+            return cx, _f32(crop_h - cy)
+
         rects: list[tuple[float, float, float, float] | None] = []
         for bead in beads:
             if bead is None:
@@ -5997,16 +6011,13 @@ class PDFTextStripper:
             if r is None:
                 rects.append(None)
                 continue
-            llx = _f32(float(r.get_lower_left_x()))
-            urx = _f32(float(r.get_upper_right_x()))
-            ury = _f32(media_ury - _f32(float(r.get_lower_left_y())))
-            lly = _f32(media_ury - _f32(float(r.get_upper_right_y())))
-            if crop_llx != 0 or crop_lly != 0:
-                llx = _f32(llx - crop_llx)
-                lly = _f32(lly - crop_lly)
-                urx = _f32(urx - crop_llx)
-                ury = _f32(ury - crop_lly)
-            rects.append((llx, lly, urx, ury))
+            x0, y0 = to_glyph(
+                _f32(float(r.get_lower_left_x())), _f32(float(r.get_lower_left_y()))
+            )
+            x1, y1 = to_glyph(
+                _f32(float(r.get_upper_right_x())), _f32(float(r.get_upper_right_y()))
+            )
+            rects.append((min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)))
         return rects
 
     @staticmethod

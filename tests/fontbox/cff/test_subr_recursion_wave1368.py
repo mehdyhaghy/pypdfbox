@@ -86,7 +86,7 @@ def test_subr_call_with_float_operand_raises() -> None:
     # throws ClassCastException for a Double; pypdfbox now raises TypeError
     # instead of returning None and leaving the float on the stack.
     gsi = [b"\xc8\x0b"]
-    # Push 1.0 (b0=255, 0x00010000 → 1 + 0/65535) then callgsubr.
+    # Push 1.0 (b0=255, 0x00010000 → 1 + 0/65536) then callgsubr.
     main = b"\xff\x00\x01\x00\x00\x1d\x0e"
     parser = Type2CharStringParser("F")
     with pytest.raises(TypeError):

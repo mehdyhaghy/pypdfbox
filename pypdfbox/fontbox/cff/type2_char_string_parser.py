@@ -313,7 +313,8 @@ class Type2CharStringParser:
                 msg = "Truncated Type 2 fixed operand"
                 raise ValueError(msg)
             value = int.from_bytes(data[i : i + 2], "big", signed=True)
-            fraction = int.from_bytes(data[i + 2 : i + 4], "big") / 65535.0
+            # 16.16 fixed point: the lower bytes are the fraction in units of 1/65536
+            fraction = int.from_bytes(data[i + 2 : i + 4], "big") / 65536.0
             return value + fraction, i + 4
         msg = f"Invalid Type 2 operand byte {b0:#x}"
         raise ValueError(msg)

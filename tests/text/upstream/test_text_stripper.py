@@ -538,3 +538,109 @@ def test_glyph_layout_din91379_form_actual_text() -> None:
     s = _strip_glyph_layout_fixture("GlyphLayoutDIN91379Form_ActualText.pdf")
     expected = _normalize_words("Test form for PDFBox glyph layout\n" + _LATIN_CHARS_DIN_91379)
     assert _normalize_words(s) == expected
+
+
+# ---------- PDFBOX-6339 / PDFBOX-6340 (PDFBox 3.0.9) ----------
+
+
+def test_surrogate_pair_in_right_to_left_text() -> None:
+    """PDFBOX-6339: a surrogate pair (here an emoji) in a right-to-left run
+    keeps its order when the run is reversed. Python strings index by code
+    point, so this guards against a regression rather than porting a fix."""
+    import io
+
+    from pypdfbox.cos import COSStream
+
+    buf = io.BytesIO()
+    doc = PDDocument()
+    try:
+        font = _helvetica()
+        page = PDPage()
+        cs = PDPageContentStream(doc, page)
+        try:
+            cs.begin_text()
+            cs.set_font(font, 12)
+            cs.new_line_at_offset(50, 700)
+            cs.show_text("abc")
+            cs.end_text()
+        finally:
+            cs.close()
+        doc.add_page(page)
+        # map "abc" to Hebrew alef, an emoji (U+1F600) and Hebrew bet, in
+        # visual order
+        cmap = (
+            "/CIDInit /ProcSet findresource begin\n"
+            "12 dict begin\n"
+            "begincmap\n"
+            "/CMapName /Test def\n"
+            "1 begincodespacerange <00> <FF> endcodespacerange\n"
+            "3 beginbfchar\n"
+            "<61> <05D0>\n"
+            "<62> <D83DDE00>\n"
+            "<63> <05D1>\n"
+            "endbfchar\n"
+            "endcmap\n"
+            "CMapName currentdict /CMap defineresource pop\n"
+            "end\n"
+            "end\n"
+        )
+        to_unicode = COSStream()
+        to_unicode.set_data(cmap.encode("ascii"))
+        font.get_cos_object().set_item(COSName.get_pdf_name("ToUnicode"), to_unicode)
+        doc.save(buf)
+    finally:
+        doc.close()
+    # reload so that the font reads the ToUnicode CMap
+    with PDDocument.load(buf.getvalue()) as reloaded:
+        assert _local_stripper().get_text(reloaded) == "ב😀א\n"
+
+
+def _show_rotated_text(cs, font, text: str, rotation: int, x: float, y: float) -> None:
+    """Show text rotated like the page, so that it is upright when the page
+    is displayed."""
+    import math
+
+    from pypdfbox.util.matrix import Matrix
+
+    cs.begin_text()
+    cs.set_font(font, 12)
+    cs.set_text_matrix(Matrix.get_rotate_instance(math.radians(rotation), x, y))
+    cs.show_text(text)
+    cs.end_text()
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_bead_with_crop_box_and_rotation(rotation: int) -> None:
+    """PDFBOX-6340: text inside a bead belongs to the bead's article when the
+    cropbox differs from the media box and the page is rotated."""
+    # points next to the bead (200 300 400 400), in the order in which they
+    # are displayed at the top for the rotations 0, 90, 180 and 270, e.g. a
+    # page rotated by 90 degrees shows its left side at the top
+    sides = [(250, 600), (40, 350), (250, 100), (450, 350)]
+    above = sides[rotation // 90]
+    below = sides[(rotation // 90 + 2) % 4]
+    doc = PDDocument()
+    try:
+        # upstream PDRectangle(x, y, width, height); ours takes the corners
+        page = PDPage(PDRectangle(0, 0, 600, 800))
+        page.set_crop_box(PDRectangle(20, 10, 580, 710))
+        page.set_rotation(rotation)
+        font = _helvetica()
+        cs = PDPageContentStream(doc, page)
+        try:
+            _show_rotated_text(cs, font, "BEFORE", rotation, above[0], above[1])
+            _show_rotated_text(cs, font, "IN", rotation, 250, 350)
+            _show_rotated_text(cs, font, "AFTER", rotation, below[0], below[1])
+        finally:
+            cs.close()
+        bead = PDThreadBead()
+        bead.set_rectangle(PDRectangle(200, 300, 400, 400))
+        page.set_thread_beads([bead])
+        doc.add_page(page)
+        local_stripper = _local_stripper()
+        local_stripper.set_article_start("[")
+        local_stripper.set_article_end("]")
+        # articles: before the bead, the bead, after the bead
+        assert local_stripper.get_text(doc) == "[BEFORE][IN][AFTER]\n"
+    finally:
+        doc.close()

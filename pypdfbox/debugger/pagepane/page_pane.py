@@ -514,7 +514,7 @@ class PagePane:
             y1 = int(x + offset_y)
         elif rotation == 180:
             x1 = int(width - x + offset_x)
-            y1 = int(y - offset_y)
+            y1 = int(y + offset_y)
         elif rotation == 270:
             x1 = int(width - y + offset_x)
             y1 = int(height - x + offset_y)

@@ -1,4 +1,5 @@
 import re
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from .pd_appearance_generator import PDAppearanceGenerator
@@ -347,18 +348,32 @@ class AppearanceGeneratorHelper:
 
     def calculate_font_size(self, font: Any, content_rect: Any) -> float:
         """Resolve a non-zero font size for ``content_rect``. Mirrors
-        upstream lines 888–957 — pypdfbox uses
-        :meth:`PDAppearanceGenerator._auto_size` for the same purpose."""
+        upstream ``calculateFontSize`` (3.0 branch, including
+        PDFBOX-6345) through
+        :meth:`PDAppearanceGenerator._calculate_font_size`, sizing the
+        current value. pypdfbox-only: a ``None`` font falls back to the
+        ``/DA`` font, then Helvetica."""
         if self._default_appearance is None:
             return self.DEFAULT_FONT_SIZE
         size = self._default_appearance.get_font_size()
         if size != 0:
             return float(size)
         try:
+            width = float(content_rect.get_width())
             height = float(content_rect.get_height())
         except AttributeError:
             return self.DEFAULT_FONT_SIZE
-        return PDAppearanceGenerator._auto_size(height)
+        if font is None:
+            with suppress(Exception):
+                font = self._default_appearance.get_font()
+        if font is None:
+            from pypdfbox.pdmodel.font.pd_font_factory import PDFontFactory
+            from pypdfbox.pdmodel.font.standard14_fonts import Standard14Fonts
+
+            font = PDFontFactory.create_default_font(Standard14Fonts.HELVETICA)
+        return PDAppearanceGenerator._calculate_font_size(
+            font, self._value, self.is_multi_line(), width, height
+        )
 
     @staticmethod
     def resolve_cap_height(font: Any) -> float:

@@ -311,8 +311,8 @@ def test_type2_read_number_fixed() -> None:
     parser = Type2CharStringParser("Test")
     raw = bytes([255, 0x00, 0x01, 0x80, 0x00])
     value, new_i = parser.read_number(raw, 1, 255)
-    # 1 + 0x8000/65535
-    assert abs(value - (1 + 0x8000 / 65535.0)) < 1e-9
+    # 1 + 0x8000/65536
+    assert abs(value - (1 + 0x8000 / 65536.0)) < 1e-9
     assert new_i == 5
 
 
