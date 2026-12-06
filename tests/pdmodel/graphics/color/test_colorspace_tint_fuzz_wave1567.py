@@ -417,7 +417,7 @@ def test_indexed_round_half_up_index() -> None:
 def test_indexed_hival_clamped_at_255_on_read() -> None:
     # get_hival never exceeds 255 (upstream readColorTable: min(hival,255)).
     idx = _indexed(PDDeviceRGB.INSTANCE, 300, bytes([0, 0, 0]))
-    assert idx.get_hival() == 255
+    assert idx._get_hival() == 255
 
 
 def test_indexed_truncated_lookup_shrinks_actual_max() -> None:

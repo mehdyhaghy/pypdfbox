@@ -89,7 +89,7 @@ def test_mesh_shading_fallback_paints_evaluated_color(monkeypatch: Any) -> None:
         _finish(renderer)
 
         assert renderer._image is not None
-        assert renderer._image.getpixel((0, 0)) == (64, 128, 255)
+        assert renderer._image.getpixel((0, 0)) == (63, 127, 255)
     finally:
         doc.close()
 

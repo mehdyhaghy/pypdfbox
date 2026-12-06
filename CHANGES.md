@@ -116,7 +116,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 ### XMP
 
-- **PDF/A extension definitions not validated.** `DomXmpParser` accepts undefined value types or fields where xmpbox raises `NoValueType`, and properties of custom extension namespaces stay untyped text.
+- **PDF/A extension validation in lenient mode.** Lenient `DomXmpParser` warns (`DeprecationWarning`) instead of raising on invalid PDF/A extension declarations that PDFBox rejects in both modes; strict mode only warns on a missing `pdfaSchema:property` Seq. Both raise in 3.0. Custom-namespace properties declared in a PDF/A extension are stored as plain values, not typed `DateType` / `DefinedStructuredType` fields.
 - **Struct namespaces declared.** `XmpSerializer` declares the namespace of structured-type fields (`stRef`, `stEvt`, `stVer`, `stJob`, `xmpGImg`, ...) on `rdf:RDF`; xmpbox 3.0.8 leaves these prefixes unbound, so its own parser rejects its output.
 - **Subset parser without `TypeMapping`.** Unknown schemas and unknown properties are kept instead of raising `NoSchema` or `InvalidType`; values are not type-checked; duplicate properties are last-write-wins; the `<?xpacket?>` envelope (start and end) is optional; cardinality mismatches report different error types; a whitespace-only simple value reads back as `""`.
 
@@ -198,6 +198,20 @@ porting history before 1.0.0 is in git history.
 - Fonts: `TTFParser.parse_table_headers` reads only the PostScript name, family and sub-family records of the `name` table (language 0 or en-US), like upstream's `NamingTable.readHeaders`, so a broken record it skips no longer fails the headers-only read.
 - Fonts: the fontTools subsetter (`TTFSubsetter`, `TrueTypeEmbedder.subset`) and the fonts loaded by `FSFontInfo` and `FileSystemFontProvider` read the `cmap` with the PDFBOX-6370 mapping limit, so a crafted cmap no longer stalls subsetting.
 - Parsing: the highest xref object number is recorded after loading the xref table (classic, stream and rebuilt), as upstream does. `COSDocument.get_objects_by_type` no longer counts unresolved references to free xref slots; its second pass covers only keys added to the xref table during the scan.
+- Parsing: `COSDocument.get_object_from_pool()` for a key the xref does not list resolves through the parser, as upstream does: in lenient mode the object is brute-forced from the file instead of resolving to `None`. In-memory documents and strict parses are unchanged.
+- Encryption: loading with a password derives the file key once. The parser prepares the security handler after reading the xref (upstream `prepareDecryption`) and hands it to the document, so `get_encryption().get_security_handler()` is the parser's handler. New `PDFParser.get_encryption()`.
+- Color: `PDIndexed.get_hival()` and `set_hival()` are deprecated and will be removed in 3.0 (PDFBox keeps `getHival()` private and has no `setHival`); internal code uses the new private `_get_hival()`.
+- Logical structure: `Revisions.get_object()` (and `get_object_at()`, iteration, `remove_at()`) returns the value as added, e.g. the typed `PDAttributeObject` from `PDStructureElement.get_attributes()`, instead of its `COSDictionary`, matching PDFBox.
+- XMP: `PdfaExtensionHelper.populate_schema_mapping()` is implemented: it validates PDF/A extension schema declarations (`RequiredProperty`, `NoValueType`, `InvalidPrefix`) and registers custom namespaces, property types and defined value types in the metadata's `TypeMapping`. Its default is now `strict_parsing=True`, as in PDFBox.
+- XMP: strict `DomXmpParser` (the default) rejects invalid PDF/A extension declarations (`NoValueType` / `RequiredProperty`) and undeclared fields of defined structured types (`NoType`), as PDFBox does, so `PDFAFlavour.from_document` returns `None` for such packets. Lenient mode keeps accepting the former with a `DeprecationWarning`.
+- Rendering: a zero or negative `Tf` font size (or ExtGState `/Font` size) is no longer skipped. Negative sizes render mirrored text and zero draws degenerate glyphs, as in PDFBox.
+- Rendering: a text clip collected under `Tr` 4-7 is applied at `ET` only if the rendering mode at `ET` is still a clip mode, as in PDFBox `endTextClip`.
+- Rendering: color bytes are quantized like Java. Fill and stroke colors round half up in single precision (`java.awt.Color`); shading colors, the image transfer function and inline-image color-space conversion truncate (`(int)(v*255)`); alpha, soft-mask and blend outputs round half up. Some colors shift by one step, for example gray 0.7 is now 179 and a 0.5 shading is now 127.
+- **Fix:** an incremental save of an encrypted document encrypts the appended strings and streams with the document's key; before, they were written in the clear and failed to load ("AES initialization vector not fully read", garbled RC4). Signature `/Contents` stays unencrypted (PDFBOX-6289).
+- Writing: a compressed save lists the xref stream's own object in its cross-reference data, so `/Size` is the xref stream's number + 1 (PDFBOX-6176, as in 3.0.8).
+- Writing: a full save sets the document's highest xref object number to the last number it used, and new objects are numbered from it, so objects added before a later save get fresh numbers. A compressed save keeps the numbers it gave to new objects on re-save, as upstream does.
+- Writing: replacing the data of a loaded encrypted stream (`set_data`, `set_raw_data`, `create_output_stream`) no longer makes a later save try to decrypt the new plaintext.
+- Parsing: an object referenced before the cross-reference was read (for example from a catalog that is the file's first object) resolves through the brute-force object-stream search after a lenient xref rebuild, as in PDFBox. Text extraction from such a file no longer returns an empty page.
 - Dependencies: lock file moves to cryptography 51.0.1 (floor unchanged).
 
 ### 2.6.2 (2026-11-23)

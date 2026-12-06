@@ -17,6 +17,8 @@ constants (``XPACKET_BAD_START`` etc.).
 
 from pathlib import Path
 
+import pytest
+
 from pypdfbox.xmpbox import (
     AdobePDFSchema,
     DomXmpParser,
@@ -287,24 +289,34 @@ def test_undefined_schema() -> None:
 
 def test_undefined_property_with_defined_schema() -> None:
     """Translated from upstream ``testUndefinedPropertyWithDefinedSchema``."""
-    raised, value = _try_parse_invalid("undefinedpropertyindefinedschema.xml")
-    if raised:
-        assert value.get_error_type() == (
-            XmpParsingException.ErrorType.NO_TYPE
-        )
-    else:
-        assert value is not None
+    data = (_FIXTURES / "invalidxmp" / "undefinedpropertyindefinedschema.xml").read_bytes()
+    with pytest.raises(XmpParsingException) as info:
+        DomXmpParser().parse(data)
+    assert info.value.get_error_type() == XmpParsingException.ErrorType.NO_TYPE
+    assert str(info.value) == (
+        "Type 'add:mailto' not defined in http://www.acme.com/ns/email/1/mailaddress/"
+    )
+    # Lenient mode accepts the undeclared field (checked against xmpbox 3.0.8).
+    lenient = DomXmpParser()
+    lenient.set_strict_parsing(False)
+    assert lenient.parse(data) is not None
 
 
 def test_undefined_structured_with_defined_schema() -> None:
     """Translated from upstream ``testUndefinedStructuredWithDefinedSchema``."""
-    raised, value = _try_parse_invalid("undefinedstructuredindefinedschema.xml")
-    if raised:
-        assert value.get_error_type() == (
-            XmpParsingException.ErrorType.NO_VALUE_TYPE
-        )
-    else:
-        assert value is not None
+    data = (
+        _FIXTURES / "invalidxmp" / "undefinedstructuredindefinedschema.xml"
+    ).read_bytes()
+    with pytest.raises(XmpParsingException) as info:
+        DomXmpParser().parse(data)
+    assert info.value.get_error_type() == XmpParsingException.ErrorType.NO_VALUE_TYPE
+    assert str(info.value) == "Type not defined : mailaddress"
+    # xmpbox 3.0.8 also rejects this in lenient mode; pypdfbox 2.x keeps
+    # accepting it there with a DeprecationWarning (raises in 3.0).
+    lenient = DomXmpParser()
+    lenient.set_strict_parsing(False)
+    with pytest.warns(DeprecationWarning, match="Type not defined : mailaddress"):
+        assert lenient.parse(data) is not None
 
 
 def test_rdf_about_found() -> None:

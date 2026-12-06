@@ -14,26 +14,38 @@ class Revisions[T]:
     revision_int, ...]``. The trailing ``revision_int`` is omitted on the
     PDF side when the revision is ``0``; newly-added entries keep both slots
     populated while existing compact arrays are read in place.
+
+    Values added through :meth:`add_object` / :meth:`set_object_at` are
+    returned as added (e.g. the typed :class:`PDAttributeObject` wrapper),
+    matching upstream's ``List<T>`` storage; entries that only exist in a
+    wrapped array come back as the raw COS object.
     """
 
     def __init__(self, array: COSArray | None = None) -> None:
         self._array: COSArray = array if array is not None else COSArray()
+        # Typed values keyed by the identity of their COS object. Lookups
+        # re-check ``_to_cos(value) is cos`` so a recycled ``id()`` can never
+        # resolve to a stale wrapper.
+        self._typed: dict[int, Any] = {}
 
     def add_object(self, value: T, revision_number: int = 0) -> None:
         if revision_number < 0:
             raise ValueError("Revision number must be > -1")
-        self._array.add(_to_cos(value))
+        self._array.add(self._remember(value))
         self._array.add(COSInteger.get(revision_number))
 
     def get_object_at(self, index: int) -> Any:
-        return self._array.get_object(self._entry_offset(index))
+        """Return the object at ``index``; same as :meth:`get_object`."""
+        return self._typed_value(self._array.get_object(self._entry_offset(index)))
 
     def get_object(self, index: int) -> Any:
         """Return the object at ``index``.
 
-        Mirrors upstream ``Revisions.getObject(int index)``. ``get_object_at``
-        is the older spelling kept for callers that already use it; this
-        alias matches the upstream signature directly.
+        Mirrors upstream ``Revisions.getObject(int index)``: the value as it
+        was added (the typed wrapper, such as a :class:`PDAttributeObject`
+        subclass, rather than its backing ``COSDictionary``).
+        ``get_object_at`` is the older spelling kept for callers that already
+        use it.
         """
         return self.get_object_at(index)
 
@@ -65,7 +77,7 @@ class Revisions[T]:
     def set_object_at(self, index: int, value: T) -> None:
         if index < 0 or index >= self.size():
             raise IndexError(index)
-        self._array.set(self._entry_offset(index), _to_cos(value))
+        self._array.set(self._entry_offset(index), self._remember(value))
 
     def set_revision_number_at(self, index: int, revision_number: int) -> None:
         if index < 0 or index >= self.size():
@@ -104,6 +116,7 @@ class Revisions[T]:
 
     def clear(self) -> None:
         self._array.clear()
+        self._typed.clear()
 
     def contains(self, value: Any) -> bool:
         return self.index_of(value) != -1
@@ -127,7 +140,7 @@ class Revisions[T]:
         if revision_offset is not None:
             self._array.remove_at(revision_offset)
         self._array.remove_at(object_offset)
-        return value
+        return self._typed_value(value)
 
     def to_cos_array(self) -> COSArray:
         return self._array
@@ -162,6 +175,18 @@ class Revisions[T]:
             for i in range(self.size())
         ]
         return "{" + "; ".join(parts) + "}"
+
+    def _remember(self, value: Any) -> COSBase:
+        cos = _to_cos(value)
+        if value is not cos:
+            self._typed[id(cos)] = value
+        return cos
+
+    def _typed_value(self, cos: Any) -> Any:
+        value = self._typed.get(id(cos))
+        if value is not None and _to_cos(value) is cos:
+            return value
+        return cos
 
     def _entry_offsets(self) -> list[int]:
         """Return raw COSArray offsets for objects in compact revision arrays."""

@@ -129,6 +129,13 @@ testpaths = ["tests"]
 # swap -- with ``pytest -m live_oracle`` (a -m on the command line
 # overrides this one).
 addopts = "-ra --strict-markers -m 'not live_oracle'"
+# Registered here rather than in tests/conftest.py so the markers are known
+# to every run from the repo root, including ``pytest -m live_oracle
+# archive/tests/...``, where tests/conftest.py is not loaded.
+markers = [
+    "serial: test must not run concurrently with other Tk tests (advisory; use ``pytest -m 'not serial'`` to deselect).",
+    "live_oracle: test shells out to Java PDFBox via ``tests/oracle/harness.py``. Applied automatically by tests/conftest.py and deselected by default; run with ``pytest -m live_oracle``.",
+]
 
 [tool.ruff]
 line-length = 100

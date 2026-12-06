@@ -2,6 +2,7 @@ import contextlib
 import io
 import logging
 import math
+import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
@@ -463,16 +464,51 @@ def _to_float(value: COSBase | None) -> float:
     return 0.0
 
 
+def _java_round(value: float) -> int:
+    """``Math.round``: round half up (toward positive infinity)."""
+    return math.floor(value + 0.5)
+
+
+_F32 = struct.Struct("<f")
+
+
+def _f32(value: float) -> float:
+    """Round a double to the nearest IEEE-754 single (Java ``(float)``)."""
+    return _F32.unpack(_F32.pack(value))[0]
+
+
 def _clamp_byte(v: float) -> int:
+    """Quantise a unit colour component the way ``java.awt.Color(float,
+    float, float)`` does: ``(int) (v * 255 + 0.5)`` evaluated in ``float``
+    arithmetic (``PageDrawer.getPaint`` passes ``float`` components). That
+    rounds half up, not half-to-even, and e.g. ``0.7`` lands on ``178.5``
+    in single precision (``179``) where a double product gives ``178.49…``."""
     if v <= 0.0:
         return 0
     if v >= 1.0:
         return 255
-    return int(round(v * 255.0))
+    return int(_f32(_f32(_f32(v) * 255.0) + 0.5))
+
+
+def _trunc_byte(v: float) -> int:
+    """Quantise a unit colour component by truncation, as upstream does for
+    shading colours (``ShadingContext.convertToRGB``), colour-space image
+    conversion (``PDSeparation`` / ``PDDeviceN`` ``toRGBImage``) and the
+    image transfer function (``PageDrawer.applyTransferFunction``):
+    ``(int) (v * 255)`` in ``float`` arithmetic."""
+    if v <= 0.0:
+        return 0
+    if v >= 1.0:
+        return 255
+    return int(_f32(_f32(v) * 255.0))
 
 
 def _rgb_bytes(r: float, g: float, b: float) -> tuple[int, int, int]:
     return (_clamp_byte(r), _clamp_byte(g), _clamp_byte(b))
+
+
+def _shading_rgb_bytes(r: float, g: float, b: float) -> tuple[int, int, int]:
+    return (_trunc_byte(r), _trunc_byte(g), _trunc_byte(b))
 
 
 _NAN = float("nan")
@@ -505,6 +541,15 @@ def _cmyk_to_rgb_bytes(c: float, m: float, y: float, k: float) -> tuple[int, int
     g = (1.0 - m) * (1.0 - k)
     b = (1.0 - y) * (1.0 - k)
     return _rgb_bytes(r, g, b)
+
+
+def _shading_cmyk_to_rgb_bytes(
+    c: float, m: float, y: float, k: float
+) -> tuple[int, int, int]:
+    r = (1.0 - c) * (1.0 - k)
+    g = (1.0 - m) * (1.0 - k)
+    b = (1.0 - y) * (1.0 - k)
+    return _shading_rgb_bytes(r, g, b)
 
 
 def _coerce_color_components(
@@ -2739,7 +2784,8 @@ class PDFRenderer(PDFStreamEngine):
             y = 0.0
         elif y > 1.0:
             y = 1.0
-        return int(round(y * 255.0))
+        # upstream ``applyTransferFunction``: ``(int) (f.eval(x) * 255)``
+        return _trunc_byte(y)
 
     def _apply_transfer_to_pil_image(
         self, pil_image: Image.Image
@@ -3139,7 +3185,9 @@ class PDFRenderer(PDFStreamEngine):
                 font_size = None
             if font_obj is not None:
                 self._gs.text_font = font_obj
-            if font_size is not None and font_size > 0.0:
+            # Upstream ``PDExtendedGraphicsState.copyIntoGraphicsState``
+            # copies the size unconditionally (0 and negative included).
+            if font_size is not None:
                 self._gs.text_font_size = float(font_size)
 
         # ---- /AIS (alpha-is-shape) — §11.6.4.3 ----
@@ -4121,7 +4169,7 @@ class PDFRenderer(PDFStreamEngine):
                 # Wave 1386 — /ca (non-stroke alpha) multiplies into the
                 # brush opacity.
                 fill_opacity = int(
-                    round(255.0 * max(0.0, min(1.0, self._gs.fill_alpha)))
+                    _java_round(255.0 * max(0.0, min(1.0, self._gs.fill_alpha)))
                 )
                 brush = aggdraw.Brush(
                     self._apply_transfer_to_rgb_bytes(self._gs.fill_rgb),
@@ -4186,7 +4234,7 @@ class PDFRenderer(PDFStreamEngine):
             width_px = 0.25
         # Wave 1386 — /CA (stroke alpha) multiplies into the pen opacity.
         stroke_opacity = int(
-            round(255.0 * max(0.0, min(1.0, self._gs.stroke_alpha)))
+            _java_round(255.0 * max(0.0, min(1.0, self._gs.stroke_alpha)))
         )
         # Wave 1428 — line cap (``J``), join (``j``), miter limit (``M``) and
         # dash (``d``) plumbed from the GS. Dash intervals scale by the same
@@ -5146,7 +5194,7 @@ class PDFRenderer(PDFStreamEngine):
             rgb = self._evaluate_shading_rgb(shading, 0.0)
             if rgb is None:
                 return
-            self._fill_mask_with_rgb(region_mask, _rgb_bytes(*rgb))
+            self._fill_mask_with_rgb(region_mask, _shading_rgb_bytes(*rgb))
             return
         # Unknown/uncreated subclass — same fallback.
         _log.debug(
@@ -5156,7 +5204,7 @@ class PDFRenderer(PDFStreamEngine):
         rgb = self._evaluate_shading_rgb(shading, 0.0)
         if rgb is None:
             return
-        self._fill_mask_with_rgb(region_mask, _rgb_bytes(*rgb))
+        self._fill_mask_with_rgb(region_mask, _shading_rgb_bytes(*rgb))
 
     def _shading_background_rgb(
         self, shading: Any
@@ -5195,7 +5243,7 @@ class PDFRenderer(PDFStreamEngine):
         ):
             rgb = self._convert_shading_output(shading, flat)
             if rgb is not None:
-                return _rgb_bytes(*rgb)
+                return _shading_rgb_bytes(*rgb)
         return self._function_output_to_rgb(flat, cs_name)
 
     def _evaluate_shading_rgb(
@@ -5373,7 +5421,7 @@ class PDFRenderer(PDFStreamEngine):
             if rgb is None:
                 ramp.append(fallback)
             else:
-                ramp.append(_rgb_bytes(*rgb))
+                ramp.append(_shading_rgb_bytes(*rgb))
         # Precompute the affine for inverse CTM application.
         ia, ib, ic, id_, ie, if_ = inv
         for py in range(canvas_h):
@@ -5476,7 +5524,7 @@ class PDFRenderer(PDFStreamEngine):
         for i in range(ramp_steps):
             t = domain_lo + (domain_hi - domain_lo) * (i / (ramp_steps - 1))
             rgb = self._evaluate_shading_rgb(shading, t)
-            ramp.append(_rgb_bytes(*rgb) if rgb is not None else (0, 0, 0))
+            ramp.append(_shading_rgb_bytes(*rgb) if rgb is not None else (0, 0, 0))
 
         ia, ib, ic, id_, ie, if_ = inv
         # Upstream constants (RadialShadingContext): x1x0, y1y0, r1r0, r0pow2,
@@ -5824,12 +5872,14 @@ class PDFRenderer(PDFStreamEngine):
             return (0, 0, 0)
         if cs_name == "DeviceGray" or len(out) == 1:
             g = float(out[0])
-            return _rgb_bytes(g, g, g)
+            return _shading_rgb_bytes(g, g, g)
         if cs_name == "DeviceCMYK" or len(out) == 4:
             c, m, y, k = (float(v) for v in out[:4])
-            return _cmyk_to_rgb_bytes(c, m, y, k)
+            return _shading_cmyk_to_rgb_bytes(c, m, y, k)
         padded = list(out) + [0.0, 0.0, 0.0]
-        return _rgb_bytes(float(padded[0]), float(padded[1]), float(padded[2]))
+        return _shading_rgb_bytes(
+            float(padded[0]), float(padded[1]), float(padded[2])
+        )
 
     # ---- Type 4 / Type 5 (free-form / lattice Gouraud triangle mesh) ----
 
@@ -7346,8 +7396,8 @@ class PDFRenderer(PDFStreamEngine):
         # Fast path — the five hot separable modes are elementwise and
         # are vectorised in float64 below. Each ``np.where`` reproduces
         # the corresponding ``_blend_scalar`` branch structure exactly
-        # (same arithmetic, same clamp, same round-half-to-even via
-        # ``np.rint``), so the 8-bit output is byte-identical to the
+        # (same arithmetic, same clamp, same Java round-half-up via
+        # ``floor(v + 0.5)``), so the 8-bit output is byte-identical to the
         # former per-pixel loop. Any other name (Exclusion / Multiply /
         # Screen / Darken / Lighten / Difference, or an unknown /
         # monkeypatched mode) falls through to the exact scalar loop so
@@ -7401,7 +7451,7 @@ class PDFRenderer(PDFStreamEngine):
                         b + (2.0 * s - 1.0) * (d - b),
                     )
             v = np.clip(v, 0.0, 1.0)
-            out_arr = np.rint(v * 255.0).astype(np.uint8)
+            out_arr = np.floor(v * 255.0 + 0.5).astype(np.uint8)
             return Image.fromarray(out_arr, "L")
 
         # Fallback — exact per-pixel scalar loop for every other mode.
@@ -7419,7 +7469,7 @@ class PDFRenderer(PDFStreamEngine):
                     v_s = 0.0
                 elif v_s > 1.0:
                     v_s = 1.0
-                od[x, y] = int(round(v_s * 255.0))
+                od[x, y] = int(v_s * 255.0 + 0.5)
         return out
 
     @staticmethod
@@ -7611,9 +7661,9 @@ class PDFRenderer(PDFStreamEngine):
                 cr = 0.0 if cr < 0.0 else min(cr, 1.0)
                 cgc = 0.0 if cgc < 0.0 else min(cgc, 1.0)
                 cbc = 0.0 if cbc < 0.0 else min(cbc, 1.0)
-                rd[x, y] = int(round(cr * 255.0))
-                gd[x, y] = int(round(cgc * 255.0))
-                bd_out[x, y] = int(round(cbc * 255.0))
+                rd[x, y] = int(cr * 255.0 + 0.5)
+                gd[x, y] = int(cgc * 255.0 + 0.5)
+                bd_out[x, y] = int(cbc * 255.0 + 0.5)
         return out_r, out_g, out_b
 
     @staticmethod
@@ -8131,7 +8181,7 @@ class PDFRenderer(PDFStreamEngine):
                 out = fn.eval([i / 255.0])
                 v = float(out[0]) if out else i / 255.0
                 v = max(0.0, min(1.0, v))
-                lut.append(int(round(v * 255.0)))
+                lut.append(_java_round(v * 255.0))
         except Exception:
             return None
         return lut
@@ -8296,7 +8346,7 @@ class PDFRenderer(PDFStreamEngine):
         if group_alpha < 1.0:
             bands = group_canvas.split()
             scaled_alpha = bands[3].point(
-                lambda v, _a=group_alpha: round(v * _a)
+                lambda v, _a=group_alpha: _java_round(v * _a)
             )
             group_canvas = Image.merge(
                 "RGBA", (bands[0], bands[1], bands[2], scaled_alpha)
@@ -8763,8 +8813,8 @@ class PDFRenderer(PDFStreamEngine):
         if ca >= 1.0:
             return alpha
         if alpha is None:
-            return Image.new("L", size, round(255.0 * ca))
-        return alpha.point(lambda v, _a=ca: round(v * _a))
+            return Image.new("L", size, _java_round(255.0 * ca))
+        return alpha.point(lambda v, _a=ca: _java_round(v * _a))
 
     def _paste_image(
         self,
@@ -9247,9 +9297,9 @@ class PDFRenderer(PDFStreamEngine):
                     pixels[out + 1] = 0
                     pixels[out + 2] = 0
                 else:
-                    pixels[out] = _clamp_byte(float(rgb_floats[0]))
-                    pixels[out + 1] = _clamp_byte(float(rgb_floats[1]))
-                    pixels[out + 2] = _clamp_byte(float(rgb_floats[2]))
+                    pixels[out] = _trunc_byte(float(rgb_floats[0]))
+                    pixels[out + 1] = _trunc_byte(float(rgb_floats[1]))
+                    pixels[out + 2] = _trunc_byte(float(rgb_floats[2]))
                 out += 3
         except Exception as exc:
             _log.debug(
@@ -9296,8 +9346,11 @@ class PDFRenderer(PDFStreamEngine):
         # mode in {4, 5, 6, 7}, the union of those glyph outlines becomes
         # an addition to the current clipping path. We intersect with any
         # existing GS clip so subsequent paint operators are clipped to
-        # the union of all such glyph outlines.
-        if self._text_clip_paths:
+        # the union of all such glyph outlines. Upstream ``endTextClip``
+        # applies the buffered clip only if the rendering mode at ``ET``
+        # is still a clip mode (``renderingMode.isClip()``), so
+        # ``7 Tr ... 0 Tr ET`` discards the collected outlines.
+        if self._text_clip_paths and self._gs.text_rendering_mode >= 4:
             self._commit_text_clip()
         self._text_clip_paths = []
 
@@ -9397,7 +9450,7 @@ class PDFRenderer(PDFStreamEngine):
         group_alpha = max(0.0, min(1.0, saved_fill_alpha))
         bands = layer.split()
         if group_alpha < 1.0:
-            scaled_alpha = bands[3].point(lambda v: int(round(v * group_alpha)))
+            scaled_alpha = bands[3].point(lambda v: _java_round(v * group_alpha))
             layer = Image.merge(
                 "RGBA", (bands[0], bands[1], bands[2], scaled_alpha)
             )
@@ -9674,7 +9727,11 @@ class PDFRenderer(PDFStreamEngine):
         byte per code. Standard 14 / non-TTF / un-resolvable glyphs degrade
         to a small placeholder rectangle so the page still completes."""
         font = self._gs.text_font
-        if font is None or self._gs.text_font_size <= 0:
+        # Upstream ``PDFStreamEngine.showText`` has no font-size guard: a
+        # negative ``Tf`` size renders mirrored glyphs (and advances
+        # backwards) and a size of 0 draws degenerate, invisible glyphs
+        # that still contribute (empty) text-clip outlines.
+        if font is None:
             return
 
         # Type 3 fonts (PDF 32000-1 §9.6.5): each glyph is a /CharProcs
@@ -10670,7 +10727,7 @@ class PDFRenderer(PDFStreamEngine):
         width_px = device_width if ctm_scale <= 0.0 else device_width / ctm_scale
         # Wave 1386 — /CA (stroke alpha) — fold into the pen opacity.
         stroke_opacity = int(
-            round(255.0 * max(0.0, min(1.0, self._gs.stroke_alpha)))
+            _java_round(255.0 * max(0.0, min(1.0, self._gs.stroke_alpha)))
         )
         return aggdraw.Pen(
             self._gs.stroke_rgb,
@@ -10692,7 +10749,7 @@ class PDFRenderer(PDFStreamEngine):
         on ``_GState`` but never consumed by the per-glyph paint path).
         """
         fill_opacity = int(
-            round(255.0 * max(0.0, min(1.0, self._gs.fill_alpha)))
+            _java_round(255.0 * max(0.0, min(1.0, self._gs.fill_alpha)))
         )
         return aggdraw.Brush(fill_rgb, opacity=fill_opacity)
 

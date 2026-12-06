@@ -236,6 +236,24 @@ class _XrefEntryLoader:
         return self._parser._offset_loader(entry.offset, obj, True)
 
 
+class _MissingObjectLoader:
+    """Lazy loader for a pooled key with no in-use xref entry: the lenient
+    brute-force fallback of upstream ``COSParser.parseObjectDynamically``.
+    Installed on the ``COSDocument`` so ``get_object_from_pool`` backs every
+    new placeholder with the parser, as upstream's ``COSObject(key, parser)``
+    does."""
+
+    __slots__ = ("_parser",)
+
+    def __init__(self, parser: PDFParser) -> None:
+        self._parser = parser
+
+    def __call__(self, obj: COSObject) -> COSBase | None:
+        return self._parser._resolve_missing_object(
+            COSObjectKey(obj.get_object_number(), obj.get_generation_number())
+        )
+
+
 class PDFParser:
     """
     Top-level PDF document parser.
@@ -302,6 +320,10 @@ class PDFParser:
         # trailer's ``/Encrypt`` is in scope. Reused for every subsequent
         # xref-stream object in the chain.
         self._security_handler: Any | None = None
+        # The ``PDEncryption`` the handler above was prepared against. Mirrors
+        # upstream ``COSParser.encryption``; the Loader hands both to the
+        # ``PDDocument`` so the file key is derived once.
+        self._encryption: Any | None = None
         # Set to ``True`` whenever the parser observes an indirect object
         # whose dictionary advertises ``/Type /XRef`` while the document
         # carries an ``/Encrypt`` entry. Diagnostic surface for callers
@@ -586,6 +608,11 @@ class PDFParser:
             if section_type is XrefType.STREAM:
                 self._document.set_is_xref_stream(True)
         self.populate_document()
+        # Upstream ``COSParser.retrieveTrailer`` calls ``prepareDecryption``
+        # once the whole xref is known, so the /Encrypt dictionary and any
+        # indirect /CF entries resolve. Xref streams are never encrypted
+        # (PDF 32000-1 §7.6.1), so nothing during the walk needs the handler.
+        self._prepare_security_handler_if_needed()
         if full_rebuild:
             # Upstream BruteForceParser.searchForTrailerItems (driven by
             # rebuildTrailer) eagerly DEREFERENCES every recovered object
@@ -1125,10 +1152,10 @@ class PDFParser:
     # ---------- early-decryption surface (PDF 1.5+ encrypted xref streams) ----------
 
     def set_password(self, password: str | bytes | None) -> None:
-        """Stage a password so the parser can instantiate a security
-        handler the moment the trailer's ``/Encrypt`` becomes available.
-        Required for documents whose xref *itself* is an encrypted stream
-        — the handler must decipher the body before entries can be parsed.
+        """Stage a password so the parser prepares the security handler
+        once the xref is known, as upstream ``COSParser.prepareDecryption``
+        does. ``Loader.load_pdf`` hands that handler to the ``PDDocument``,
+        so the file key is derived once.
 
         Pass ``None`` (the default) to keep the legacy flow where loading
         finishes first and ``PDDocument.decrypt`` walks the pool to attach
@@ -1142,8 +1169,17 @@ class PDFParser:
     def get_security_handler(self) -> Any | None:
         """Return the security handler instantiated by the eager-decrypt
         path (see :meth:`set_password`), or ``None`` when no password was
-        supplied or the document is not encrypted."""
+        supplied or the document is not encrypted. The Loader hands this
+        instance to the ``PDDocument``, so it is also the document's
+        ``get_encryption().get_security_handler()``."""
         return self._security_handler
+
+    def get_encryption(self) -> Any | None:
+        """Return the ``PDEncryption`` the security handler was prepared
+        against, or ``None`` when no handler was prepared. Mirrors upstream
+        ``COSParser.getEncryption()``, whose instance ``PDFParser.parse``
+        hands to the document via ``setEncryptionDictionary``."""
+        return self._encryption
 
     def has_encrypted_xref_streams(self) -> bool:
         """``True`` when the parser saw at least one xref-stream object in
@@ -1154,8 +1190,8 @@ class PDFParser:
     def _prepare_security_handler_if_needed(self) -> Any | None:
         """If the trailer carries ``/Encrypt`` and a password has been
         staged via :meth:`set_password`, build (and cache) a
-        ``StandardSecurityHandler`` ready to decipher subsequent xref-stream
-        bodies / objects. Returns the cached handler on subsequent calls."""
+        ``StandardSecurityHandler`` ready to decipher the document's
+        objects. Returns the cached handler on subsequent calls."""
         if self._security_handler is not None:
             return self._security_handler
         if self._password is None:
@@ -1168,7 +1204,22 @@ class PDFParser:
         # ``populate_document`` runs after the xref chain is fully walked.
         # Resolve it manually here so the handler can stand up before any
         # downstream xref-stream body is touched.
-        enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)  # type: ignore[attr-defined]
+        encrypt_ref = trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        if isinstance(encrypt_ref, COSObject) and encrypt_ref.has_loader():
+            # Pool populated: resolve like upstream's
+            # ``document.getEncryptionDictionary()``.
+            enc_dict = encrypt_ref.get_object()
+        else:
+            enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)  # type: ignore[attr-defined]
+            # Pin the dictionary just read into the pooled reference so the
+            # document's /Encrypt is this very instance; the handler and its
+            # ``PDEncryption`` are handed to the ``PDDocument``.
+            if (
+                isinstance(encrypt_ref, COSObject)
+                and not encrypt_ref.is_dereferenced()
+                and isinstance(enc_dict, COSDictionary)
+            ):
+                encrypt_ref.set_object(enc_dict)
         if not isinstance(enc_dict, COSDictionary):
             return None
         # Local imports — pdfparser must not depend on pdmodel at import
@@ -1208,6 +1259,7 @@ class PDFParser:
             StandardDecryptionMaterial(password_material),
         )
         self._security_handler = handler
+        self._encryption = encryption
         return handler
 
     def _resolve_dict_entry(
@@ -1532,11 +1584,6 @@ class PDFParser:
                             "failed to parse hybrid /XRefStm at offset %d",
                             stm_obj.value,
                         )
-            # Once the trailer has been merged, eagerly stand up the
-            # security handler if the caller staged a password — the next
-            # iteration of /Prev may land on an xref STREAM, and that
-            # body has to be deciphered before its entries decode.
-            self._prepare_security_handler_if_needed()
         else:
             # PDF 1.5+ xref-stream (an indirect object whose dict carries
             # /Type /XRef and whose body holds packed xref entries).
@@ -1551,19 +1598,16 @@ class PDFParser:
         predictor — are unwound), and register one xref entry per packed
         record.
 
-        Also doubles as the early-decryption surface: when the stream
-        dictionary carries ``/Encrypt`` (which can only happen in a
-        hybrid layout, since the stream itself can't reference the
-        document's own /Encrypt), or when the trailer of a previous
-        section already had it, the staged password (see
-        :meth:`set_password`) is used to attach a security handler to
-        the stream before the body is decoded.
+        Xref streams are never encrypted (PDF 32000-1 §7.6.1), so the body
+        decodes without a security handler; the parser prepares one with the
+        staged password (see :meth:`set_password`) once the whole xref is
+        known.
 
         ``is_hybrid=True`` is the PDF 1.5 hybrid path (xref stream
         supplementing a traditional xref table within the same section).
-        In that mode we skip the trailer-set / encrypt-bootstrap branches
-        — the traditional table already supplied them — and only add the
-        stream's entries to the current section."""
+        In that mode we skip the trailer-set branch (the traditional table
+        already supplied the trailer) and only add the stream's entries to
+        the current section."""
         # Reset cursor to the indirect-object header and parse the
         # ``n g obj`` line + dictionary + ``stream`` body.
         self._src.seek(offset)
@@ -1641,16 +1685,6 @@ class PDFParser:
         # because ``_prepare_security_handler_if_needed`` resolves
         # ``/Encrypt`` through the resolver to grab its dict.
         self._decode_xref_stream_entries(stream)
-        if is_hybrid:
-            return
-        # Now that entries are registered, eagerly stand up the security
-        # handler if /Encrypt is in scope and a password was staged. The
-        # handler isn't used to decrypt THIS stream (xref streams are
-        # exempt — see set_skip_encryption above), but it must exist
-        # before subsequent /Prev-chained sections or downstream pool
-        # objects are touched.
-        if stream.contains_key(COSName.ENCRYPT):  # type: ignore[attr-defined]
-            self._prepare_security_handler_if_needed()
 
     def _decode_xref_stream_entries(self, stream: COSStream) -> None:
         """Decode an xref stream's body and register one xref entry per
@@ -2127,6 +2161,8 @@ class PDFParser:
             self._cos_parser.set_missing_object_resolver(
                 self._resolve_missing_object
             )
+        if self._lenient:
+            self._document._missing_object_loader = _MissingObjectLoader(self)
 
     def _resolve_missing_object(self, key: COSObjectKey) -> COSBase | None:
         """Brute-force-resolve a referenced object that the consolidated xref

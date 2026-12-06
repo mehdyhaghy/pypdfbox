@@ -32,6 +32,12 @@ from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
 
+# set_hival is deprecated (no PDFBox counterpart); these tests still
+# pin its 2.x behavior.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:PDIndexed.set_hival:DeprecationWarning"
+)
+
 # ---------- helpers ----------
 
 
@@ -59,7 +65,7 @@ def test_create_factory_round_trip() -> None:
     palette = bytes.fromhex("AA1166112233000000FEDC014561FEDC34DA")
     cs = PDIndexed.create(base, hival, palette)
     assert cs.get_name() == "Indexed"
-    assert cs.get_hival() == 5
+    assert cs._get_hival() == 5
     assert cs.get_base_color_space() is base
     # Lookup data should round-trip verbatim.
     data = cs.get_lookup_data()
@@ -106,18 +112,18 @@ def test_create_factory_returns_indexed_array_form() -> None:
 
 def test_hival_round_trip() -> None:
     cs = _indexed(15, b"\x00" * 48)
-    assert cs.get_hival() == 15
+    assert cs._get_hival() == 15
 
 
 def test_hival_clamped_to_255() -> None:
     """A hival > 255 is clamped on read (PDF spec maximum)."""
     cs = _indexed(300, b"\x00" * 256 * 3)
-    assert cs.get_hival() == 255
+    assert cs._get_hival() == 255
 
 
 def test_hival_negative_clamped_to_zero() -> None:
     cs = _indexed(-5, b"\x00" * 3)
-    assert cs.get_hival() == 0
+    assert cs._get_hival() == 0
 
 
 def test_set_hival_invalidates_cache() -> None:
@@ -135,7 +141,7 @@ def test_set_high_value_removed_in_4_0() -> None:
     cs = _indexed(0, b"\xff\x00\x00")
     assert not hasattr(cs, "set_high_value")
     cs.set_hival(5)
-    assert cs.get_hival() == 5
+    assert cs._get_hival() == 5
 
 
 # ---------- /Lookup string vs stream ----------

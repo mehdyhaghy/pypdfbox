@@ -130,3 +130,61 @@ def test_zero_area_text_clip_clips_everything() -> None:
     ])
     img = _render(pdf)
     assert img.getcolors(1 << 16) == [(200 * 200, (255, 255, 255))]
+
+
+def _text_pdf(content: bytes) -> bytes:
+    return _build_pdf([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        _stream(b"", content),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ])
+
+
+def _ink_bbox(img: Image.Image) -> tuple[int, int, int, int] | None:
+    return img.convert("L").point(lambda v: 255 if v < 250 else 0).getbbox()
+
+
+def test_negative_font_size_draws_mirrored_text() -> None:
+    # The jar draws "AB" rotated 180 degrees about the text origin
+    # (120, 120): ink bbox (42, 80, 119, 123), left of and below it.
+    img = _render(_text_pdf(b"BT /F1 -60 Tf 120 120 Td (AB) Tj ET"))
+    bbox = _ink_bbox(img)
+    assert bbox is not None
+    left, top, right, bottom = bbox
+    assert right <= 122 and top >= 78
+    assert left < 60 and bottom > 110
+
+
+def test_zero_font_size_draws_nothing() -> None:
+    img = _render(_text_pdf(b"BT /F1 0 Tf 120 120 Td (AB) Tj ET"))
+    assert _ink_bbox(img) is None
+
+
+def test_zero_font_size_clip_glyph_clips_everything() -> None:
+    img = _render(_text_pdf(
+        b"BT /F1 0 Tf 7 Tr 50 50 Td (W) Tj ET 0 0 1 rg 0 0 200 200 re f"
+    ))
+    assert img.getbbox() is not None  # white page, not black
+    assert _ink_bbox(img) is None
+
+
+def test_text_clip_dropped_when_mode_leaves_clip_before_et() -> None:
+    # ``7 Tr ... 0 Tr ET``: the jar paints the whole page blue.
+    img = _render(_text_pdf(
+        b"BT /F1 80 Tf 7 Tr 30 50 Td (W) Tj 0 Tr ET 0 0 1 rg 0 0 200 200 re f"
+    ))
+    assert img.getpixel((5, 5)) == (0, 0, 255)
+    assert img.getpixel((195, 195)) == (0, 0, 255)
+
+
+def test_text_clip_kept_when_mode_is_clip_at_et() -> None:
+    img = _render(_text_pdf(
+        b"BT /F1 80 Tf 7 Tr 30 50 Td (W) Tj 0 Tr 4 Tr ET "
+        b"0 0 1 rg 0 0 200 200 re f"
+    ))
+    assert img.getpixel((5, 5)) == (255, 255, 255)
+    bbox = _ink_bbox(img)
+    assert bbox is not None and bbox[2] - bbox[0] < 100
