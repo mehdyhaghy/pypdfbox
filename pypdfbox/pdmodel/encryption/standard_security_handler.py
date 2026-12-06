@@ -1055,8 +1055,8 @@ class StandardSecurityHandler(SecurityHandler):
         password = decryption_material.get_password_bytes(revision) or b""
 
         if revision >= 5:
-            oe = encryption.get_oe()
-            ue = encryption.get_ue()
+            oe = encryption.get_owner_encryption_key()
+            ue = encryption.get_user_encryption_key()
             perms = encryption.get_perms()
             # Only /O and /U are mandatory to *attempt* authentication; the
             # role-specific encryption key (/OE for owner, /UE for user) is
@@ -1078,9 +1078,13 @@ class StandardSecurityHandler(SecurityHandler):
             self.set_encryption_key(key)
             # Algorithm 13 — verify /Perms. Upstream merely warns on mismatch
             # since some encoders mis-emit the field; we do the same so we
-            # stay tolerant of buggy producers (PDFBox parity).
-            if perms is not None and len(perms) == 16 and not self._validate_perms_r5_r6(
-                key, perms, self._permissions, self._encrypt_metadata
+            # stay tolerant of buggy producers (PDFBox parity). A /Perms that
+            # is not a whole number of AES blocks fails the ECB decrypt and
+            # raises, as upstream ``validatePerms`` does.
+            if perms is not None:
+                _check_block_length(perms)
+            if perms is not None and len(perms) >= 16 and not self._validate_perms_r5_r6(
+                key, perms[:16], self._permissions, self._encrypt_metadata
             ):
                 _LOG.warning(
                     "Verification of /Perms failed — using /P from "
@@ -1731,8 +1735,13 @@ class StandardSecurityHandler(SecurityHandler):
         """
         file_key = self.get_encryption_key() or b""
         perms = encryption.get_perms()
-        if perms is None or len(perms) != 16:
+        if perms is None:
             return
+        # Upstream's ECB ``doFinal`` rejects a partial block (IOException).
+        _check_block_length(perms)
+        if len(perms) < 16:
+            return
+        perms = perms[:16]
         plain = self._decrypt_perms_r5_r6(file_key, perms)
         if len(plain) != 16:
             _LOG.warning("Verification of permissions failed (cannot decrypt)")
@@ -1848,7 +1857,8 @@ class StandardSecurityHandler(SecurityHandler):
                 u[:48],
                 revision,
             )
-            return _aes_cbc_no_padding_decrypt(inter, b"\x00" * 16, oe[:32])
+            # Upstream decrypts all of /OE, so a partial block raises.
+            return _aes_cbc_no_padding_decrypt(inter, b"\x00" * 16, bytes(oe))[:32]
 
         # User: hash(password || UVS) compared to U[0:32].
         user_validation_salt = u[32:40]
@@ -1864,7 +1874,8 @@ class StandardSecurityHandler(SecurityHandler):
             inter = cls._compute_hash_r5_r6(
                 truncated_pw + user_key_salt, truncated_pw, b"", revision
             )
-            return _aes_cbc_no_padding_decrypt(inter, b"\x00" * 16, ue[:32])
+            # Upstream decrypts all of /UE, so a partial block raises.
+            return _aes_cbc_no_padding_decrypt(inter, b"\x00" * 16, bytes(ue))[:32]
 
         return None
 
@@ -2388,6 +2399,12 @@ def _aes128_cbc_decrypt(key: bytes, data: bytes) -> bytes:
     return _aes_cbc_decrypt(key, data, tolerant_padding=len(key) == 32)
 
 
+# ``IOException(IllegalBlockSizeException)`` message: the cause's toString().
+_ILLEGAL_BLOCK_SIZE = (
+    "javax.crypto.IllegalBlockSizeException: Input length not multiple of 16 bytes"
+)
+
+
 def _aes_cbc_no_padding_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
     """AES-CBC without PKCS#7 — used inside r6 key wrap (data is block-aligned)."""
     if len(data) % 16 != 0:
@@ -2398,9 +2415,15 @@ def _aes_cbc_no_padding_encrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
     return enc.update(data) + enc.finalize()
 
 
-def _aes_cbc_no_padding_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
+def _check_block_length(data: bytes) -> None:
+    """Java's ``AES/.../NoPadding`` ``doFinal`` rejects a partial block;
+    upstream wraps it as ``new IOException(e)``."""
     if len(data) % 16 != 0:
-        data = data[: len(data) - (len(data) % 16)]
+        raise OSError(_ILLEGAL_BLOCK_SIZE)
+
+
+def _aes_cbc_no_padding_decrypt(key: bytes, iv: bytes, data: bytes) -> bytes:
+    _check_block_length(data)
     cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
     dec = cipher.decryptor()
     return dec.update(data) + dec.finalize()

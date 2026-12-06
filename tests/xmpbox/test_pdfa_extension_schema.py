@@ -230,9 +230,13 @@ def test_dispatch_via_parser_creates_typed_wrapper() -> None:
     )
     import pytest
 
-    # No pdfaSchema:property Seq: PDFBox's strict mode rejects this; 2.x
-    # warns instead.
-    with pytest.warns(DeprecationWarning, match="Missing pdfaSchema:property"):
-        metadata = DomXmpParser().parse(packet)
+    from pypdfbox.xmpbox.dom_xmp_parser import XmpParsingException
+
+    # No pdfaSchema:property Seq: strict mode rejects it, as PDFBox does.
+    with pytest.raises(XmpParsingException, match="Missing pdfaSchema:property"):
+        DomXmpParser().parse(packet)
+    parser = DomXmpParser()
+    parser.set_strict_parsing(False)
+    metadata = parser.parse(packet)
     schema = metadata.get_pdfa_extension_schema()
     assert isinstance(schema, PDFAExtensionSchema)

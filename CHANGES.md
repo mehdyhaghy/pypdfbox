@@ -65,7 +65,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 ### Encryption and signing
 
-- **Malformed `/Encrypt` fails closed.** A bad `/Perms` gives a clean `InvalidPasswordException` (or warns and opens after a valid password for an absent or short `/Perms`), and a `/UE`, `/OE` or `/Perms` that is not a multiple of 16 bytes is tolerated, where upstream throws. An unknown `/V` is rejected up front. R6 with a too-short `/O` or `/U` is sliced leniently.
+- **Malformed `/Encrypt` fails closed.** A bad `/Perms` gives a clean `InvalidPasswordException` (or warns and opens after a valid password for an absent or empty `/Perms`). An unknown `/V` is rejected up front. R6 with a too-short `/O` or `/U` is sliced leniently.
 - **`OcspHelper` is stricter.** It enforces RFC 6960 responder authorization (issued by the CA, `id-kp-OCSPSigning` EKU) and CertID matching, which upstream only logs or skips; it rejects non-http(s) URLs and RSASSA-PSS responses, treats a `None` sign date as now, and `perform_request` returns raw DER.
 - **Redirects in signature examples.** `SigUtils.open_url` and `OcspHelper` follow only the upstream http to https same-URL redirect; other 3xx responses fail, since urllib has no safe equivalent of Java's same-protocol redirect policy. One timeout covers connect and read.
 
@@ -119,7 +119,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 ### XMP
 
-- **PDF/A extension validation in lenient mode.** Lenient `DomXmpParser` warns (`DeprecationWarning`) instead of raising on invalid PDF/A extension declarations that PDFBox rejects in both modes; strict mode only warns on a missing `pdfaSchema:property` Seq. Both raise in 3.0. Custom-namespace properties declared in a PDF/A extension are stored as plain values, not typed `DateType` / `DefinedStructuredType` fields.
+- **PDF/A extension properties untyped.** Custom-namespace properties declared in a PDF/A extension are stored as plain values, not typed `DateType` / `DefinedStructuredType` fields.
 - **Struct namespaces declared.** `XmpSerializer` declares the namespace of structured-type fields (`stRef`, `stEvt`, `stVer`, `stJob`, `xmpGImg`, ...) on `rdf:RDF`; xmpbox 3.0.8 leaves these prefixes unbound, so its own parser rejects its output.
 - **Subset parser without `TypeMapping`.** Unknown schemas and unknown properties are kept instead of raising `NoSchema` or `InvalidType`; values are not type-checked; duplicate properties are last-write-wins; the `<?xpacket?>` envelope (start and end) is optional; cardinality mismatches report different error types; a whitespace-only simple value reads back as `""`.
 
@@ -155,6 +155,9 @@ porting history before 1.0.0 is in git history.
 - **Breaking, upstream parity:** removed `CoverageTableFormat2.get_range_records_as_array()` (PDFBOX-6369); use `get_glyph_array()`.
 - **Breaking, upstream parity:** `PDPageTree.remove` raises `ValueError` for an orphan page (no `/Parent`) or a parent without `/Kids` (PDFBOX-6318); 2.x only warns.
 - **Breaking, upstream parity:** `/Encrypt /Length 0` raises `OSError("Invalid encryption dictionary length: 0")` (PDFBOX-6316); 2.x falls back with a warning.
+- **Breaking, upstream parity:** removed `PDIndexed.get_hival()` and `set_hival()`. PDFBox keeps `getHival()` private and has no `setHival`; hival is fixed at construction (`PDIndexed.create` or the array).
+- **Breaking, upstream parity:** `DomXmpParser` raises `XmpParsingException` (`NoValueType` / `RequiredProperty`) on invalid PDF/A extension declarations in lenient mode too, and strict mode raises `RequiredProperty` on a schema without a `pdfaSchema:property` Seq (such as one written by `PDFAExtensionSchema.add_extension_schema`); 2.x warns with a `DeprecationWarning`.
+- **Breaking, upstream parity:** a `/Perms` value that is not a multiple of 16 bytes raises `OSError` (`IllegalBlockSizeException` in PDFBox) when an R5/R6 document is opened, and `PDEncryption.get_perms()` returns the raw bytes; 2.x pads or truncates it to 16 bytes. A longer `/Perms` is validated from its first block. As upstream, `/UE` and `/OE` are still read as 32 bytes (`get_user_encryption_key()` / `get_owner_encryption_key()`), while `compute_encrypted_key_rev56()` given a partial block raises.
 - Fonts: `/W` ranges (`c1 c2 w`) are no longer expanded per CID (PDFBOX-6319). A malformed range up to 2^31 no longer exhausts memory. Single-CID widths now win over a covering range, and the first matching range wins. `get_widths()` keeps returning a CID-to-width map but leaves out ranges of more than 65,536 CIDs.
 - Fonts: `Type2CharStringParser` reads the 16.16 fixed-point operand as 1/65536 units, not 1/65535 (PDFBOX-6344). Glyph rendering already went through fontTools and is unchanged.
 - Text extraction: thread-bead rectangles are mapped into the glyph frame using the cropbox and the page rotation, so articles are split correctly on rotated or cropped pages (PDFBOX-6340).

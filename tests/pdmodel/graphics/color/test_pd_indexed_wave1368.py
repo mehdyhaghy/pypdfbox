@@ -32,11 +32,15 @@ from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
 
-# set_hival is deprecated (no PDFBox counterpart); these tests still
-# pin its 2.x behavior.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:PDIndexed.set_hival:DeprecationWarning"
-)
+
+def _write_hival(cs: PDIndexed, value: int) -> None:
+    """Write the raw hival slot (array index 2). pypdfbox 3.0.0 removed
+    the public ``set_hival`` (PDFBox has no ``setHival``), so tests that
+    exercise cache invalidation / read-side clamping poke the array."""
+    cs._ensure_array_size(3)
+    cs.get_cos_object().set(2, COSInteger.get(value))
+    cs._invalidate_caches()
+
 
 # ---------- helpers ----------
 
@@ -131,16 +135,16 @@ def test_set_hival_invalidates_cache() -> None:
     # Prime the cache by reading the RGB table.
     cs.get_rgb_color_table()
     assert cs._rgb_color_table_cache is not None
-    cs.set_hival(1)
+    _write_hival(cs, 1)
     assert cs._rgb_color_table_cache is None
 
 
 def test_set_high_value_removed_in_4_0() -> None:
     """3.0.x's deprecated ``setHighValue`` alias is deleted on trunk;
-    pypdfbox 2.0.0 adopts the removal. ``set_hival`` remains."""
+    pypdfbox 2.0.0 adopts the removal."""
     cs = _indexed(0, b"\xff\x00\x00")
     assert not hasattr(cs, "set_high_value")
-    cs.set_hival(5)
+    _write_hival(cs, 5)
     assert cs._get_hival() == 5
 
 
@@ -251,7 +255,7 @@ def test_invalidate_caches_clears_every_memoised_field() -> None:
     assert cs.get_rgb_color_table() == [(0, 255, 0)]
 
     cs.get_rgb_color_table()
-    cs.set_hival(0)
+    _write_hival(cs, 0)
     assert cs._color_table_cache is None
     assert cs._actual_max_index_cache is None
     assert cs._rgb_color_table_cache is None

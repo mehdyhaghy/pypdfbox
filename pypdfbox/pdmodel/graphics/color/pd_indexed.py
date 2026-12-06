@@ -1,5 +1,4 @@
 import math
-import warnings
 from typing import Any
 
 from pypdfbox.cos import (
@@ -50,8 +49,8 @@ class PDIndexed(PDSpecialColorSpace):
         # `rgbColorTable` as private fields populated once at construction
         # (PDIndexed.java lines 97-98). Mirror that here so `to_rgb` and
         # `to_rgb_image` don't re-decode the palette on every call. Lazy
-        # invalidation: the remaining setters (`set_hival`,
-        # `set_lookup_data`) clear these via :meth:`_invalidate_caches`.
+        # invalidation: the remaining setter (`set_lookup_data`) clears
+        # these via :meth:`_invalidate_caches`.
         self._color_table_cache: list[list[float]] | None = None
         self._actual_max_index_cache: int | None = None
         self._rgb_color_table_cache: list[tuple[int, int, int]] | None = None
@@ -155,40 +154,12 @@ class PDIndexed(PDSpecialColorSpace):
             return 0
         return max(0, min(self._array.get_int(2, 0), 255))
 
-    def get_hival(self) -> int:
-        """Deprecated public alias of :meth:`_get_hival`.
-
-        Upstream's ``getHival()`` is ``private`` in both 3.0 and trunk.
-        This public method warns and will be removed in pypdfbox 3.0.
-        """
-        warnings.warn(
-            "PDIndexed.get_hival() is deprecated and will be removed in "
-            "pypdfbox 3.0; PDFBox keeps getHival() private.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self._get_hival()
-
-    def set_hival(self, hival: int) -> None:
-        """Deprecated: PDFBox has no ``setHival``; hival is fixed at
-        construction. Warns and will be removed in pypdfbox 3.0.
-        """
-        warnings.warn(
-            "PDIndexed.set_hival() is deprecated and will be removed in "
-            "pypdfbox 3.0; PDFBox fixes hival at construction "
-            "(use PDIndexed.create).",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        assert self._array is not None
-        self._ensure_array_size(3)
-        self._array.set(2, COSInteger.get(hival))
-        self._invalidate_caches()
-
     # Upstream's ``setHighValue`` is ``@Deprecated ... will be removed in
     # 4.0`` in 3.0.x and is deleted outright on trunk. pypdfbox 2.0.0
-    # adopts the removal; it was only ever a thin alias for
-    # :meth:`set_hival` (itself deprecated).
+    # adopts the removal. pypdfbox 3.0.0 also removes the public
+    # ``get_hival`` / ``set_hival`` pair: upstream's ``getHival()`` is
+    # private and there is no ``setHival``; hival is fixed at
+    # construction (via the array or :meth:`create`).
 
     def get_lookup_data(self) -> bytes | None:
         """Return the lookup-table bytes for this Indexed color space.

@@ -108,7 +108,8 @@ def test_bad_value_type_is_no_value_type(value_type: str, message: str) -> None:
         _parse(data)
     assert info.value.get_error_type() == XmpParsingException.ErrorType.NO_VALUE_TYPE
     assert str(info.value) == message
-    with pytest.warns(DeprecationWarning, match=message):
+    # PDFBox rejects this in lenient mode too.
+    with pytest.raises(XmpParsingException, match=message):
         _parse(data, strict=False)
 
 
@@ -118,7 +119,7 @@ def test_missing_category_is_required_property() -> None:
         _parse(data)
     assert info.value.get_error_type() == XmpParsingException.ErrorType.REQUIRED_PROPERTY
     assert str(info.value) == "Missing field 'category' in property definition"
-    with pytest.warns(DeprecationWarning, match="category"):
+    with pytest.raises(XmpParsingException, match="category"):
         _parse(data, strict=False)
 
 
@@ -159,8 +160,6 @@ def test_undeclared_field_type_is_no_value_type() -> None:
         _parse(data)
     assert info.value.get_error_type() == XmpParsingException.ErrorType.NO_VALUE_TYPE
     assert str(info.value) == "Type not defined : Bogus"
-    # Lenient parse warns; the public entry point then raises like upstream.
-    with pytest.warns(DeprecationWarning, match="Bogus"):
-        meta = _parse(data, strict=False)
+    # PDFBox rejects this in lenient mode too.
     with pytest.raises(XmpParsingException, match="Type not defined : Bogus"):
-        PdfaExtensionHelper.populate_schema_mapping(meta, strict_parsing=False)
+        _parse(data, strict=False)

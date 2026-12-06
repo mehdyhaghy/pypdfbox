@@ -5,8 +5,8 @@ marks ``setHighValue`` ``@Deprecated ... will be removed in 4.0`` and
 trunk deletes it outright; pypdfbox 2.0.0 adopts the removal.
 
 The *behaviour* that file pinned is still pinned here, reached through
-the surviving API (``set_hival`` plus the :meth:`PDIndexed.create`
-factory):
+a raw write of array slot 2 (pypdfbox 3.0.0 removed the public
+``set_hival``) plus the :meth:`PDIndexed.create` factory:
 
 * writing the slot at array position 2 round-trips through the getter;
 * there is no setter-side clamp — the read side clamps to 255;
@@ -19,11 +19,15 @@ from pypdfbox.cos import COSArray, COSInteger, COSName, COSNull
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
 
-# set_hival is deprecated (no PDFBox counterpart); these tests still
-# pin its 2.x behavior.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:PDIndexed.set_hival:DeprecationWarning"
-)
+
+def _write_hival(cs: PDIndexed, value: int) -> None:
+    """Write the raw hival slot (array index 2). pypdfbox 3.0.0 removed
+    the public ``set_hival`` (PDFBox has no ``setHival``), so tests that
+    exercise cache invalidation / read-side clamping poke the array."""
+    cs._ensure_array_size(3)
+    cs.get_cos_object().set(2, COSInteger.get(value))
+    cs._invalidate_caches()
+
 
 
 def _default_indexed() -> PDIndexed:
@@ -39,7 +43,7 @@ def _default_indexed() -> PDIndexed:
 
 def test_set_hival_round_trips_through_get_hival() -> None:
     cs = _default_indexed()
-    cs.set_hival(7)
+    _write_hival(cs, 7)
     # Same slot upstream's removed ``setHighValue`` wrote: array index 2.
     assert cs._get_hival() == 7
     assert cs.get_cos_object().get_int(2, -1) == 7
@@ -49,7 +53,7 @@ def test_set_hival_clamps_via_get_hival_to_255() -> None:
     cs = _default_indexed()
     # No setter-side clamp — the getter clamps on read, exactly as
     # upstream's ``array.set(2, high)`` + ``getHival()`` pair did.
-    cs.set_hival(1000)
+    _write_hival(cs, 1000)
     assert cs._get_hival() == 255
     assert cs.get_cos_object().get_int(2, -1) == 1000
 
@@ -58,8 +62,8 @@ def test_set_hival_clamps_via_get_hival_to_255() -> None:
 def test_set_hival_round_trips_every_legal_value(value: int) -> None:
     a = _default_indexed()
     b = _default_indexed()
-    a.set_hival(value)
-    b.set_hival(value)
+    _write_hival(a, value)
+    _write_hival(b, value)
     assert a._get_hival() == b._get_hival() == value
 
 

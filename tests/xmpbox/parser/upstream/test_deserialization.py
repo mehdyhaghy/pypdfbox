@@ -311,12 +311,11 @@ def test_undefined_structured_with_defined_schema() -> None:
         DomXmpParser().parse(data)
     assert info.value.get_error_type() == XmpParsingException.ErrorType.NO_VALUE_TYPE
     assert str(info.value) == "Type not defined : mailaddress"
-    # xmpbox 3.0.8 also rejects this in lenient mode; pypdfbox 2.x keeps
-    # accepting it there with a DeprecationWarning (raises in 3.0).
+    # xmpbox also rejects this in lenient mode.
     lenient = DomXmpParser()
     lenient.set_strict_parsing(False)
-    with pytest.warns(DeprecationWarning, match="Type not defined : mailaddress"):
-        assert lenient.parse(data) is not None
+    with pytest.raises(XmpParsingException, match="Type not defined : mailaddress"):
+        lenient.parse(data)
 
 
 def test_rdf_about_found() -> None:

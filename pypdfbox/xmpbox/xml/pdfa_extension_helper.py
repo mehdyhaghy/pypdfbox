@@ -229,8 +229,8 @@ def _populate_schema_types(
     ``on_error`` receives each :class:`XmpParsingException`; the default
     re-raises (upstream). ``on_missing_properties`` (default: ``on_error``)
     receives the strict-only "Missing pdfaSchema:property" error.
-    :class:`DomXmpParser` passes warning callbacks so 2.x keeps accepting
-    packets it accepted before.
+    :class:`DomXmpParser` uses the defaults, so invalid declarations raise
+    in both modes, as upstream.
     """
     from pypdfbox.xmpbox.type.pdfa_schema_type import PDFASchemaType
 

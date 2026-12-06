@@ -76,7 +76,7 @@ def _revision5_encryption_for_password(
     file_key: bytes,
     *,
     owner_password: bytes | None = None,
-    perms: bytes = b"invalid-perms!!!!",
+    perms: bytes = b"invalid-perms!!!",
 ) -> PDEncryption:
     user_validation_salt = b"uvsalt!!"
     user_key_salt = b"uksalt!!"
@@ -138,7 +138,7 @@ def test_wave518_prepare_for_decryption_revision5_owner_gets_owner_access() -> N
         b"user",
         file_key,
         owner_password=b"owner",
-        perms=b"short",
+        perms=b"short-perms-16b!",
     )
     handler = StandardSecurityHandler()
 
@@ -261,11 +261,9 @@ def test_wave518_perms_validation_and_no_padding_helpers() -> None:
         DEFAULT_PERMISSIONS,
         encrypt_metadata=True,
     )
-    assert ssh_module._aes_cbc_no_padding_decrypt(
-        file_key,
-        b"\x00" * 16,
-        b"short",
-    ) == b""
+    # Java's NoPadding doFinal rejects a partial block (pypdfbox 3.0.0).
+    with pytest.raises(OSError, match="Input length not multiple of 16 bytes"):
+        ssh_module._aes_cbc_no_padding_decrypt(file_key, b"\x00" * 16, b"short")
 
 
 def test_wave518_prepare_document_default_policy_surface() -> None:

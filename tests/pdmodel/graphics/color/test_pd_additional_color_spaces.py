@@ -20,11 +20,15 @@ from pypdfbox.pdmodel.graphics.color.pd_lab import PDLab
 from pypdfbox.pdmodel.graphics.color.pd_pattern import PDPattern
 from pypdfbox.pdmodel.graphics.color.pd_separation import PDSeparation
 
-# set_hival is deprecated (no PDFBox counterpart); these tests still
-# pin its 2.x behavior.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:PDIndexed.set_hival:DeprecationWarning"
-)
+
+def _write_hival(cs: PDIndexed, value: int) -> None:
+    """Write the raw hival slot (array index 2). pypdfbox 3.0.0 removed
+    the public ``set_hival`` (PDFBox has no ``setHival``), so tests that
+    exercise cache invalidation / read-side clamping poke the array."""
+    cs._ensure_array_size(3)
+    cs.get_cos_object().set(2, COSInteger.get(value))
+    cs._invalidate_caches()
+
 
 
 def _default_indexed() -> PDIndexed:
@@ -155,7 +159,7 @@ def test_pd_indexed_round_trip_hival_and_base() -> None:
     # ``setBaseColorSpace`` (adopted in pypdfbox 2.0.0).
     cs = _default_indexed()
     assert cs.get_base_color_space() is PDDeviceRGB.INSTANCE
-    cs.set_hival(127)
+    _write_hival(cs, 127)
     assert cs._get_hival() == 127
     arr = cs.get_cos_object()
     assert isinstance(arr, COSArray)

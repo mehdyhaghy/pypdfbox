@@ -261,8 +261,10 @@ def test_lite_entries_serialize_as_structures_and_parse_typed() -> None:
             ]
         ],
     ]
-    with pytest.warns(DeprecationWarning, match="Missing pdfaSchema:property"):
-        parsed_ext = _parse(data).get_pdfa_extension_schema()
+    # No pdfaSchema:property Seq: strict parsing rejects it, as PDFBox does.
+    with pytest.raises(XmpParsingException, match="Missing pdfaSchema:property"):
+        _parse(data)
+    parsed_ext = _parse(data, strict=False).get_pdfa_extension_schema()
     assert parsed_ext is not None
     (typed,) = parsed_ext.get_schema_descriptions()
     assert isinstance(typed, PDFASchemaType)
@@ -277,8 +279,10 @@ def test_mixed_lite_and_typed_entries_keep_order() -> None:
     ext.add_extension_schema("Lite", "http://example.com/ns/lite/", "lite")
     assert ext.get_count() == 2
     assert len(ext.get_schema_descriptions()) == 1
-    with pytest.warns(DeprecationWarning, match="Missing pdfaSchema:property"):
-        parsed_ext = _parse(_serialize(metadata)).get_pdfa_extension_schema()
+    data = _serialize(metadata)
+    with pytest.raises(XmpParsingException, match="Missing pdfaSchema:property"):
+        _parse(data)
+    parsed_ext = _parse(data, strict=False).get_pdfa_extension_schema()
     assert parsed_ext is not None
     assert [s["prefix"] for s in parsed_ext.get_extension_schemas()] == ["my", "lite"]
     assert len(parsed_ext.get_schema_descriptions()) == 2

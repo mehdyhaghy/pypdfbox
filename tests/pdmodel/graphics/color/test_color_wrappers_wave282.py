@@ -1,6 +1,5 @@
-import pytest
 
-from pypdfbox.cos import COSArray, COSDictionary, COSName, COSStream
+from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName, COSStream
 from pypdfbox.pdmodel.graphics.color.pd_cal_gray import PDCalGray
 from pypdfbox.pdmodel.graphics.color.pd_cal_rgb import PDCalRGB
 from pypdfbox.pdmodel.graphics.color.pd_device_n import (
@@ -15,11 +14,15 @@ from pypdfbox.pdmodel.graphics.color.pd_pattern import PDPattern
 from pypdfbox.pdmodel.graphics.color.pd_separation import PDSeparation
 from pypdfbox.pdmodel.pd_resources import PDResources
 
-# set_hival is deprecated (no PDFBox counterpart); these tests still
-# pin its 2.x behavior.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:PDIndexed.set_hival:DeprecationWarning"
-)
+
+def _write_hival(cs: PDIndexed, value: int) -> None:
+    """Write the raw hival slot (array index 2). pypdfbox 3.0.0 removed
+    the public ``set_hival`` (PDFBox has no ``setHival``), so tests that
+    exercise cache invalidation / read-side clamping poke the array."""
+    cs._ensure_array_size(3)
+    cs.get_cos_object().set(2, COSInteger.get(value))
+    cs._invalidate_caches()
+
 
 
 def _color_space_array(name: str) -> COSArray:
@@ -42,7 +45,7 @@ def test_indexed_malformed_array_getters_are_lenient_and_setters_repair() -> Non
     # is fixed at construction. The hival / lookup setters still repair
     # their own slots on a short array via ``_ensure_array_size``.
     assert not hasattr(cs, "set_base_color_space")
-    cs.set_hival(1)
+    _write_hival(cs, 1)
     cs.set_lookup_data(b"\x00\x7f\xff")
 
     assert not cs.has_base_color_space()

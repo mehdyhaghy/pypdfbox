@@ -13,11 +13,15 @@ from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
 
-# set_hival is deprecated (no PDFBox counterpart); these tests still
-# pin its 2.x behavior.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:PDIndexed.set_hival:DeprecationWarning"
-)
+
+def _write_hival(cs: PDIndexed, value: int) -> None:
+    """Write the raw hival slot (array index 2). pypdfbox 3.0.0 removed
+    the public ``set_hival`` (PDFBox has no ``setHival``), so tests that
+    exercise cache invalidation / read-side clamping poke the array."""
+    cs._ensure_array_size(3)
+    cs.get_cos_object().set(2, COSInteger.get(value))
+    cs._invalidate_caches()
+
 
 
 def _default_indexed() -> PDIndexed:
@@ -191,9 +195,9 @@ def test_default_decode_independent_of_hival() -> None:
 
 def test_set_hival_round_trip_via_getter() -> None:
     cs = _default_indexed()
-    cs.set_hival(7)
+    _write_hival(cs, 7)
     assert cs._get_hival() == 7
-    cs.set_hival(0)
+    _write_hival(cs, 0)
     assert cs._get_hival() == 0
 
 
@@ -237,7 +241,7 @@ def test_set_hival_then_set_lookup_then_str_form() -> None:
     """End-to-end: build via the no-arg ctor, populate hival + lookup
     via setters, and confirm the ``__str__`` reflects the new state."""
     cs = _default_indexed()
-    cs.set_hival(3)
+    _write_hival(cs, 3)
     cs.set_lookup_data(bytes(range(12)))
     assert str(cs) == "Indexed{base:DeviceRGB hival:3 lookup:(4 entries)}"
 
@@ -445,7 +449,7 @@ def test_wave1262_set_hival_invalidates_cached_palette() -> None:
     decodes against the new clamp."""
     cs = _make_indexed(2, COSString(b"\xff\x00\x00\x00\xff\x00\x00\x00\xff"))
     first = cs.get_rgb_color_table()
-    cs.set_hival(1)
+    _write_hival(cs, 1)
     second = cs.get_rgb_color_table()
     # Different cache identity AND different effective length.
     assert second is not first
@@ -529,18 +533,13 @@ def test_wave1500_to_rgb_half_integer_index_rounds_half_up() -> None:
     assert slot(100.0) == (0, 0, 255)
 
 
-def test_public_get_hival_is_deprecated() -> None:
+def test_public_hival_accessors_removed() -> None:
+    """PDFBox keeps ``getHival()`` private and has no ``setHival``;
+    pypdfbox 3.0.0 removes the deprecated 2.x public pair."""
     cs = _make_indexed(1, COSString(bytes(6)))
-    with pytest.warns(DeprecationWarning, match="removed in pypdfbox 3.0"):
-        assert cs.get_hival() == 1
-
-
-@pytest.mark.filterwarnings("default::DeprecationWarning")
-def test_public_set_hival_is_deprecated() -> None:
-    cs = _make_indexed(1, COSString(bytes(6)))
-    with pytest.warns(DeprecationWarning, match="removed in pypdfbox 3.0"):
-        cs.set_hival(0)
-    assert cs._get_hival() == 0
+    assert not hasattr(PDIndexed, "get_hival")
+    assert not hasattr(PDIndexed, "set_hival")
+    assert cs._get_hival() == 1
 
 
 def test_internal_hival_clamp_does_not_warn() -> None:

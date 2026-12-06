@@ -1,6 +1,4 @@
-import os
 import re
-import warnings
 from enum import Enum
 from io import BytesIO
 from typing import IO, cast
@@ -102,8 +100,6 @@ class XmpParsingException(ValueError):
 
 # XML namespace constants used by the parser.
 _RDF_NS = RDF_NAMESPACE
-# Attribute deprecation warnings to the first caller outside pypdfbox.
-_PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _XML_NS = "http://www.w3.org/XML/1998/namespace"
 
 # Built-in typed-array element registry.
@@ -937,29 +933,9 @@ class DomXmpParser:
                 # Upstream ``PdfaExtensionHelper.populateSchemaMapping``:
                 # validate the declarations and register the custom
                 # namespaces, properties and value types in the TypeMapping.
-                _populate_schema_types(
-                    metadata,
-                    items,
-                    self._strict_parsing,
-                    self._on_extension_error,
-                    _warn_missing_extension_properties,
-                )
+                # Invalid declarations raise in both modes, as upstream.
+                _populate_schema_types(metadata, items, self._strict_parsing)
         return declared
-
-    def _on_extension_error(self, exc: XmpParsingException) -> None:
-        """Strict mode raises, as upstream does in both modes. Lenient mode
-        keeps the 2.x behavior (accept the packet) but warns, because
-        pypdfbox 3.0 will raise there too."""
-        if self._strict_parsing:
-            raise exc
-        warnings.warn(
-            f"Invalid PDF/A extension schema declaration ({exc}); PDFBox "
-            "rejects this packet even in lenient mode, and pypdfbox 3.0 "
-            "will raise XmpParsingException "
-            f"({exc.get_error_type().value}) here too.",
-            DeprecationWarning,
-            skip_file_prefixes=(_PACKAGE_DIR,),
-        )
 
     def _validate_defined_type_fields(
         self,
@@ -1836,22 +1812,6 @@ class DomXmpParser:
 
 
 # Convenience module-level wrapper to mirror upstream usage patterns.
-def _warn_missing_extension_properties(exc: XmpParsingException) -> None:
-    """Strict-mode "Missing pdfaSchema:property" handler.
-
-    PDFBox raises ``RequiredProperty`` here in strict mode, but
-    :meth:`PDFAExtensionSchema.add_extension_schema` writes exactly that
-    shape, so 2.x keeps accepting it with a warning.
-    """
-    warnings.warn(
-        f"{exc}: PDFBox rejects this PDF/A extension schema in strict mode, "
-        "and pypdfbox 3.0 will raise XmpParsingException "
-        f"({exc.get_error_type().value}) here too.",
-        DeprecationWarning,
-        skip_file_prefixes=(_PACKAGE_DIR,),
-    )
-
-
 def parse(source: bytes | bytearray | memoryview | str | IO[bytes]) -> XMPMetadata:
     return DomXmpParser().parse(source)
 

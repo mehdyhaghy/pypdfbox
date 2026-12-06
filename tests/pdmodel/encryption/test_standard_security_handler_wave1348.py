@@ -218,12 +218,23 @@ def test_validate_perms_metadata_flag_mismatch_logs_warning(caplog) -> None:  # 
     assert any("EncryptMetadata" in r.message for r in caplog.records)
 
 
-def test_validate_perms_short_perms_returns_early() -> None:
-    """A /Perms shorter than 16 bytes is ignored (no warning, no raise)."""
+def test_validate_perms_partial_block_raises() -> None:
+    """A /Perms that is not a whole AES block fails the ECB decrypt and
+    raises, as upstream ``validatePerms`` does."""
     handler = StandardSecurityHandler()
     handler.set_encryption_key(b"\x00" * 32)
     encryption = PDEncryption()
     encryption.set_perms(b"short")
+    with pytest.raises(OSError, match="Input length not multiple of 16 bytes"):
+        handler.validate_perms(encryption, 0, True)
+
+
+def test_validate_perms_empty_perms_returns_early() -> None:
+    """An empty /Perms is ignored (no warning, no raise)."""
+    handler = StandardSecurityHandler()
+    handler.set_encryption_key(b"\x00" * 32)
+    encryption = PDEncryption()
+    encryption.set_perms(b"")
     handler.validate_perms(encryption, 0, True)
 
 

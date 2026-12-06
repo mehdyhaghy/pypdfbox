@@ -318,10 +318,13 @@ class PDEncryption:
     # ---------- /Perms (R6) ----------
 
     def get_perms(self) -> bytes | None:
-        raw = _get_bytes(self._dict, _PERMS)
-        if raw is None:
-            return None
-        return _pad_or_truncate(raw, 16)
+        """Return the raw ``/Perms`` bytes, as upstream ``getPerms()``.
+
+        Unlike ``/O`` / ``/U`` / ``/OE`` / ``/UE`` the value is neither
+        padded nor truncated, so a malformed length reaches the security
+        handler, which rejects a partial AES block like PDFBox.
+        """
+        return _get_bytes(self._dict, _PERMS)
 
     def set_perms(self, b: bytes | None) -> None:
         _set_bytes(self._dict, _PERMS, b)
