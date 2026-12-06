@@ -140,7 +140,7 @@ Full notes for each release are on
 [GitHub Releases](https://github.com/mehdyhaghy/pypdfbox/releases); the
 porting history before 1.0.0 is in git history.
 
-### Unreleased
+### 2.7.0 (2026-12-06)
 
 - Fonts: `/W` ranges (`c1 c2 w`) are no longer expanded per CID (PDFBOX-6319). A malformed range up to 2^31 no longer exhausts memory. Single-CID widths now win over a covering range, and the first matching range wins. `get_widths()` keeps returning a CID-to-width map but leaves out ranges of more than 65,536 CIDs.
 - Fonts: `Type2CharStringParser` reads the 16.16 fixed-point operand as 1/65536 units, not 1/65535 (PDFBOX-6344). Glyph rendering already went through fontTools and is unchanged.
