@@ -20,7 +20,7 @@ def test_wave607_add_attribute_sets_back_pointer_and_current_revision() -> None:
 
     revs = elem.get_attributes()
     assert revs.size() == 1
-    assert revs.get_object_at(0) is attr.get_cos_object()
+    assert revs.get_object_at(0).get_cos_object() is attr.get_cos_object()
     assert revs.get_revision_number_at(0) == 7
     assert attr.get_structure_element() is elem
     assert isinstance(elem.get_cos_object().get_dictionary_object(_A), COSArray)

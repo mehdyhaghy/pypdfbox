@@ -228,6 +228,11 @@ def test_dispatch_via_parser_creates_typed_wrapper() -> None:
         b"</rdf:RDF></x:xmpmeta>"
         b"<?xpacket end='w'?>"
     )
-    metadata = DomXmpParser().parse(packet)
+    import pytest
+
+    # No pdfaSchema:property Seq: PDFBox's strict mode rejects this; 2.x
+    # warns instead.
+    with pytest.warns(DeprecationWarning, match="Missing pdfaSchema:property"):
+        metadata = DomXmpParser().parse(packet)
     schema = metadata.get_pdfa_extension_schema()
     assert isinstance(schema, PDFAExtensionSchema)

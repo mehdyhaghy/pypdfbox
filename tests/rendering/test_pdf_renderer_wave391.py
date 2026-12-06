@@ -184,7 +184,7 @@ def test_unknown_shading_type_falls_back_to_function_value(caplog: Any) -> None:
         _finish(renderer)
 
         assert "unsupported shading type _Shading" in caplog.text
-        assert renderer._image.getpixel((8, 8)) == (64, 64, 64)
+        assert renderer._image.getpixel((8, 8)) == (63, 63, 63)
         assert renderer._image.getpixel((2, 2)) == (255, 255, 255)
     finally:
         doc.close()

@@ -19,6 +19,12 @@ from pypdfbox.cos import COSArray, COSInteger, COSName, COSNull
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
 
+# set_hival is deprecated (no PDFBox counterpart); these tests still
+# pin its 2.x behavior.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:PDIndexed.set_hival:DeprecationWarning"
+)
+
 
 def _default_indexed() -> PDIndexed:
     """Build ``[/Indexed /DeviceRGB 255 null]`` — the array PDFBox 3.x's
@@ -35,7 +41,7 @@ def test_set_hival_round_trips_through_get_hival() -> None:
     cs = _default_indexed()
     cs.set_hival(7)
     # Same slot upstream's removed ``setHighValue`` wrote: array index 2.
-    assert cs.get_hival() == 7
+    assert cs._get_hival() == 7
     assert cs.get_cos_object().get_int(2, -1) == 7
 
 
@@ -44,7 +50,7 @@ def test_set_hival_clamps_via_get_hival_to_255() -> None:
     # No setter-side clamp — the getter clamps on read, exactly as
     # upstream's ``array.set(2, high)`` + ``getHival()`` pair did.
     cs.set_hival(1000)
-    assert cs.get_hival() == 255
+    assert cs._get_hival() == 255
     assert cs.get_cos_object().get_int(2, -1) == 1000
 
 
@@ -54,13 +60,13 @@ def test_set_hival_round_trips_every_legal_value(value: int) -> None:
     b = _default_indexed()
     a.set_hival(value)
     b.set_hival(value)
-    assert a.get_hival() == b.get_hival() == value
+    assert a._get_hival() == b._get_hival() == value
 
 
 def test_create_factory_fixes_hival_without_any_setter() -> None:
     # The 4.0-shaped construction path: hival is supplied up front.
     cs = PDIndexed.create(PDDeviceRGB.INSTANCE, 1, b"\xff\x00\x00\x00\xff\x00")
-    assert cs.get_hival() == 1
+    assert cs._get_hival() == 1
 
 
 def test_set_high_value_is_removed_in_4_0() -> None:

@@ -3,10 +3,8 @@
 Houses the cross-cutting hooks that need to apply to every test
 module:
 
-* a custom ``serial`` marker for tests that must not run alongside
-  other Tk-using tests (we don't enforce serialization here -- pytest
-  has no built-in worker pool -- but the marker lets users select /
-  deselect easily, e.g. ``pytest -m 'not serial'``);
+* the auto-applied ``live_oracle`` marker (see below; the ``serial`` and
+  ``live_oracle`` markers themselves are registered in ``pyproject.toml``);
 * an opt-out for Tk-based tests via the ``PYPDFBOX_SKIP_TK`` env var.
   Setting ``PYPDFBOX_SKIP_TK=1`` makes every ``tk_root`` fixture
   (defined across the debugger subpackage conftests) skip the test.
@@ -17,7 +15,7 @@ module:
   waves 1300-1302).
 
 The actual ``tk_root`` fixtures live under ``tests/debugger/*/conftest.py``;
-this module only provides the global skip hook and marker registration.
+this module only provides the global skip hook and the marker hook.
 """
 
 import os
@@ -25,20 +23,10 @@ import pathlib
 
 import pytest
 
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers",
-        "serial: test must not run concurrently with other Tk tests "
-        "(advisory; use ``pytest -m 'not serial'`` to deselect).",
-    )
-    config.addinivalue_line(
-        "markers",
-        "live_oracle: test shells out to Java PDFBox via "
-        "``tests/oracle/harness.py``. Applied automatically (see "
-        "``pytest_collection_modifyitems`` below) and deselected by "
-        "default in ``pyproject.toml``; run with ``pytest -m live_oracle``.",
-    )
+# The ``serial`` and ``live_oracle`` markers are registered in
+# ``pyproject.toml`` (``[tool.pytest.ini_options] markers``), so runs that
+# never load this file (``pytest -m live_oracle archive/tests/...``) know
+# them too.
 
 
 # Auto-marking the live-differential tests

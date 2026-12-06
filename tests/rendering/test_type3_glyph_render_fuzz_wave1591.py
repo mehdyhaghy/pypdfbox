@@ -698,8 +698,9 @@ def test_default_font_matrix_when_absent() -> None:
     assert _approx(abs(a), 0.001 * 100.0, tol=1e-3)
 
 
-def test_zero_font_size_skips_rendering() -> None:
-    """A zero font size short-circuits _show_string (no charproc runs)."""
+def test_zero_font_size_runs_charproc_with_degenerate_matrix() -> None:
+    """Upstream ``showText`` has no font-size guard: a zero font size still
+    runs the charproc, under a degenerate (zero-scale) CTM."""
     charproc = b"0 0 100 100 re\nf\n"
     font = _single_glyph_font(charproc)
     doc, page = _make_doc(400.0, 200.0)
@@ -709,7 +710,8 @@ def test_zero_font_size_skips_rendering() -> None:
         cs.show_text(b"A")
         cs.end_text()
     _renderer, cap = _render_with_capture(doc)
-    assert len(cap.ctms) == 0
+    assert len(cap.ctms) == 1
+    assert cap.ctms[0][:4] == (0.0, 0.0, 0.0, 0.0)
 
 
 def test_invisible_text_mode_skips_charproc_but_advances() -> None:

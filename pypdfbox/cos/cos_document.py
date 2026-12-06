@@ -76,6 +76,14 @@ class COSDocument(COSBase):
         # upstream ``COSParser.securityHandler``, which deciphers objects as
         # ``parseObjectDynamically`` loads them instead of eagerly.
         self._object_security_handler: Any = None
+        # Fallback loader the parser installs (lenient mode) for pool keys it
+        # has no in-use xref entry for. Upstream backs every pooled
+        # ``COSObject`` with the parser (``new COSObject(key, parser)``), so
+        # dereferencing an unknown key goes through
+        # ``COSParser.dereferenceCOSObject`` and its brute-force lookup.
+        # ``None`` for in-memory documents and strict parses: such keys
+        # resolve to ``None``.
+        self._missing_object_loader: Any = None
         # Hybrid-xref marker: ``True`` for documents that ship BOTH a plain
         # cross-reference table AND a cross-reference stream (PDF 1.5+
         # backward-compat trick). Mirrors PDFBox's ``hasHybridXRef`` flag.
@@ -133,6 +141,7 @@ class COSDocument(COSBase):
             return None  # type: ignore[return-value]
         packed = key._number_and_generation
         existing = self._pool.get(packed)
+        missing_loader = self._missing_object_loader
         if existing is None:
             existing = COSObject(key.object_number, key.generation_number)
             self._pool[packed] = existing
@@ -141,6 +150,16 @@ class COSDocument(COSBase):
             # fresh, unresolved placeholder only records the origin: it has no
             # substructures to walk and dereferencing never marks it updated.
             existing._update_state._origin_document_state = self._document_state
+            if missing_loader is not None:
+                existing._loader = missing_loader
+        elif (
+            missing_loader is not None
+            and existing._loader is None
+            and not existing._dereferenced
+        ):
+            # A placeholder pooled before the parser finished (no in-use xref
+            # entry): back it with the parser like upstream's pool objects.
+            existing._loader = missing_loader
         return existing
 
     def _get_object_from_pool_by_number(self, num: int, gen: int) -> COSObject:

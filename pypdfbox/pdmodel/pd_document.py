@@ -1052,10 +1052,24 @@ class PDDocument:
         rejected (or when no password was supplied for an owner/user
         password-protected document). Quietly returns when the document
         is not encrypted."""
-        from pypdfbox.cos import COSStream as _COSStream
+        self._decrypt(password)
+
+    def _decrypt(
+        self,
+        password: str | bytes = "",
+        prepared_encryption: Any = None,
+    ) -> None:
+        """:meth:`decrypt`, optionally with the ``PDEncryption`` whose
+        security handler the parser already prepared for ``password``.
+
+        Upstream's parser owns the one security handler: ``prepareDecryption``
+        derives the file key and ``PDFParser.parse`` hands the same
+        ``PDEncryption`` to the document. ``Loader.load_pdf`` passes the
+        parser's instance here, so the key is not derived a second time; the
+        handler is used only when it wraps this document's /Encrypt
+        dictionary under the Standard /Filter."""
         from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
         from pypdfbox.pdmodel.encryption.standard_security_handler import (
-            StandardDecryptionMaterial,
             StandardSecurityHandler,
         )
 
@@ -1065,7 +1079,16 @@ class PDDocument:
         enc_dict = self._document.get_encryption_dictionary()
         if enc_dict is None:
             return
-        encryption = PDEncryption(enc_dict)
+        prepared_handler: Any = None
+        if (
+            prepared_encryption is not None
+            and prepared_encryption.get_cos_object() is enc_dict
+            and prepared_encryption.has_security_handler()
+        ):
+            encryption = prepared_encryption
+            prepared_handler = encryption.get_security_handler()
+        else:
+            encryption = PDEncryption(enc_dict)
 
         # /Filter dispatch (PDF 32000-1 §7.6.1): the encryption dictionary's
         # /Filter names the security handler. This password-based decrypt path
@@ -1080,6 +1103,23 @@ class PDDocument:
         filter_name = encryption.get_filter()
         if filter_name != _STANDARD_SECURITY_FILTER:
             raise OSError(f"No security handler for filter {filter_name}")
+
+        if isinstance(prepared_handler, StandardSecurityHandler):
+            # Already prepared by the parser for this password.
+            handler = prepared_handler
+        else:
+            handler = self._prepare_standard_handler(encryption, password)
+        self._apply_decryption(encryption, handler)
+
+    def _prepare_standard_handler(
+        self, encryption: Any, password: str | bytes
+    ) -> Any:
+        """Derive the file key for ``password`` with the Standard security
+        handler ``encryption`` carries (installing one if needed)."""
+        from pypdfbox.pdmodel.encryption.standard_security_handler import (
+            StandardDecryptionMaterial,
+            StandardSecurityHandler,
+        )
 
         # Pull the file ID's first element — the standard handler keys off
         # of it during file-encryption-key derivation. May be absent on
@@ -1117,7 +1157,11 @@ class PDDocument:
             document_id,
             StandardDecryptionMaterial(password_material),
         )
+        return handler
 
+    def _apply_decryption(self, encryption: Any, handler: Any) -> None:
+        """Decipher the objects already loaded and register ``handler`` so
+        the parser deciphers every object it loads afterwards."""
         # Upstream decrypts each object as ``COSParser#parseObjectDynamically``
         # reads it from its file offset; it never walks the whole pool. Mirror
         # that: objects the parser has already materialised (trailer targets,
@@ -1134,6 +1178,7 @@ class PDDocument:
         # the xref table as a NEGATIVE offset, so members are skipped here,
         # and the lazy hook only fires for direct-offset loads.
         from pypdfbox.cos import COSObjectKey as _COSObjectKey
+        from pypdfbox.cos import COSStream as _COSStream
         from pypdfbox.pdmodel.encryption.security_handler import (
             _decrypt_file_object,
         )

@@ -1,6 +1,6 @@
 """Wave 1370 — :class:`PdfaExtensionHelper` populate / validate surface.
 
-Targets the ``populate_schema_mapping`` no-op semantics, the
+Targets ``populate_schema_mapping`` on metadata without an extension schema, the
 ``transform_value_type`` prefix-strip table edge cases (``None``,
 empty string, non-string input), the ``check_namespace_declaration``
 mirror-of-private upstream helper, and ``require_non_null``'s
@@ -16,7 +16,7 @@ from pypdfbox.xmpbox.xml.pdfa_extension_helper import PdfaExtensionHelper
 from pypdfbox.xmpbox.xmp_metadata import XMPMetadata
 
 # ---------------------------------------------------------------------------
-# populate_schema_mapping — no-op idempotent.
+# populate_schema_mapping — no extension schema, nothing to do.
 # ---------------------------------------------------------------------------
 
 
@@ -202,17 +202,6 @@ def test_choice_constants_are_module_private() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_populate_pdfa_schema_type_stub_does_not_raise() -> None:
-    PdfaExtensionHelper.populate_pdfa_schema_type(None, None, None, False)
 
 
-def test_populate_pdfa_property_type_stub_does_not_raise() -> None:
-    PdfaExtensionHelper.populate_pdfa_property_type(None, None, None)
 
-
-def test_populate_pdfa_type_stub_does_not_raise() -> None:
-    PdfaExtensionHelper.populate_pdfa_type(None, None, None)
-
-
-def test_populate_pdfa_field_type_stub_does_not_raise() -> None:
-    PdfaExtensionHelper.populate_pdfa_field_type(None, None)

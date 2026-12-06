@@ -76,6 +76,9 @@ def _commit_renderer(
     ``_commit_text_clip`` / ``_op_end_text`` run their real code paths."""
     gs = _GState()
     gs.clip_mask = clip_mask
+    # Upstream ``endTextClip`` commits only while the mode at ``ET`` is
+    # still a clip mode, so the buffered glyphs are shown under ``7 Tr``.
+    gs.text_rendering_mode = 7
     r = _bare_renderer(gs)
     r._image = Image.new("RGBA", size, (0, 0, 0, 0))
     r._text_clip_paths = []
@@ -426,3 +429,31 @@ def test_full_glyph_clip_leaves_inside_opaque_outside_clipped() -> None:
     assert m.getpixel((25, 25)) == 255
     assert m.getpixel((3, 3)) == 0
     assert r._text_clip_paths == []  # reset after ET
+
+
+def test_et_skips_commit_when_mode_left_clip_before_et() -> None:
+    # ``7 Tr ... 0 Tr ET``: upstream ``endTextClip`` checks the mode at
+    # ``ET`` (``renderingMode.isClip()``), so the buffered outlines are
+    # discarded and the clip stays unchanged.
+    r = _commit_renderer((40, 40))
+    r._text_clip_paths = [_rect_path(5, 5, 25, 25)]
+    r._gs.text_rendering_mode = 0
+    calls: list[bool] = []
+    r._commit_text_clip = lambda: calls.append(True)
+    _stub_knockout(r)
+    r._op_end_text(None, [])
+    assert calls == []
+    assert r._gs.clip_mask is None
+    assert r._text_clip_paths == []
+
+
+@pytest.mark.parametrize("mode", [4, 5, 6, 7])
+def test_et_commits_for_every_clip_mode(mode: int) -> None:
+    r = _commit_renderer((40, 40))
+    r._text_clip_paths = [_rect_path(5, 5, 25, 25)]
+    r._gs.text_rendering_mode = mode
+    _stub_knockout(r)
+    r._op_end_text(None, [])
+    assert r._gs.clip_mask is not None
+    assert r._gs.clip_mask.getpixel((15, 15)) == 255
+    assert r._gs.clip_mask.getpixel((35, 35)) == 0

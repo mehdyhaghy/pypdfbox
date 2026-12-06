@@ -50,7 +50,7 @@ def test_image_xobject_resolves_indexed_color_space_array() -> None:
     color_space = image.get_color_space()
     assert isinstance(color_space, PDIndexed)
     assert color_space.get_base_color_space() is PDDeviceRGB.INSTANCE
-    assert color_space.get_hival() == 1
+    assert color_space._get_hival() == 1
     assert color_space.get_lookup_data() == b"\x00\x00\x00\xff\xff\xff"
     assert image.get_color_space_cos_object() is indexed
 

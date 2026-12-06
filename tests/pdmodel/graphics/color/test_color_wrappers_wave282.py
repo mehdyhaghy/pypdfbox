@@ -1,3 +1,5 @@
+import pytest
+
 from pypdfbox.cos import COSArray, COSDictionary, COSName, COSStream
 from pypdfbox.pdmodel.graphics.color.pd_cal_gray import PDCalGray
 from pypdfbox.pdmodel.graphics.color.pd_cal_rgb import PDCalRGB
@@ -13,6 +15,12 @@ from pypdfbox.pdmodel.graphics.color.pd_pattern import PDPattern
 from pypdfbox.pdmodel.graphics.color.pd_separation import PDSeparation
 from pypdfbox.pdmodel.pd_resources import PDResources
 
+# set_hival is deprecated (no PDFBox counterpart); these tests still
+# pin its 2.x behavior.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:PDIndexed.set_hival:DeprecationWarning"
+)
+
 
 def _color_space_array(name: str) -> COSArray:
     array = COSArray()
@@ -25,7 +33,7 @@ def test_indexed_malformed_array_getters_are_lenient_and_setters_repair() -> Non
 
     assert cs.get_base_color_space() is None
     assert not cs.has_base_color_space()
-    assert cs.get_hival() == 0
+    assert cs._get_hival() == 0
     assert cs.get_lookup_data() is None
     assert not cs.has_lookup_data()
 
@@ -38,7 +46,7 @@ def test_indexed_malformed_array_getters_are_lenient_and_setters_repair() -> Non
     cs.set_lookup_data(b"\x00\x7f\xff")
 
     assert not cs.has_base_color_space()
-    assert cs.get_hival() == 1
+    assert cs._get_hival() == 1
     assert cs.has_lookup_data()
     # With no resolvable base CS there is no component count to pad
     # against, so the raw palette bytes come back verbatim.

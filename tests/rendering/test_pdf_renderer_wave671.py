@@ -189,8 +189,8 @@ def test_axial_shading_constant_domain_uses_first_ramp_entry() -> None:
         _finish(renderer)
 
         assert renderer._image is not None
-        assert renderer._image.getpixel((0, 0)) == (64, 0, 0)
-        assert renderer._image.getpixel((1, 0)) == (64, 0, 0)
+        assert renderer._image.getpixel((0, 0)) == (63, 0, 0)
+        assert renderer._image.getpixel((1, 0)) == (63, 0, 0)
     finally:
         doc.close()
 

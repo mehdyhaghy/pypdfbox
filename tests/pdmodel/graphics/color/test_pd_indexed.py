@@ -1,3 +1,5 @@
+import pytest
+
 from pypdfbox.cos import (
     COSArray,
     COSInteger,
@@ -10,6 +12,12 @@ from pypdfbox.pdmodel.graphics.color.pd_color import PDColor
 from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
 from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 from pypdfbox.pdmodel.graphics.color.pd_indexed import PDIndexed
+
+# set_hival is deprecated (no PDFBox counterpart); these tests still
+# pin its 2.x behavior.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:PDIndexed.set_hival:DeprecationWarning"
+)
 
 
 def _default_indexed() -> PDIndexed:
@@ -129,7 +137,7 @@ def test_default_ctor_uses_device_rgb_hival_255_and_null_lookup() -> None:
     base = cs.get_base_color_space()
     assert base is not None
     assert base.get_name() == "DeviceRGB"
-    assert cs.get_hival() == 255
+    assert cs._get_hival() == 255
     assert cs.get_lookup_data() is None
 
 
@@ -184,9 +192,9 @@ def test_default_decode_independent_of_hival() -> None:
 def test_set_hival_round_trip_via_getter() -> None:
     cs = _default_indexed()
     cs.set_hival(7)
-    assert cs.get_hival() == 7
+    assert cs._get_hival() == 7
     cs.set_hival(0)
-    assert cs.get_hival() == 0
+    assert cs._get_hival() == 0
 
 
 def test_base_color_space_is_fixed_at_construction() -> None:
@@ -310,7 +318,7 @@ def test_wave325_hival_above_byte_range_is_clamped_to_255() -> None:
     grow beyond the legal 256 palette entries."""
     cs = _make_indexed(999, COSString(b"\xff\x00\x00"))
 
-    assert cs.get_hival() == 255
+    assert cs._get_hival() == 255
     assert len(cs.get_lookup_data() or b"") == 256 * 3
 
 
@@ -319,7 +327,7 @@ def test_wave325_negative_hival_is_clamped_to_zero() -> None:
     first palette entry for tolerant rendering."""
     cs = _make_indexed(-7, COSString(b"\x01\x02\x03\x04\x05\x06"))
 
-    assert cs.get_hival() == 0
+    assert cs._get_hival() == 0
     assert cs.get_lookup_data() == b"\x01\x02\x03"
 
 
@@ -519,3 +527,28 @@ def test_wave1500_to_rgb_half_integer_index_rounds_half_up() -> None:
     assert slot(-0.5) == (0, 0, 0)
     assert slot(3.5) == (0, 0, 255)  # would round to 4, clamped to 3
     assert slot(100.0) == (0, 0, 255)
+
+
+def test_public_get_hival_is_deprecated() -> None:
+    cs = _make_indexed(1, COSString(bytes(6)))
+    with pytest.warns(DeprecationWarning, match="removed in pypdfbox 3.0"):
+        assert cs.get_hival() == 1
+
+
+@pytest.mark.filterwarnings("default::DeprecationWarning")
+def test_public_set_hival_is_deprecated() -> None:
+    cs = _make_indexed(1, COSString(bytes(6)))
+    with pytest.warns(DeprecationWarning, match="removed in pypdfbox 3.0"):
+        cs.set_hival(0)
+    assert cs._get_hival() == 0
+
+
+def test_internal_hival_clamp_does_not_warn() -> None:
+    import warnings
+
+    cs = _make_indexed(1, COSString(bytes([0, 0, 0, 255, 255, 255])))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        # Index 9 clamps to hival 1 through PDColor's private lookup.
+        assert PDColor([9.0], cs).to_rgb() == pytest.approx((1.0, 1.0, 1.0))
+        str(cs)

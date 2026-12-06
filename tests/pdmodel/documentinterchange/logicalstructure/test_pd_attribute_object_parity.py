@@ -156,7 +156,7 @@ def test_add_to_structure_element_delegates_to_owner() -> None:
     revs = elem.get_attributes()
     assert revs.size() == 1
     # Identity round-trip: the attribute dict landed in /A.
-    assert revs.get_object_at(0) is attr.get_cos_object()
+    assert revs.get_object_at(0).get_cos_object() is attr.get_cos_object()
 
 
 def test_remove_from_structure_element_delegates_to_owner() -> None:

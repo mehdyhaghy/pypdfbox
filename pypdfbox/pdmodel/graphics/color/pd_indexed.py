@@ -1,4 +1,5 @@
 import math
+import warnings
 from typing import Any
 
 from pypdfbox.cos import (
@@ -145,26 +146,40 @@ class PDIndexed(PDSpecialColorSpace):
         """Return ``True`` when the base color-space slot resolves."""
         return self.get_base_color_space() is not None
 
-    def get_hival(self) -> int:
+    def _get_hival(self) -> int:
         """Read the ``/Indexed`` array's hival slot, clamped to
-        ``[0, 255]``.
-
-        Visibility note: upstream's ``getHival()`` is ``private`` in both
-        3.0 and trunk, and there is no ``setHival`` upstream at all
-        (4.0 fixes hival at construction). This pair stays public
-        because :meth:`PDColor._indexed_to_rgb` duck-types
-        ``get_hival`` to clamp the sample index before the palette
-        dereference — renaming it would silently disable that clamp.
-        Its private-upstream siblings :meth:`read_lookup_data`,
-        :meth:`read_color_table` and :meth:`init_rgb_color_table` follow
-        the same no-underscore convention (see the block comment below).
+        ``[0, 255]``. Mirrors upstream's private ``getHival()``.
         """
         assert self._array is not None
         if self._array.size() <= 2:
             return 0
         return max(0, min(self._array.get_int(2, 0), 255))
 
+    def get_hival(self) -> int:
+        """Deprecated public alias of :meth:`_get_hival`.
+
+        Upstream's ``getHival()`` is ``private`` in both 3.0 and trunk.
+        This public method warns and will be removed in pypdfbox 3.0.
+        """
+        warnings.warn(
+            "PDIndexed.get_hival() is deprecated and will be removed in "
+            "pypdfbox 3.0; PDFBox keeps getHival() private.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self._get_hival()
+
     def set_hival(self, hival: int) -> None:
+        """Deprecated: PDFBox has no ``setHival``; hival is fixed at
+        construction. Warns and will be removed in pypdfbox 3.0.
+        """
+        warnings.warn(
+            "PDIndexed.set_hival() is deprecated and will be removed in "
+            "pypdfbox 3.0; PDFBox fixes hival at construction "
+            "(use PDIndexed.create).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         assert self._array is not None
         self._ensure_array_size(3)
         self._array.set(2, COSInteger.get(hival))
@@ -173,7 +188,7 @@ class PDIndexed(PDSpecialColorSpace):
     # Upstream's ``setHighValue`` is ``@Deprecated ... will be removed in
     # 4.0`` in 3.0.x and is deleted outright on trunk. pypdfbox 2.0.0
     # adopts the removal; it was only ever a thin alias for
-    # :meth:`set_hival`, which remains.
+    # :meth:`set_hival` (itself deprecated).
 
     def get_lookup_data(self) -> bytes | None:
         """Return the lookup-table bytes for this Indexed color space.
@@ -204,7 +219,7 @@ class PDIndexed(PDSpecialColorSpace):
         base = self.get_base_color_space()
         if base is None:
             return data
-        expected = (self.get_hival() + 1) * base.get_number_of_components()
+        expected = (self._get_hival() + 1) * base.get_number_of_components()
         if len(data) > expected:
             return data[:expected]
         if len(data) < expected:
@@ -274,7 +289,7 @@ class PDIndexed(PDSpecialColorSpace):
         ):
             return self._color_table_cache, self._actual_max_index_cache
         lookup = self.read_lookup_data()
-        max_index = min(self.get_hival(), 255)
+        max_index = min(self._get_hival(), 255)
         base = self.get_base_color_space()
         n = base.get_number_of_components() if base is not None else 3
         if n <= 0:
@@ -374,7 +389,7 @@ class PDIndexed(PDSpecialColorSpace):
 
     def get_actual_max_index(self) -> int:
         """Return the highest index that resolves to a real palette
-        entry, after clamping :meth:`get_hival` against the available
+        entry, after clamping :meth:`_get_hival` against the available
         lookup-data length. Mirrors upstream's ``actualMaxIndex`` field
         (PDIndexed.java line 297). Returns ``-1`` when the palette is
         empty (no lookup data, or unresolvable base CS arity).
@@ -521,7 +536,7 @@ class PDIndexed(PDSpecialColorSpace):
         """
         base = self.get_base_color_space()
         base_repr = base.get_name() if base is not None else "None"
-        hival = self.get_hival()
+        hival = self._get_hival()
         data = self.get_lookup_data()
         if data is None or base is None:
             entries = 0

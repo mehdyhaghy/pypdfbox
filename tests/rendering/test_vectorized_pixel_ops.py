@@ -49,7 +49,8 @@ def _ref_blend_channel(b_arr: np.ndarray, s_arr: np.ndarray, mode: str) -> np.nd
         for x in range(w):
             v = _blend_scalar(b_arr[y, x] / 255.0, s_arr[y, x] / 255.0, mode)
             v = 0.0 if v < 0.0 else min(v, 1.0)
-            out[y, x] = int(round(v * 255.0))
+            # Java ``ComponentColorModel`` quantisation: round half up.
+            out[y, x] = int(v * 255.0 + 0.5)
     return out
 
 

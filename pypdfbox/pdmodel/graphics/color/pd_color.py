@@ -398,7 +398,7 @@ class PDColor:
         if index < 0:
             index = 0
         # Clamp index against /Hival when the CS exposes it.
-        get_hival = getattr(cs, "get_hival", None)
+        get_hival = getattr(cs, "_get_hival", None)
         if get_hival is not None:
             try:
                 hival = int(get_hival())

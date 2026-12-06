@@ -2691,7 +2691,7 @@ Backfill of upstream Java paths for source files added in earlier waves (mostly 
 |---|---|---|
 | `pypdfbox/xmpbox/xml/dom_helper.py` | 3.0.x | `xmpbox/src/main/java/org/apache/xmpbox/xml/DomHelper.java` |
 | `pypdfbox/xmpbox/xml/namespace_finder.py` | 3.0.x | `xmpbox/src/main/java/org/apache/xmpbox/xml/DomXmpParser.java (extracted inner class NamespaceFinder, lines 1199-1229)` |
-| `pypdfbox/xmpbox/xml/pdfa_extension_helper.py` | 3.0.x | `xmpbox/src/main/java/org/apache/xmpbox/xml/PdfaExtensionHelper.java` |
+| `pypdfbox/xmpbox/xml/pdfa_extension_helper.py` | 3.0.x (+ 3.0 branch PDFBOX-6257) | `xmpbox/src/main/java/org/apache/xmpbox/xml/PdfaExtensionHelper.java` (full port, wave 1632) |
 | `pypdfbox/xmpbox/xml/xmp_serializer.py` | 3.0.x | `xmpbox/src/main/java/org/apache/xmpbox/xml/XmpSerializer.java` |
 
 ### Port group 49 additions — hand-written test files

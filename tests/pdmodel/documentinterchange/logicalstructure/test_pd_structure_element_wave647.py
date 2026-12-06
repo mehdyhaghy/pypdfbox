@@ -30,7 +30,7 @@ def test_wave647_single_attribute_dictionary_is_typed_and_owner_searchable() -> 
     objects = elem.get_attribute_objects()
 
     assert revs.size() == 1
-    assert revs.get_object_at(0) is attr_dict
+    assert revs.get_object_at(0).get_cos_object() is attr_dict
     assert revs.get_revision_number_at(0) == 0
     assert len(objects) == 1
     assert objects[0].get_cos_object() is attr_dict

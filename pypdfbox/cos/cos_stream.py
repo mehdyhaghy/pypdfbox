@@ -47,6 +47,7 @@ class _CommittingOutputStream(io.BytesIO):
         if not self._committed:
             self._committed = True
             self._owner._set_raw_data_internal(self.getvalue())
+            self._owner._decrypted = True
             self._owner._is_writing = False
             self._owner._sync_length_entry()
         super().close()
@@ -83,6 +84,7 @@ class _EncodingOutputStream(io.BytesIO):
                 f.encode(src, dst, self._owner)
                 data = dst.getvalue()
             self._owner._set_raw_data_internal(data)
+            self._owner._decrypted = True
             # Record the filter chain on /Filter so future readers can
             # decode the bytes we just wrote.
             self._owner.set_filters(self._filters)
@@ -294,6 +296,8 @@ class COSStream(COSDictionary):
         the body — exactly as the output-stream ``close()`` callbacks do for the
         ``create_*output_stream`` path."""
         self._set_raw_data_internal(bytes(data))
+        # A caller-supplied body is plaintext: never undo a cipher on it.
+        self._decrypted = True
         self._sync_length_entry()
 
     def set_raw_data_keep_length(

@@ -1283,17 +1283,24 @@ class COSWriter(ICOSVisitor):
         # that ``prepare_document`` has a chance to mutate the trailer
         # (it may add an /Encrypt indirect entry whose object number must
         # be reflected in ``self._number``).
-        if pd_document is not None and not self._incremental_update:
+        if self._incremental_update:
+            self._stage_incremental_encryption(pd_document, cos_document)
+        elif pd_document is not None:
             self._stage_encryption(pd_document, cos_document)
 
-        # Seed numbering from the highest existing object number so we
-        # don't reuse keys when the parser already loaded them.
+        # Seed numbering from the document's highest xref object number, as
+        # upstream ``write`` does (``number = getHighestXRefObjectNumber()``).
+        # A previous full save raised it to the last number that save used, so
+        # a re-save mints past it. The pool's highest key is a floor: pypdfbox
+        # keeps loaded keys on re-save, so a pooled key above the xref maximum
+        # (a dangling or brute-forced reference) must never be minted again.
         existing_keys = cos_document.get_object_keys()
         # Max of the packed ``num << 16 | gen`` values, shifted down: the
         # highest object number, without a property call per key.
-        self._number = (
+        self._number = max(
+            cos_document.get_highest_xref_object_number(),
             max((k._number_and_generation for k in existing_keys), default=0)
-            >> _NUMBER_OFFSET
+            >> _NUMBER_OFFSET,
         )
 
         if self._incremental_update:
@@ -1328,6 +1335,7 @@ class COSWriter(ICOSVisitor):
                 self._reject_signed_with_byterange_placeholder(cos_document)
             # /ID synthesis: skip in incremental mode — the trailer must
             # preserve the source's /ID array verbatim (PDF 32000-1 §14.4).
+            self._refresh_encrypt_dict_id(cos_document)
             self._do_write_increment(cos_document)
             return
 
@@ -1337,6 +1345,15 @@ class COSWriter(ICOSVisitor):
         # may have been wrapped in an indirect since.
         self._refresh_encrypt_dict_id(cos_document)
         cos_document.accept(self)
+        # Upstream ``write``: after a full save the document's highest xref
+        # object number is the last number this save used, so objects added
+        # before the next save are numbered past everything written here.
+        cos_document.set_highest_xref_object_number(
+            max(
+                self._number,
+                max((e.key.object_number for e in self._xref_entries), default=0),
+            )
+        )
 
     def _validate_stream_output_flags(self) -> None:
         """Reject flag combinations that would silently ignore ObjStm output."""
@@ -1431,6 +1448,36 @@ class COSWriter(ICOSVisitor):
         existing_handler = getattr(pd_document, "_security_handler", None)
         if existing_handler is not None and pd_document.is_encrypted():
             self._security_handler = existing_handler
+
+    def _stage_incremental_encryption(
+        self, pd_document: Any, cos_document: COSDocument
+    ) -> None:
+        """Encrypt the appended revision of an encrypted document.
+
+        Upstream ``write(PDDocument, SignatureInterface)`` sets ``willEncrypt``
+        for incremental updates too; it only skips
+        ``prepareDocumentForEncryption``, so the increment is enciphered with
+        the security handler the document was opened with. ``set_all_security
+        _to_be_removed`` drops /Encrypt from the trailer instead, as upstream
+        does. ``PDDocument.save_incremental`` hands the writer the bare
+        ``COSDocument``; its handler is the one the parser deciphers with.
+        """
+        if pd_document is not None and pd_document.is_all_security_to_be_removed():
+            trailer = cos_document.get_trailer()
+            if trailer is not None:
+                trailer.remove_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            return
+        if cos_document.get_encryption_dictionary() is None:
+            return
+        handler = (
+            getattr(pd_document, "_security_handler", None)
+            if pd_document is not None
+            else None
+        )
+        if handler is None:
+            handler = getattr(cos_document, "_object_security_handler", None)
+        if handler is not None:
+            self._security_handler = handler
 
     def _propagate_document_id(self, cos_document: COSDocument) -> None:
         """Ensure the trailer carries an /ID before the handler's key
@@ -2404,6 +2451,11 @@ class COSWriter(ICOSVisitor):
             or self._incremental_update,
         )
 
+    def _compression_pool_numbering(self) -> bool:
+        """True on a full object-stream save, the path upstream numbers
+        through ``COSWriterCompressionPool``."""
+        return self._object_stream and not self._incremental_update
+
     def _assign_object_key(
         self,
         obj: COSBase,
@@ -2427,6 +2479,13 @@ class COSWriter(ICOSVisitor):
             declared_num = obj.get_object_number() if is_wrapper else 0  # type: ignore[attr-defined]
             if declared_num > 0:
                 key = COSObjectKey(declared_num, obj.get_generation_number())  # type: ignore[attr-defined]
+            elif self._compression_pool_numbering():
+                # Upstream ``COSWriterCompressionPool.addStructure`` passes a
+                # direct dictionary's own ``getKey()`` to the pool, so a key
+                # stamped by an earlier save is kept.
+                key = actual.get_key()
+                if key is not None and key.object_number <= 0:
+                    key = None
             else:
                 key = None
         else:
@@ -2463,6 +2522,10 @@ class COSWriter(ICOSVisitor):
         if not honor_declared:
             # Stamp the actual with its assigned key (upstream
             # ``actual.setKey``) so a subsequent re-save preserves it.
+            actual.set_key(key)
+        elif actual.get_key() is None and self._compression_pool_numbering():
+            # Upstream ``COSObjectPool.put`` stamps a freshly numbered object
+            # (``object.setKey``), so a re-save keeps its number.
             actual.set_key(key)
         if is_wrapper:
             oid = id(obj)
@@ -3137,20 +3200,14 @@ class COSWriter(ICOSVisitor):
                     (objnum, 1, entry.offset, packed & _GENERATION_MASK, False)
                 )
 
-        # 4. The xref stream's OWN entry is NOT placed in the body. Upstream
-        # ``COSWriter.doWriteXRefInc`` (PDFBox 3.0.7) builds the stream via
-        # ``PDFXRefStream.getStream()`` (which serialises ``streamData`` +
-        # ``/Index``) and only THEN calls ``doWriteObject`` on the xref
-        # stream object — so its ``NormalXReference`` is registered *after*
-        # the body has been frozen and never feeds ``getStream``
-        # (``doWriteXRefInc`` bytecode: getStream @140 precedes doWriteObject
-        # @148). The result: ``/Size`` is highest+1 but the top object number
-        # (the xref stream itself) is absent from ``/Index`` and the body,
-        # and its offset never widens ``/W`` — the parser still finds the
-        # stream via ``startxref``. Omitting it here keeps ``/W`` and the
-        # ``/Index`` run-shape bit-identical to upstream (a self-entry whose
-        # offset exceeds 65535 would otherwise force ``w2`` from 2 to 3).
+        # 4. The xref stream's OWN entry is part of its body. Upstream
+        # ``COSWriter.doWriteXRefInc`` (PDFBox 3.0.8, PDFBOX-6176) pre-assigns
+        # the stream's key and adds its ``NormalXReference`` before
+        # ``PDFXRefStream.getStream()``, so the entry appears in ``/Index``,
+        # widens ``/W`` like any other row, and ``/Size`` is the xref stream's
+        # number + 1 (ISO 32000 7.5.8).
         xref_offset = out.get_position()
+        records_append((xref_key.object_number, 1, xref_offset, 0, False))
         records.sort(key=_first_item)
         # Column views of ``records`` (every record is a real, non-free
         # entry: free ones were dropped above).
@@ -3755,6 +3812,14 @@ class COSWriter(ICOSVisitor):
         out = self._standard_output
         out.write(DICT_OPEN)
         out.write_eol()
+        # PDFBOX-6289: an incremental update of an encrypted document leaves
+        # a signature dictionary's /Contents unencrypted (the signing step
+        # splices the CMS blob into it, and readers never decrypt it).
+        plain_contents = (
+            self._signature_contents(obj)
+            if self._incremental_update and self._security_handler is not None
+            else None
+        )
         kind_cache = _KIND_CACHE
         write = out.write
         write_line = out.write_line
@@ -3815,11 +3880,25 @@ class COSWriter(ICOSVisitor):
                 self._write_reference(value)
             elif kind == _KIND_ARRAY:
                 self._write_array(value)
+            elif value is plain_contents:
+                self.write_string(value, out)
             else:
                 value.accept(self)
             out.write_eol()
         out.write(DICT_CLOSE)
         out.write_eol()
+        return None
+
+    @staticmethod
+    def _signature_contents(obj: COSDictionary) -> COSString | None:
+        """The /Contents string of a signature or document timestamp
+        dictionary, else ``None``."""
+        contents = obj.get_item(COSName.CONTENTS)  # type: ignore[attr-defined]
+        if not isinstance(contents, COSString):
+            return None
+        type_name = obj.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        if isinstance(type_name, COSName) and type_name.name in ("Sig", "DocTimeStamp"):
+            return contents
         return None
 
     # ---------- visitor: stream ----------
