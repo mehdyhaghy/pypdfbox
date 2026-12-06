@@ -1,5 +1,4 @@
 import contextlib
-import warnings
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -623,21 +622,8 @@ class XMPMetadata:
         if namespaces:
             # upstream's map is keyed by namespace URI; pypdfbox's
             # ``XMPSchema.add_namespace`` takes ``(prefix, uri)``
-            for key, value in namespaces.items():
-                if ":" not in key and ":" in value:
-                    # pypdfbox <= 2.6 took a prefix -> URI map. A prefix is
-                    # an NCName (no colon) and a namespace URI always has a
-                    # scheme colon, so the old shape is unambiguous.
-                    warnings.warn(
-                        "create_and_add_pdfa_extension_schema_with_ns() takes "
-                        "a namespace URI -> prefix map, as upstream does; "
-                        "prefix -> URI maps are deprecated and pypdfbox 3.0 "
-                        "will not accept them",
-                        DeprecationWarning,
-                        stacklevel=2,
-                    )
-                    key, value = value, key
-                schema.add_namespace(value, key)
+            for ns_uri, prefix in namespaces.items():
+                schema.add_namespace(prefix, ns_uri)
         return schema
 
     # --- XMP Basic Job Ticket schema ----------------------------------

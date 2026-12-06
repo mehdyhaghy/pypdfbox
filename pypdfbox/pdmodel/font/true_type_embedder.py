@@ -107,6 +107,10 @@ class TrueTypeEmbedder(Subsetter):
         self._document: PDDocument = document
         self._embed_subset: bool = embed_subset
         self._ttf: Any = ttf
+        # PDFBOX-6370: a crafted cmap mustn't stall fontTools' glyph naming
+        from pypdfbox.fontbox.ttf._cmap_limits import install_glyph_name_guard
+
+        install_glyph_name_guard(ttf)
         self.font_descriptor: PDFontDescriptor = self._create_font_descriptor(ttf)
         if not self.is_embedding_permitted(ttf):
             raise OSError("This font does not permit embedding")

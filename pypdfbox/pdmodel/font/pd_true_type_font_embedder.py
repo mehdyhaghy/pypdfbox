@@ -127,9 +127,11 @@ class PDTrueTypeFontEmbedder(TrueTypeEmbedder):
 
     def _get_unicode_cmap(self) -> dict[int, int]:
         """Return a Unicode codepoint -> GID mapping from the TTF cmap."""
+        from pypdfbox.fontbox.ttf._cmap_limits import best_cmap as _best
+
         try:
-            cmap_table = self._ttf["cmap"]
-            best_cmap = cmap_table.getBestCmap()
+            # PDFBOX-6370: a crafted cmap is read with the limited readers
+            best_cmap = _best(self._ttf)
             if best_cmap is None:
                 return {}
             # Best-cmap maps codepoint -> glyph name; convert to GID.

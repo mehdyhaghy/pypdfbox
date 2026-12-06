@@ -137,6 +137,11 @@ class XMPBasicJobTicketSchema(XMPSchema):
 
     JOB_REF = "JobRef"
 
+    # Struct class for the dict-shaped ``JobRef`` entries; ``XmpSerializer``
+    # rebuilds each dict as this type so the Bag serializes as
+    # ``<rdf:li rdf:parseType="Resource">`` items (upstream ``Types.Job``).
+    _FIELD_STRUCT_TYPES = {JOB_REF: _TypedJobType}
+
     def __init__(self, metadata: XMPMetadata, own_prefix: str | None = None) -> None:
         super().__init__(metadata, self.NAMESPACE, own_prefix or self.PREFERRED_PREFIX)
         self.add_namespace(JobType.PREFERRED_PREFIX, JobType.NAMESPACE)

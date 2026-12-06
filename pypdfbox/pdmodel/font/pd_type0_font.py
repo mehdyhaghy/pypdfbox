@@ -804,7 +804,10 @@ class PDType0Font(PDFont):
             if not 0 <= gid < len(order):
                 return None
             target_name = order[gid]
-            best_cmap = inner["cmap"].getBestCmap()
+            # PDFBOX-6370: a crafted cmap is read with the limited readers
+            from pypdfbox.fontbox.ttf._cmap_limits import best_cmap as _best
+
+            best_cmap = _best(inner)
             if not best_cmap:
                 return None
             for cp, name in best_cmap.items():
@@ -999,8 +1002,10 @@ class PDType0Font(PDFont):
         inner = getattr(ttf, "_tt", None)
         if inner is None or "cmap" not in inner:
             return None
+        from pypdfbox.fontbox.ttf._cmap_limits import best_cmap
+
         try:
-            return inner["cmap"].getBestCmap()
+            return best_cmap(inner)
         except (KeyError, AttributeError):
             return None
 

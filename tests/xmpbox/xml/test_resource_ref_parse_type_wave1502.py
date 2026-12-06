@@ -132,13 +132,12 @@ def test_serialize_derived_from_uses_schema_prefix_wrapper() -> None:
     assert "<stRef:documentID>uuid:doc-456</stRef:documentID>" in out
 
 
-def test_serialize_omits_inner_namespace_like_upstream() -> None:
-    # Faithful-port behavior: upstream ``XmpSerializer`` emits the inner
-    # ``stRef:*`` fields WITHOUT declaring ``xmlns:stRef`` (PDFBOX-2378 only
-    # adds the namespace declaration for schema-level simple properties, not
-    # for the typed children of a structured property). pypdfbox mirrors that,
-    # so the serialized packet carries an undeclared ``stRef`` prefix and is
-    # not re-parseable by the parser — identical to upstream's known limitation.
+def test_serialize_declares_inner_namespace_and_reparses() -> None:
+    # Upstream ``XmpSerializer`` emits the inner ``stRef:*`` fields WITHOUT
+    # declaring ``xmlns:stRef`` (PDFBOX-2378 only declares namespaces of
+    # simple properties that carry one), so xmpbox 3.0.8 cannot re-parse its
+    # own output. pypdfbox binds the structured type's prefix on ``rdf:RDF``
+    # (active divergence) so the packet is well-formed and round-trips.
     meta = XMPMetadata.create_xmp_metadata()
     mm = meta.add_xmp_media_management_schema()
     ref = ResourceRefType(meta)
@@ -147,11 +146,11 @@ def test_serialize_omits_inner_namespace_like_upstream() -> None:
     mm.set_derived_from(ref)
     out = _serialize(meta)
     assert "<stRef:instanceID>" in out
-    assert "xmlns:stRef" not in out
+    assert 'xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#"' in out
 
-    # The undeclared prefix means a strict re-parse rejects the packet, exactly
-    # as Apache xmpbox's own DomXmpParser does for its own serializer output.
-    from pypdfbox.xmpbox.dom_xmp_parser import XmpParsingException
-
-    with pytest.raises(XmpParsingException):
-        DomXmpParser().parse(out.encode("utf-8"))
+    parsed = DomXmpParser().parse(out.encode("utf-8"))
+    derived = parsed.get_xmp_media_management_schema().get_all_properties()[
+        "DerivedFrom"
+    ]
+    assert derived.get_instance_id() == "uuid:inst-999"
+    assert derived.get_rendition_class() == "thumbnail"

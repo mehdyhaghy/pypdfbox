@@ -1030,10 +1030,14 @@ class PDTrueTypeFont(PDSimpleFont):
         if ttf is None:
             self._cmap_initialized = True
             return
+        from pypdfbox.fontbox.ttf._cmap_limits import cmap_subtables
+
         try:
             tt_inner = getattr(ttf, "_tt", None)
+            # PDFBOX-6370: over the mapping limit the subtables are read by
+            # the ported readers instead of fontTools
             cmap_table = (
-                tt_inner["cmap"]
+                cmap_subtables(tt_inner)
                 if tt_inner is not None and "cmap" in tt_inner
                 else None
             )
@@ -1050,7 +1054,7 @@ class PDTrueTypeFont(PDSimpleFont):
             )
         except Exception:
             glyph_order = None
-        for sub in cmap_table.tables:
+        for sub in cmap_table:
             platform_id = int(getattr(sub, "platformID", -1))
             encoding_id = int(getattr(sub, "platEncID", -1))
             if platform_id == CmapTable.PLATFORM_WINDOWS:
@@ -1537,7 +1541,7 @@ def _fonttools_glyph_set(ttf: TrueTypeFont) -> Any | None:
         _LOG.exception("getGlyphSet failed")
         return None
     # A CFF-flavored program draws through the PDFBOX-6308 limited Type 2
-    # interpreter; a ``glyf`` glyph set is returned unchanged.
+    # interpreter, a ``glyf`` one through the PDFBOX-6367 composite limits.
     from pypdfbox.fontbox.cff._subr_limits import limited_glyph_set
 
     try:

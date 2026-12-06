@@ -89,18 +89,3 @@ def test_unsorted_ranges_are_searched_linearly() -> None:
     assert table.get_coverage_index(11) == 4
     assert table.get_coverage_index(15) == -1
     assert table.get_glyph_id(3) == 10
-
-
-def test_get_range_records_as_array_deprecated() -> None:
-    import pytest
-
-    from pypdfbox.fontbox.ttf.table.common.coverage_table_format2 import (
-        CoverageTableFormat2,
-    )
-    from pypdfbox.fontbox.ttf.table.common.range_record import RangeRecord
-
-    with pytest.warns(DeprecationWarning, match="3.0"):
-        out = CoverageTableFormat2.get_range_records_as_array(
-            [RangeRecord(2, 4, 0), RangeRecord(7, 7, 3)]
-        )
-    assert out == (2, 3, 4, 7)

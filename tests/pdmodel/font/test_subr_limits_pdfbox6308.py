@@ -1,8 +1,8 @@
 """PDFBOX-6308 subroutine limits through the PD font and rendering API.
 
 A Type1C font carries two glyphs whose outline (a filled square) sits at
-the end of a subroutine chain: ``A`` makes exactly 150 calls (the Type 2
-limit) and ``B`` makes 151. Upstream's ``Type2CharStringParser`` rejects
+the end of a subroutine chain: ``A`` makes exactly 50 nested calls (the Type 2
+limit) and ``B`` makes 51. Upstream's ``Type2CharStringParser`` rejects
 ``B`` with an ``IOException``: ``PDType1CFont.getPath`` /
 ``getWidthFromFont`` propagate it, and ``GlyphCache`` logs it and draws an
 empty glyph, so the page still renders with only ``A`` painted.
@@ -106,16 +106,16 @@ def test_type1c_path_at_limit_and_over_limit(cff_bytes: bytes) -> None:
     font = _type1c(cff_bytes, widths=False)
     assert font.get_path("A")[0] == ("moveto", 0.0, 0.0)
     assert font.get_glyph_path(65)[0] == ("moveto", 0.0, 0.0)
-    with pytest.raises(OSError, match="nested more than 150 levels deep in font LimitTest"):
+    with pytest.raises(OSError, match="nested more than 50 levels deep in font LimitTest"):
         font.get_path("B")
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_glyph_path(66)
 
 
 def test_type1c_width_from_font_over_limit_raises(cff_bytes: bytes) -> None:
     font = _type1c(cff_bytes, widths=False)
     assert font.get_width_from_font(65) == pytest.approx(700.0)
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_width_from_font(66)
 
 
@@ -142,9 +142,9 @@ def test_cid_font_type0_with_name_keyed_cff(cff_bytes: bytes) -> None:
     font = _cid_type0(cff_bytes)
     assert font.get_path(1, None)[0] == ("moveto", 0.0, 0.0)
     assert font.get_width_from_font(1, None) == pytest.approx(700.0)
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_path(2, None)
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_width_from_font(2, None)
 
 

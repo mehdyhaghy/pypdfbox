@@ -816,7 +816,8 @@ class PDCIDFontType2(PDCIDFont):
         try:
             glyph_name = ttf._tt.getGlyphName(gid)
             # CFF-flavored programs draw through the PDFBOX-6308 limited
-            # Type 2 interpreter; ``glyf`` glyph sets pass through as-is.
+            # Type 2 interpreter, ``glyf`` ones through the PDFBOX-6367
+            # composite limits.
             glyph_set = limited_glyph_set(
                 ttf._tt.getGlyphSet(), _program_name(ttf)
             )

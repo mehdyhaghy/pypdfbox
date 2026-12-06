@@ -5,7 +5,6 @@ Mirrors ``org.apache.fontbox.ttf.table.common.CoverageTableFormat2``
 """
 
 import bisect
-import warnings
 from collections.abc import Sequence
 
 from .coverage_table_format1 import CoverageTableFormat1
@@ -93,28 +92,6 @@ class CoverageTableFormat2(CoverageTableFormat1):
         for start, end in zip(self._start_glyph_ids, self._end_glyph_ids, strict=True):
             glyph_array.extend(range(start, end + 1))
         return tuple(glyph_array)
-
-    @staticmethod
-    def get_range_records_as_array(
-        range_records: Sequence[RangeRecord],
-    ) -> tuple[int, ...]:
-        """Flatten every range into its inclusive glyph ids (deprecated).
-
-        Upstream removed the private ``getRangeRecordsAsArray`` in
-        PDFBOX-6369 because a crafted table can expand to millions of
-        entries. pypdfbox 2.x keeps it with a :class:`DeprecationWarning`;
-        3.0 will remove it. Use :meth:`get_glyph_array` instead.
-        """
-        warnings.warn(
-            "CoverageTableFormat2.get_range_records_as_array() is deprecated "
-            "and will be removed in pypdfbox 3.0 (PDFBOX-6369)",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        glyph_ids: list[int] = []
-        for record in range_records:
-            glyph_ids.extend(range(record.start_glyph_id, record.end_glyph_id + 1))
-        return tuple(glyph_ids)
 
     def to_string(self) -> str:
         """Mirror ``toString()``.

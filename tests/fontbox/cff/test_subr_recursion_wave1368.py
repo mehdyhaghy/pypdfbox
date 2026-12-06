@@ -106,7 +106,7 @@ def test_subr_call_out_of_range_index_raises() -> None:
         parser.parse(main, gsi, None, "")
 
 
-def test_self_referencing_global_subr_terminates_via_recursion_error() -> None:
+def test_self_referencing_global_subr_terminates_via_nesting_limit() -> None:
     # GSubr 0 calls itself: push -107, callgsubr, ret. With a 1-entry
     # index, operand -107 + bias 107 = 0 → recurses into the same subr.
     gsi = [b"\x20\x1d\x0b"]
@@ -117,13 +117,14 @@ def test_self_referencing_global_subr_terminates_via_recursion_error() -> None:
     original = sys.getrecursionlimit()
     sys.setrecursionlimit(200)
     try:
-        with pytest.raises(RecursionError):
+        # the 50-level nesting limit (PDFBOX-6308) stops it first
+        with pytest.raises(OSError, match="nested more than 50 levels"):
             parser.parse(main, gsi, None, "")
     finally:
         sys.setrecursionlimit(original)
 
 
-def test_mutual_subr_recursion_terminates_via_recursion_error() -> None:
+def test_mutual_subr_recursion_terminates_via_nesting_limit() -> None:
     # GSubr 0: push -107, callsubr (calls lsubr 0), ret.
     # LSubr 0: push -107, callgsubr (calls gsubr 0), ret.
     # Mutual recursion gsubr ↔ lsubr.
@@ -134,7 +135,8 @@ def test_mutual_subr_recursion_terminates_via_recursion_error() -> None:
     original = sys.getrecursionlimit()
     sys.setrecursionlimit(200)
     try:
-        with pytest.raises(RecursionError):
+        # the 50-level nesting limit (PDFBOX-6308) stops it first
+        with pytest.raises(OSError, match="nested more than 50 levels"):
             parser.parse(main, gsi, lsi, "")
     finally:
         sys.setrecursionlimit(original)

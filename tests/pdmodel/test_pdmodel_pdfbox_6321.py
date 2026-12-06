@@ -22,13 +22,14 @@ from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
 from pypdfbox.pdmodel.pd_page import PDPage
 
 
-def test_register_handler_warns_on_duplicate_policy() -> None:
-    # Upstream raises (PDFBOX-6321); 2.x warns and keeps registering.
+def test_register_handler_rejects_duplicate_policy() -> None:
     factory = SecurityHandlerFactory()
-    with pytest.warns(DeprecationWarning, match="policy is already registered"):
+    with pytest.raises(RuntimeError, match="policy is already registered"):
         factory.register_handler(
             "OtherFilter", StandardSecurityHandler, StandardProtectionPolicy
         )
+    # Nothing was registered under the new name.
+    assert factory.new_security_handler_for_filter("OtherFilter") is None
 
 
 @pytest.mark.parametrize("value", [None, COSInteger.get(3)], ids=["absent", "int"])

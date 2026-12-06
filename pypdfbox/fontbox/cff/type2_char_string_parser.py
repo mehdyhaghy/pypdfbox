@@ -30,7 +30,7 @@ _CNTRMASK = Key.CNTRMASK.hash_value
 # PDFBOX-6308: the format allows 10 nested subroutine calls, but fonts in use
 # exceed that. This is only a safeguard against endless recursion
 # (Type2CharStringParser.java MAX_SUBR_NESTING).
-MAX_SUBR_NESTING = 150
+MAX_SUBR_NESTING = 50
 
 # PDFBOX-6356: limit for the total number of subroutine bytes parsed for a
 # single glyph. Subroutines that call each other repeatedly can otherwise cause

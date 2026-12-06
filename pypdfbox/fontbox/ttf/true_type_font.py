@@ -1,5 +1,4 @@
 import io
-import logging
 import threading
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
@@ -151,6 +150,10 @@ class TrueTypeFont:
         from fontTools import ttLib  # type: ignore[import-untyped]
 
         self._tt: Any = ttLib.TTFont(io.BytesIO(raw), lazy=True)
+        # PDFBOX-6370: a crafted cmap mustn't stall fontTools' glyph naming
+        from ._cmap_limits import install_glyph_name_guard
+
+        install_glyph_name_guard(self._tt)
         # Populated lazily on first access; cached because each call into
         # fontTools re-resolves the underlying table object.
         self._head: HeaderTable | None = None
@@ -1150,35 +1153,11 @@ class TrueTypeFont:
         # getattr: test doubles built with object.__new__ skip __init__
         if getattr(self, "_limited_cmap_resolved", False):
             return getattr(self, "_limited_cmap", None)
+        from ._cmap_limits import limited_cmap_table
+
+        self._limited_cmap = limited_cmap_table(self._tt)
         self._limited_cmap_resolved = True
-        self._limited_cmap = None
-        reader = getattr(self._tt, "reader", None)
-        tables = getattr(reader, "tables", None) if reader is not None else None
-        entry = tables.get("cmap") if tables is not None else None
-        if entry is None or "cmap" in self._tt.tables:
-            return None
-        from .cmap_subtable import cmap_exceeds_mapping_limit
-
-        try:
-            raw = bytes(reader["cmap"])
-        except Exception:
-            return None
-        if not cmap_exceeds_mapping_limit(raw):
-            return None
-        from .ttf_data_stream import RandomAccessReadDataStream
-
-        table = CmapTable()
-        table.set_tag(CmapTable.TAG)
-        table.set_offset(0)
-        table.set_length(len(raw))
-        try:
-            table.read(self, RandomAccessReadDataStream(raw))
-        except (OSError, EOFError) as exc:
-            # upstream fails reading the font, here the cmap is left out
-            logging.getLogger(__name__).warning("cmap table could not be read: %s", exc)
-            table.set_cmaps([])
-        self._limited_cmap = table
-        return table
+        return self._limited_cmap
 
     def get_cmap(self) -> CmapSubtable | None:
         """Alias for :meth:`get_unicode_cmap_subtable`.

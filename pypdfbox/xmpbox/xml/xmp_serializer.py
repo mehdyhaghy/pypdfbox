@@ -142,6 +142,16 @@ class XmpSerializer:
             for item in value:
                 if isinstance(item, str):
                     arr.add_property(TextType(metadata, ns, prefix, name, item))
+                elif isinstance(item, AbstractField):
+                    # Typed entries (e.g. ``VersionType`` via
+                    # ``XMPMediaManagementSchema.add_version`` or
+                    # ``ResourceEventType`` via ``add_history``) were
+                    # previously dropped here, leaving an empty container.
+                    arr.add_property(item)
+                elif isinstance(item, dict):
+                    struct = self._struct_from_dict(metadata, schema, name, item)
+                    if struct is not None:
+                        arr.add_property(struct)
             return arr
         if isinstance(value, dict):
             la = LangAlt(metadata, ns, prefix, name)
@@ -150,6 +160,24 @@ class XmpSerializer:
                     la.set_language_value(lang, text)
             return la
         return None
+
+    @staticmethod
+    def _struct_from_dict(
+        metadata, schema, name: str, item: dict
+    ) -> AbstractStructuredType | None:
+        """Rebuild a dict-shaped list entry (e.g. a ``JobRef`` job) as the
+        structured type the schema declares in ``_FIELD_STRUCT_TYPES``."""
+        mapping = getattr(schema, "_FIELD_STRUCT_TYPES", None)
+        if not isinstance(mapping, dict):
+            return None
+        struct_cls = mapping.get(name)
+        if struct_cls is None:
+            return None
+        struct = struct_cls(metadata)
+        for key, value in item.items():
+            if isinstance(key, str) and value is not None:
+                struct.add_simple_property(key, value)
+        return struct
 
     @staticmethod
     def _cardinality_hint(schema, name: str) -> Cardinality | None:
@@ -251,15 +279,7 @@ class XmpSerializer:
                 wrapper = doc.createElement(wrap_tag)
                 parent.appendChild(wrapper)
                 list_parent = wrapper
-            li = doc.createElement(f"{DEFAULT_RDF_PREFIX}:li")
-            li.setAttribute(f"{DEFAULT_RDF_PREFIX}:parseType", "Resource")
-            list_parent.appendChild(li)
-            inner_fields = (
-                field.get_all_properties()
-                if hasattr(field, "get_all_properties")
-                else []
-            )
-            self.serialize_fields(doc, li, inner_fields, resource_ns, None, True)
+            self._append_structured_li(doc, list_parent, field, resource_ns)
             return
         tag = f"{field_prefix}:{prop_name}" if field_prefix else prop_name
         elem = doc.createElementNS(ns_uri or "", tag) if ns_uri else doc.createElement(tag)
@@ -284,7 +304,14 @@ class XmpSerializer:
                             child.get_string_value() if hasattr(child, "get_string_value") else ""
                         )
                     )
-                elif isinstance(child, (AbstractComplexProperty, AbstractStructuredType)):
+                elif isinstance(child, AbstractStructuredType):
+                    # Upstream recurses with ``prefix="rdf"`` and
+                    # ``wrapWithProperty=false``: a structured array item
+                    # becomes ``<rdf:li rdf:parseType="Resource">`` holding
+                    # the struct's fields directly in the container.
+                    self._append_structured_li(doc, list_elem, child, resource_ns)
+                    continue
+                elif isinstance(child, AbstractComplexProperty):
                     sub_fields = (
                         child.get_all_properties()
                         if hasattr(child, "get_all_properties")
@@ -301,6 +328,48 @@ class XmpSerializer:
             )
             self.serialize_fields(doc, elem, sub_fields, resource_ns, None, True)
         parent.appendChild(elem)
+
+    def _append_structured_li(
+        self,
+        doc: Document,
+        parent: Element,
+        structured: AbstractStructuredType,
+        resource_ns: str,
+    ) -> None:
+        """Append ``<rdf:li rdf:parseType="Resource">`` carrying the fields
+        of ``structured`` (upstream ``serializeFields`` structured branch)."""
+        li = doc.createElement(f"{DEFAULT_RDF_PREFIX}:li")
+        li.setAttribute(f"{DEFAULT_RDF_PREFIX}:parseType", "Resource")
+        parent.appendChild(li)
+        self._declare_structured_namespace(li, structured)
+        inner_fields = (
+            structured.get_all_properties()
+            if hasattr(structured, "get_all_properties")
+            else []
+        )
+        self.serialize_fields(doc, li, inner_fields, resource_ns, None, True)
+
+    def _declare_structured_namespace(
+        self, li: Element, structured: AbstractStructuredType
+    ) -> None:
+        """Bind the structured type's field prefix (``stRef``, ``stEvt``,
+        ``stVer``, ``stJob``, ...) on the ``rdf:RDF`` root.
+
+        Upstream (PDFBOX-2378) declares a simple property's namespace on
+        ``rdf:RDF`` only when the field carries a namespace; fields of a
+        standalone structured type carry none there, so upstream emits an
+        unbound prefix and its own ``DomXmpParser`` rejects the packet. Here
+        the structured type's namespace is declared on the same root so the
+        packet is well-formed and round-trips.
+        """
+        prefix = structured.get_prefix() if hasattr(structured, "get_prefix") else None
+        ns = structured.get_namespace() if hasattr(structured, "get_namespace") else None
+        if not prefix or not ns:
+            return
+        target = self._rdf if self._rdf is not None else li
+        attr = f"xmlns:{prefix}"
+        if not target.hasAttribute(attr):
+            target.setAttributeNS(_XMLNS_NS, attr, ns)
 
     def _fill_element_with_attributes(self, elem: Element, owner) -> None:
         if not hasattr(owner, "get_all_attributes"):
