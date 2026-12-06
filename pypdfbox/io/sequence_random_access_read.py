@@ -1,9 +1,14 @@
+import logging
 from typing import TYPE_CHECKING
 
+from .io_utils import close_and_log_exception
 from .random_access_read import RandomAccessRead
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+_LOG = logging.getLogger(__name__)
 
 
 class SequenceRandomAccessRead(RandomAccessRead):
@@ -52,8 +57,13 @@ class SequenceRandomAccessRead(RandomAccessRead):
     # ------------------------------------------------------------------
 
     def close(self) -> None:
+        # PDFBOX-6321: close every reader even if one fails; failures are
+        # logged, not raised (upstream ``IOUtils.closeAndLogException``).
+        first_exception: BaseException | None = None
         for reader in self._readers:
-            reader.close()
+            first_exception = close_and_log_exception(
+                reader, _LOG, "RandomAccessRead", first_exception
+            )
         self._readers.clear()
         self._current = None  # type: ignore[assignment]
         self._is_closed = True
@@ -111,7 +121,12 @@ class SequenceRandomAccessRead(RandomAccessRead):
         n = reader.read_into(b, offset, max_avail)
         while n > -1 and n < max_avail:
             reader = self.get_current_reader()
-            n += reader.read_into(b, offset + n, max_avail - n)
+            br = reader.read_into(b, offset + n, max_avail - n)
+            if br == -1:
+                # PDFBOX-6374: a reader shorter than it claims must not
+                # subtract from the count (or spin until it goes negative).
+                break
+            n += br
         self._current_position += n
         return n
 

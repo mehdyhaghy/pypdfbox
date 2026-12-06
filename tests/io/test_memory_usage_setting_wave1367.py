@@ -66,7 +66,7 @@ def test_mixed_basic() -> None:
 
 def test_mixed_rejects_negative_main_memory() -> None:
     with pytest.raises(ValueError):
-        MemoryUsageSetting.setup_mixed(max_main_memory_bytes=-1)
+        MemoryUsageSetting.setup_mixed(max_main_memory_bytes=-2)
 
 
 def test_mixed_rejects_storage_smaller_than_main_memory() -> None:
@@ -144,6 +144,8 @@ def test_str_delegates_to_to_string() -> None:
 
 
 def test_is_mixed_predicate() -> None:
-    assert MemoryUsageSetting.setup_mixed(max_main_memory_bytes=0).is_mixed() is True
+    assert MemoryUsageSetting.setup_mixed(max_main_memory_bytes=1).is_mixed() is True
+    # PDFBOX-6387: a zero main-memory budget is temp file only
+    assert MemoryUsageSetting.setup_mixed(max_main_memory_bytes=0).is_mixed() is False
     assert MemoryUsageSetting.setup_main_memory_only().is_mixed() is False
     assert MemoryUsageSetting.setup_temp_file_only().is_mixed() is False

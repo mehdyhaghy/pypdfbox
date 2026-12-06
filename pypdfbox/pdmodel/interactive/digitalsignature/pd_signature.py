@@ -793,8 +793,7 @@ class PDSignature:
             s = v.get_string()
             return [s] if s is not None else None
         if isinstance(v, COSArray):
-            certs = v.to_cos_string_string_list()
-            return [c for c in certs if c is not None]
+            return v.to_cos_string_string_list()
         return None
 
     def set_cert(self, cert: str | list[str] | None) -> None:

@@ -1,3 +1,4 @@
+import logging
 import re
 from binascii import unhexlify
 from pathlib import Path
@@ -32,6 +33,44 @@ def _bundled_cmap_names() -> frozenset[str]:
 
 _MARK_END_OF_DICTIONARY = ">>"
 _MARK_END_OF_ARRAY = "]"
+
+LOG = logging.getLogger(__name__)
+
+# PDFBOX-6368: a bfrange entry shall span 256 codes at most, allow 65536 for
+# the malformed identity range <0000> <FFFF> <0000> (PDFBOX-4720).
+MAX_MAPPINGS_PER_BFRANGE = 0x10000
+
+# PDFBOX-6368: fonts with 2-byte codes have up to 65536 codes, allow
+# overlapping bfrange entries mapping each of them up to four times.
+MAX_BFRANGE_MAPPINGS = 4 * MAX_MAPPINGS_PER_BFRANGE
+
+
+class _MappingCounter:
+    """Counts the mappings created from the bfrange entries of a CMap
+    (upstream private class ``MappingCounter``)."""
+
+    __slots__ = ("count", "limit_reported")
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.limit_reported = False
+
+    def warn_limit_reached(self, message: str) -> None:
+        """Mirrors upstream ``warnLimitReached``: warn once per CMap."""
+        if not self.limit_reported:
+            self.limit_reported = True
+            LOG.warning(message)
+
+    def count_mapping(self) -> bool:
+        """Mirrors upstream ``countMapping``."""
+        if self.count >= MAX_BFRANGE_MAPPINGS:
+            self.warn_limit_reached(
+                f"more than {MAX_BFRANGE_MAPPINGS} mappings in bfrange entries, "
+                "the remaining ones are ignored"
+            )
+            return False
+        self.count += 1
+        return True
 
 type CMapSource = RandomAccessRead | BinaryIO | bytes | bytearray | memoryview
 
@@ -294,6 +333,7 @@ class CMapParser:
 
     def _parse_tokens(self, ras: RandomAccessRead) -> CMap:
         result = CMap()
+        bfrange_mappings = _MappingCounter()
         previous_token: object = None
         token = self.parse_next_token(ras)
         while token is not None:
@@ -312,7 +352,9 @@ class CMapParser:
                     elif op == "beginbfchar":
                         self.parse_beginbfchar(int(previous_token), ras, result)
                     elif op == "beginbfrange":
-                        self.parse_beginbfrange(int(previous_token), ras, result)
+                        self.parse_beginbfrange(
+                            int(previous_token), ras, result, bfrange_mappings
+                        )
                     elif op == "begincidchar":
                         self.parse_begincidchar(int(previous_token), ras, result)
                     elif op == "begincidrange" and isinstance(previous_token, int):
@@ -745,13 +787,23 @@ class CMapParser:
                 result.add_cid_mapping(bytes(code_bytes), mapped_cid)
 
     def parse_beginbfrange(
-        self, count: int, ras: RandomAccessRead, result: CMap
+        self,
+        count: int,
+        ras: RandomAccessRead,
+        result: CMap,
+        counter: _MappingCounter | None = None,
     ) -> None:
         """Parse ``count`` ``beginbfrange`` entries (Unicode range or
         array form). Mirrors upstream ``parseBeginbfrange`` including
         the PDFBOX-4550 / PDFBOX-3807 / PDFBOX-3450 / PDFBOX-4720 /
         PDFBOX-4661 / PDFBOX-5090 quirks called out in the upstream
-        comments."""
+        comments.
+
+        PDFBOX-6368: ``counter`` totals the mappings created from the
+        bfrange entries of one CMap; an entry spanning more than
+        :data:`MAX_MAPPINGS_PER_BFRANGE` codes is cut to that many."""
+        if counter is None:
+            counter = _MappingCounter()
         fast = type(ras) is _ByteCursor and not ras._closed
         for _ in range(count):
             m = _HEX_HEX_HEX_RE.match(ras._data, ras._pos) if fast else None
@@ -793,7 +845,9 @@ class CMapParser:
                 # it verbatim so off-by-one tolerant CMaps parse identically.
                 array: list[bytes] = [bytes(x) for x in nxt if isinstance(x, (bytes, bytearray))]
                 if array and len(array) >= end - start:
-                    self.add_mapping_frombfrange(result, start_code, array)
+                    self.add_mapping_frombfrange(
+                        result, start_code, array, counter=counter
+                    )
             elif isinstance(nxt, (bytes, bytearray)):
                 token_bytes = bytearray(nxt)
                 if len(token_bytes) > 0:
@@ -812,11 +866,22 @@ class CMapParser:
                             token_bytes[0] = i
                             token_bytes[1] = 0
                             self.add_mapping_frombfrange(
-                                result, bytearray(start_code), 256, bytearray(token_bytes)
+                                result,
+                                bytearray(start_code),
+                                256,
+                                bytearray(token_bytes),
+                                counter,
                             )
                     else:
+                        span = end - start + 1
+                        if span > MAX_MAPPINGS_PER_BFRANGE:
+                            counter.warn_limit_reached(
+                                f"bfrange entry spans {span} codes, only the first "
+                                f"{MAX_MAPPINGS_PER_BFRANGE} are mapped"
+                            )
+                            span = MAX_MAPPINGS_PER_BFRANGE
                         self.add_mapping_frombfrange(
-                            result, start_code, end - start + 1, token_bytes
+                            result, start_code, span, token_bytes, counter
                         )
             # else: PDFBOX-3807 — ignore null-typed mapping value
 
@@ -826,6 +891,7 @@ class CMapParser:
         start_code: bytearray,
         values_or_list: int | list[bytes] | list[bytearray],
         token_bytes: bytearray | None = None,
+        counter: _MappingCounter | None = None,
     ) -> None:
         """Register the bfrange mapping rows discovered by
         :meth:`parse_beginbfrange`.
@@ -842,7 +908,13 @@ class CMapParser:
           tokenBytes)`` — the count form with a single dst that
           increments alongside ``startCode``. Pass ``values_or_list`` as
           the integer count and ``token_bytes`` as the dst buffer.
+
+        PDFBOX-6368: ``counter`` (one per parsed CMap) stops adding
+        mappings once :data:`MAX_BFRANGE_MAPPINGS` were created, and an
+        overflow of the source code ends the range too.
         """
+        if counter is None:
+            counter = _MappingCounter()
         if token_bytes is None:
             # List-form overload.
             if not isinstance(values_or_list, list):
@@ -850,9 +922,13 @@ class CMapParser:
                     "add_mapping_frombfrange list form requires a list of dst bytes"
                 )
             for entry in values_or_list:
+                if not counter.count_mapping():
+                    break
                 value = self.create_string_from_bytes(bytes(entry))
                 cmap.add_base_font_character(bytes(start_code), value)
-                self.increment(start_code, len(start_code) - 1, False)
+                if not self.increment(start_code, len(start_code) - 1, False):
+                    # overflow of the code -> stop adding further mappings
+                    break
             return
         # Count-form overload.
         if not isinstance(values_or_list, int):
@@ -868,32 +944,64 @@ class CMapParser:
             and type(token_bytes) is bytearray
         ):
             # Integer form of the byte-wise ``increment`` loop below: a
-            # non-strict increment is +1 modulo 256**len with carry; a strict
-            # one refuses (and stops the range) when a multi-byte value's
-            # lowest byte is 0xFF. Final values are written back in place.
+            # non-strict increment is +1 with carry and overflows once every
+            # byte is 0xFF; a strict one refuses when the lowest byte is 0xFF.
+            # Either overflow stops the range. Final values are written back
+            # in place.
             code = int.from_bytes(start_code, "big")
             token = int.from_bytes(token_bytes, "big")
             mask_s = (1 << (8 * length_s)) - 1
             mask_t = (1 << (8 * length_t)) - 1
-            strict_guard = self._strict_mode and length_t > 1
+            strict = self._strict_mode
             to_string = self.create_string_from_bytes
             add = cmap.add_base_font_character
+            budget = MAX_BFRANGE_MAPPINGS - counter.count
+            added = 0
+            # A failed non-strict increment has already zeroed the lower
+            # bytes, like the byte-wise carry does.
+            code_overflow = token_overflow = False
             for _ in range(values_or_list):
-                add(code.to_bytes(length_s, "big"), to_string(token.to_bytes(length_t, "big")))
-                if strict_guard and (token & 0xFF) == 0xFF:
+                if added >= budget:
+                    counter.count += added
+                    added = 0
+                    counter.count_mapping()  # reports the limit
                     break
-                token = (token + 1) & mask_t
-                code = (code + 1) & mask_s
-            start_code[:] = code.to_bytes(length_s, "big")
-            token_bytes[:] = token.to_bytes(length_t, "big")
+                added += 1
+                add(code.to_bytes(length_s, "big"), to_string(token.to_bytes(length_t, "big")))
+                if strict:
+                    if (token & 0xFF) == 0xFF:
+                        break
+                elif token == mask_t:
+                    token_overflow = True
+                    break
+                token += 1
+                if code == mask_s:
+                    code_overflow = True
+                    break
+                code += 1
+            counter.count += added
+            start_code[:] = (
+                b"\xff" + bytes(length_s - 1)
+                if code_overflow
+                else code.to_bytes(length_s, "big")
+            )
+            token_bytes[:] = (
+                b"\xff" + bytes(length_t - 1)
+                if token_overflow
+                else token.to_bytes(length_t, "big")
+            )
             return
         for _ in range(values_or_list):
+            if not counter.count_mapping():
+                break
             value = self.create_string_from_bytes(bytes(token_bytes))
             cmap.add_base_font_character(bytes(start_code), value)
             if not self.increment(token_bytes, len(token_bytes) - 1, self._strict_mode):
                 # overflow detected -> stop adding further mappings
                 break
-            self.increment(start_code, len(start_code) - 1, False)
+            if not self.increment(start_code, len(start_code) - 1, False):
+                # overflow of the code -> stop adding further mappings
+                break
 
     # ---------- tokenizer ----------
 
@@ -1137,15 +1245,15 @@ class CMapParser:
             return False
         pos = position
         while True:
-            if pos > 0 and (data[pos] & 0xFF) == 0xFF:
-                # PDFBOX-4661 / PDFBOX-5090: avoid overflow on the lowest byte
-                # in strict mode.
-                if use_strict_mode:
+            if (data[pos] & 0xFF) == 0xFF:
+                # PDFBOX-4661: avoid overflow of the last byte, all following
+                # values are undefined. PDFBOX-5090: strict mode has to be used
+                # for CMaps within pdfs. PDFBOX-6368: an overflow of the first
+                # byte exhausts all values, also in non strict mode.
+                if use_strict_mode or pos == 0:
                     return False
                 data[pos] = 0
                 pos -= 1
-                if pos < 0:
-                    return True
                 continue
             data[pos] = (data[pos] + 1) & 0xFF
             return True

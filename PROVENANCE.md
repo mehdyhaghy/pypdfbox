@@ -82,10 +82,10 @@ PDF-specific parsing — port territory.
 | pypdfbox path | upstream PDFBox version | upstream Java path |
 |---|---|---|
 | `pypdfbox/pdfparser/base_parser.py` | 3.0.x + PDFBOX-6167 (3.0 branch, unreleased 3.0.9) | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/BaseParser.java` (tokenization plus literal-string parsing/recovery subset; includes PDFBOX-6093 `\r\n>` end-of-string leniency) |
-| `pypdfbox/pdfparser/cos_parser.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/COSParser.java` (direct-object / array / dict / indirect-ref + brute-force recovery + parsePDFHeader + parseXrefTable + parseXrefObjStream + parseObjectStream + direct-/Length stream body; indirect-/Length deferred to PDFParser) |
+| `pypdfbox/pdfparser/cos_parser.py` | 3.0.x (+ 3.0 branch PDFBOX-6390 bf899d10) | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/COSParser.java` (direct-object / array / dict / indirect-ref + brute-force recovery + parsePDFHeader + parseXrefTable + parseXrefObjStream + parseObjectStream + direct-/Length stream body; indirect-/Length deferred to PDFParser) |
 | `pypdfbox/pdfparser/xref_trailer_resolver.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/XrefTrailerResolver.java` |
 | `pypdfbox/pdfparser/xref_parser.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/XrefParser.java` (parity façade — full implementation stays inlined on `COSParser`; this module exposes the upstream public surface so callers porting `new XrefParser(cosParser).parseXref(doc, off)` work unchanged) |
-| `pypdfbox/pdfparser/pdf_parser.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/PDFParser.java` + `PDFXRefStreamParser.java` + `PDFObjectStreamParser.java` (traditional xref + trailer + /Prev, PDF 1.5 xref streams, compressed object streams, lenient startxref recovery, direct-/Length and missing-/Length stream body recovery, encrypted xref-stream early decryption, linearization metadata detection) |
+| `pypdfbox/pdfparser/pdf_parser.py` | 3.0.x (+ 3.0 branch PDFBOX-6388 e90c34bf) | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/PDFParser.java` + `PDFXRefStreamParser.java` + `PDFObjectStreamParser.java` (traditional xref + trailer + /Prev, PDF 1.5 xref streams, compressed object streams, lenient startxref recovery, direct-/Length and missing-/Length stream body recovery, encrypted xref-stream early decryption, linearization metadata detection) |
 | `pypdfbox/pdfparser/pdf_stream_parser.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/PDFStreamParser.java` |
 | `pypdfbox/pdfparser/endstream_filter_stream.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdfparser/EndstreamFilterStream.java` |
 | `pypdfbox/loader.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/Loader.java` (path / bytes / stream forms only — encryption + password params deferred) |
@@ -660,14 +660,14 @@ Upstream baseline branch: `apache/pdfbox` `3.0` (most files at `pdfbox/src/test/
 |---|---|
 | `tests/io/upstream/test_random_access_read_buffer.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadBufferTest.java` (includes PDFBOX-5764 sliced-input parity) |
 | `tests/io/upstream/test_random_access_read_buffered_file.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadBufferedFileTest.java` (includes `readFullyAcrossBuffers` cross-buffer read parity) |
-| `tests/io/upstream/test_random_access_read_memory_mapped.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadMemoryMappedFileTest.java` |
-| `tests/io/upstream/test_random_access_read_view.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadViewTest.java` |
-| `tests/io/upstream/test_random_access_write_buffer.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadWriteBufferTest.java` (read+write split — write portion only) |
-| `tests/io/upstream/test_scratch_file_buffer.py` | `io/src/test/java/org/apache/pdfbox/io/ScratchFileBufferTest.java` |
+| `tests/io/upstream/test_random_access_read_memory_mapped.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadMemoryMappedFileTest.java` (+ 3.0 branch PDFBOX-6321) |
+| `tests/io/upstream/test_random_access_read_view.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadViewTest.java` (+ 3.0 branch PDFBOX-6321) |
+| `tests/io/upstream/test_random_access_write_buffer.py` | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadWriteBufferTest.java` (read+write split — write portion only; + testWriteAtAnExactChunkBoundaryAppends, testSeekPastTheEndOfAPartChunkIsUnchanged, PDFBOX-6389 2f86ce59, run against RandomAccessReadWriteBuffer) |
+| `tests/io/upstream/test_scratch_file_buffer.py` | `io/src/test/java/org/apache/pdfbox/io/ScratchFileBufferTest.java` (+ testMarkPagesAsFree, PDFBOX-6371 db275067) |
 | `tests/io/upstream/test_io_utils.py` | `io/src/test/java/org/apache/pdfbox/io/TestIOUtils.java` |
 | `tests/io/upstream/test_non_seekable_random_access_read_input_stream.py` | 3.0.x | `io/src/test/java/org/apache/pdfbox/io/NonSeekableRandomAccessReadInputStreamTest.java` (ports all 21 upstream tests covering position/skip/peek/rewind across the 4 KiB buffer rotation, view rejection, closed-stream guards, parameter validation, PDFBOX-5158/5161 regressions) |
 | `tests/io/upstream/test_random_access_input_stream.py` | 3.0.x | `io/src/test/java/org/apache/pdfbox/io/RandomAccessInputStreamTest.java` (5 tests covering position skip/read/read-bytes, seek-past-EOF, empty-buffer) |
-| `tests/io/upstream/test_sequence_random_access_read.py` | 3.0.x | `io/src/test/java/org/apache/pdfbox/io/SequenceRandomAccessReadTest.java` (6 tests covering create+read, seek/peek/rewind across the boundary, border cases, EOF, empty-stream-in-middle filter, PDFBOX-5981 many-segment regression) |
+| `tests/io/upstream/test_sequence_random_access_read.py` | 3.0.x | `io/src/test/java/org/apache/pdfbox/io/SequenceRandomAccessReadTest.java` (6 tests covering create+read, seek/peek/rewind across the boundary, border cases, EOF, empty-stream-in-middle filter, PDFBOX-5981 many-segment regression; + testSequenceReadOverALyingView, PDFBOX-6374 ee47d262) |
 | `tests/io/upstream/fixtures/RandomAccessReadFile1.txt` | `io/src/test/resources/org/apache/pdfbox/io/RandomAccessReadFile1.txt` (byte-identical) |
 | `tests/io/upstream/fixtures/RandomAccessReadEmptyFile.txt` | `io/src/test/resources/org/apache/pdfbox/io/RandomAccessReadEmptyFile.txt` |
 
@@ -681,12 +681,12 @@ Upstream baseline branch: `apache/pdfbox` `3.0` (most files at `pdfbox/src/test/
 | `tests/cos/upstream/test_cos_document.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/COSDocumentTest.java` |
 | `tests/cos/upstream/test_cos_float.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSFloat.java` |
 | `tests/cos/upstream/test_cos_increment.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSIncrement.java` (all skipped — needs PDDocument / Loader / pdfwriter) |
-| `tests/cos/upstream/test_cos_integer.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSInteger.java` |
+| `tests/cos/upstream/test_cos_integer.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSInteger.java` (+ testIntegerEqualsDoesNotTruncate, PDFBOX-6349 b4d4191d) |
 | `tests/cos/upstream/test_cos_name.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSName.java` |
 | `tests/cos/upstream/test_cos_number.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSNumber.java` |
 | `tests/cos/upstream/test_cos_object_key.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/COSObjectKeyTest.java` |
 | `tests/cos/upstream/test_cos_stream.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSStream.java` |
-| `tests/cos/upstream/test_cos_string.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSString.java` |
+| `tests/cos/upstream/test_cos_string.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSString.java` (+ 3.0 branch PDFBOX-6321) |
 | `tests/cos/upstream/test_cos_update_info.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/TestCOSUpdateInfo.java` |
 | `tests/cos/upstream/test_pdf_doc_encoding.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/PDFDocEncodingTest.java` |
 | `tests/cos/upstream/test_unmodifiable_cos_dictionary.py` | `pdfbox/src/test/java/org/apache/pdfbox/cos/UnmodifiableCOSDictionaryTest.java` |
@@ -698,12 +698,12 @@ Upstream baseline branch: `apache/pdfbox` `3.0` (most files at `pdfbox/src/test/
 | pypdfbox test path | upstream Java test path |
 |---|---|
 | `tests/pdfparser/upstream/test_base_parser.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/TestBaseParser.java` (includes `testCheckForEndOfString` / PDFBOX-6093 literal-string recovery; + PDFBOX-6167 (3.0 branch, unreleased 3.0.9): `testPDFBox6167`, and `testPDFBox276` kept skipped as upstream disabled it) |
-| `tests/pdfparser/upstream/test_pdf_stream_parser.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/PDFStreamParserTest.java` |
+| `tests/pdfparser/upstream/test_pdf_stream_parser.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/PDFStreamParserTest.java` (+ PDFBOX-6351 premature-EOF cases, 3.0 branch 2c8c9693, edf5fdee) |
 | `tests/pdfparser/upstream/test_cos_parser.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/COSParserTest.java` (parse-header / brute-force / rebuild-trailer / parse-xref-stream / parse-xref-table subset; fixture-corpus-driven cases skipped) |
 | `tests/pdfparser/upstream/test_endstream_filter_stream.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/EndstreamFilterStreamTest.java` (byte-sequence test directly ported; PDFBOX-2079 embedded-file fixture path covered by a synthetic missing-`/Length` stream-body regression through `PDFParser._read_stream_body()`) |
 | `tests/pdfparser/upstream/test_base_parser_wave888.py` | (no upstream Java equivalent — pypdfbox-original coverage augmentation that re-invokes sibling `test_base_parser` cases as callables to gate skipped-placeholder branches) |
 | `tests/pdfparser/upstream/test_pdf_object_stream_parser.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/PDFObjectStreamParserTest.java` (ports all 5 upstream tests covering offset parsing, parse_all_objects, the stream_index xref hint, and the malformed-index drop path) |
-| `tests/pdfparser/upstream/test_pdf_parser.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/TestPDFParser.java` (ports `testPDFParserMissingCatalog` against the bundled `MissingCatalog.pdf` fixture; 17 remaining cases marked `pytest.mark.skip` because they depend on the unbundled upstream `target/pdfs` corpus) |
+| `tests/pdfparser/upstream/test_pdf_parser.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdfparser/TestPDFParser.java` (ports `testPDFParserMissingCatalog` against the bundled `MissingCatalog.pdf` fixture; 17 remaining cases marked `pytest.mark.skip` because they depend on the unbundled upstream `target/pdfs` corpus; + testObjectsMissingInObjectStream (PDFBOX-6388, 3.0 e90c34bf) and testBrokenPrevChain (PDFBOX-6390, 3.0 bf899d10), translated from allocation/read-byte bounds to read/search counts) |
 | `tests/fixtures/pdfparser/MissingCatalog.pdf` | 3.0.x | `pdfbox/src/test/resources/org/apache/pdfbox/pdfparser/MissingCatalog.pdf` (byte-identical) |
 
 ### `tests/filter/upstream/`
@@ -714,7 +714,7 @@ Upstream baseline branch: `apache/pdfbox` `3.0` (most files at `pdfbox/src/test/
 | `tests/filter/upstream/test_filters_flate_ascii_hex.py` | `pdfbox/src/test/java/org/apache/pdfbox/filter/TestFilters.java` (Flate + ASCIIHex slice) |
 | `tests/filter/upstream/test_lzw_filter_upstream.py` | `pdfbox/src/test/java/org/apache/pdfbox/filter/TestFilters.java` (LZW slice) + PDFBOX-1977 regression |
 | `tests/filter/test_lzw_decode_fuzz_wave1579.py` | 3.0.7 | hand-written fuzz/parity battery; 68 cases pinning the PDF-flavored variable-width LZW decoder in `pypdfbox/filter/lzw_decode.py` (`LZWDecode.decode` / `_do_lzw_decode` / `_calculate_chunk`) against PDFBox `LZWFilter`. A self-contained MSB-first code packer mirroring the decoder's own width schedule synthesises hand-built streams independent of the encoder under test. Covers: the full `calculateChunk` boundary grid for both EarlyChange modes — EC=1 grows one entry early (table size 511→10 bits, 1023→11, 2047→12) vs EC=0 canonical TIFF timing (512→10, 1024→11, 2048→12), pinned as the exact off-by-one EarlyChange controls at size 511; width capped at 12 for sizes ≥4096 / up to 2^20; the `LZWDecode.calculate_chunk` static helper matching the module fn; hand-built CLEAR+literals+EOD, leading-CLEAR-optional, just-EOD→empty, CLEAR+EOD→empty; KwKwK (code == current table size) for repeated-byte (`A`,258→`AAA`) and multi-byte-prefix (`A`,`B`,259→`B`+`BB`=`ABBB`) cases; CLEAR resetting table+width mid-stream (two redefined segments); dictionary back-reference (`A`,`B`,`C`,258→`ABCAB`); EOD terminating and ignoring trailing codes; EC=0-vs-EC=1 decode of the same EC=1 encoder stream diverging past the 9→10 boundary; hand-built EC=0 and EC=1 literal-run decode; default EarlyChange==1; lossless round-trips across 17 boundary sizes (0,1,255,256,257,258,511,512,513,1023,1024,4095,4096,8192) + 8 random-seed fuzz payloads + highly-repetitive table-full/internal-CLEAR + all-256-byte-values blocks; and the lenient corrupt-stream paths (truncated-no-EOD keeps partial output, out-of-range code stops leniently, reserved-placeholder/KwKwK-without-prev stops leniently, empty input→empty). No single upstream JUnit source. No real divergence found — the decode loop, EarlyChange off-by-one (`_calculate_chunk` `table_size + earlyChange` ≡ upstream `tabSize >= 512 - earlyChange`), CLEAR/EOD handling, KwKwK output (`prev + prev[:1]`), width cap, and lenient EOFException-as-stop semantics are a faithful port and match upstream (and round-trip losslessly through the encoder). |
-| `tests/filter/upstream/test_predictor_class.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/filter/PredictorTest.java` (ports both upstream tests — `testGetBitSeq` and `testCalcSetBitSeq` — pinning the package-private bit-window helpers used by the sub-byte `BitsPerComponent` predictor path) |
+| `tests/filter/upstream/test_predictor_class.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/filter/PredictorTest.java` (ports both upstream tests — `testGetBitSeq` and `testCalcSetBitSeq` — pinning the package-private bit-window helpers used by the sub-byte `BitsPerComponent` predictor path; + testTooHighRowLengthRejected, testOverflowingRowLengthRejected, testNegativeParametersRejected, PDFBOX-6384 ccdcab75) |
 | `tests/filter/upstream/test_filters_extended.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/filter/TestFilters.java` (remaining slice — `testFilters` deterministic 10-seed random round-trip across every roundtrip-safe registered filter + `testPDFBOX1977` LZW regression against the bundled 19 321-byte upstream fixture) |
 | `tests/fixtures/filter/PDFBOX-1977.bin` | 3.0.x | `pdfbox/src/test/resources/org/apache/pdfbox/filter/PDFBOX-1977.bin` (byte-identical 19 321-byte LZW regression blob) |
 | `tests/fixtures/filter/ccittg3.ccitt` | 3.0.x | `pdfbox/src/test/resources/org/apache/pdfbox/pdmodel/graphics/image/ccittg3.tif` (raw CCITT G3 strip bytes extracted from the TIFF, offset 8, 6322 bytes — feeds the decode-parity oracle) |
@@ -778,8 +778,8 @@ PDFBox 3.0 has no focused upstream JUnit classes for `PDStream`, `PDXObject`, or
 | pypdfbox test path | upstream Java test path |
 |---|---|
 | `tests/pdmodel/interactive/annotation/upstream/test_pd_annotation.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationTest.java` |
-| `tests/pdmodel/interactive/annotation/upstream/test_pd_square_annotation.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDSquareAnnotationTest.java` |
-| `tests/pdmodel/interactive/annotation/upstream/test_pd_circle_annotation.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDCircleAnnotationTest.java` |
+| `tests/pdmodel/interactive/annotation/upstream/test_pd_square_annotation.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDSquareAnnotationTest.java` (+ createHugeCloudySquare, PDFBOX-6386 dcbbee98) |
+| `tests/pdmodel/interactive/annotation/upstream/test_pd_circle_annotation.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDCircleAnnotationTest.java` (+ createHugeCloudyCircle, PDFBOX-6386 dcbbee98) |
 
 ### `tests/fontbox/cmap/`
 
@@ -809,8 +809,8 @@ PDFBox 3.0 does not provide focused unit-test classes for each lightweight actio
 | `tests/fontbox/ttf/upstream/test_random_access_read_buffer_data_stream.py` | `fontbox/src/test/java/org/apache/fontbox/ttf/RandomAccessReadBufferDataStreamTest.java` |
 | `tests/fontbox/ttf/upstream/test_ttf_parser.py` | `fontbox/src/test/java/org/apache/fontbox/ttf/TestTTFParser.java` |
 | `tests/fontbox/ttf/upstream/test_otf_parser.py` | (no upstream `OTFParserTest.java` in PDFBox 3.0; tests model the public surface from `OTFParser.java`) |
-| `tests/fontbox/ttf/upstream/test_kerning_subtable.py` | (no upstream `KerningSubtableTest.java` in PDFBox 3.0; tests model the public contract from `KerningSubtable.java`) |
-| `tests/fontbox/ttf/upstream/test_cmap_subtable.py` | `fontbox/src/test/java/org/apache/fontbox/ttf/TestCMapSubtable.java` |
+| `tests/fontbox/ttf/upstream/test_kerning_subtable.py` | (no upstream `KerningSubtableTest.java` in PDFBox 3.0; tests model the public contract from `KerningSubtable.java`; + Apple kern subtable, PDFBOX-6380 55531976) |
+| `tests/fontbox/ttf/upstream/test_cmap_subtable.py` | `fontbox/src/test/java/org/apache/fontbox/ttf/TestCMapSubtable.java` (+ overlapping-group/segment cases, PDFBOX-6370 33966c55) |
 | `tests/xmpbox/upstream/test_date_converter.py` | `xmpbox/src/test/java/org/apache/xmpbox/DateConverterTest.java` (folds in `pdfbox/src/test/java/org/apache/pdfbox/util/TestDateUtil.java`) |
 | `tests/xmpbox/upstream/test_type_mapping.py` | (no upstream `TypeMappingTest.java` in PDFBox 3.0; tests model the public surface from `TypeMapping.java`) |
 | `tests/pdmodel/graphics/image/upstream/test_ccitt_factory.py` | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/graphics/image/CCITTFactoryTest.java` (partial: chess image + encode round-trip; fixture-dependent tests deferred until `ccittg3.tif`/`ccittg4.tif`/`ccittg4multi.tif` are vendored) |
@@ -1051,7 +1051,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `pypdfbox/fontbox/cid_font_mapping.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/font/CIDFontMapping.java` (relocated to `fontbox` package) |
 | `pypdfbox/multipdf/__init__.py` | 3.0.x | new package — sibling files below |
 | `pypdfbox/multipdf/overlay.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/Overlay.java` (PDFBOX-6048 lower-left positioning per the project's alignment policy) |
-| `pypdfbox/multipdf/pdf_clone_utility.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/PDFCloneUtility.java` |
+| `pypdfbox/multipdf/pdf_clone_utility.py` | 3.0.x (+ 3.0 branch PDFBOX-6391 bc92695b) | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/PDFCloneUtility.java` |
 | `pypdfbox/multipdf/layer_utility.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/LayerUtility.java` |
 | `pypdfbox/multipdf/page_extractor.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/PageExtractor.java` (delegates to direct page-tree append since `Splitter` is not yet ported) |
 | `pypdfbox/pdmodel/interactive/pagenavigation/pd_thread.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/pagenavigation/PDThread.java` |
@@ -1061,15 +1061,15 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `tests/pdmodel/common/upstream/test_pdfdoc_encoding.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/cos/PDFDocEncodingTest.java` |
 | `tests/pdmodel/common/function/upstream/test_pd_function_type4.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/function/type4/TestOperators.java` |
 | `tests/multipdf/upstream/test_overlay.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/OverlayTest.java` (rendering-comparison tests skipped — depend on bundled fixture PDFs we don't carry) |
-| `tests/multipdf/upstream/test_pdf_clone_utility.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/PDFCloneUtilityTest.java` (only `testClonePDFWithCosArrayStream` ported — other two depend on `PDFMergerUtility` not yet ported) |
+| `tests/multipdf/upstream/test_pdf_clone_utility.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/PDFCloneUtilityTest.java` (only `testClonePDFWithCosArrayStream` ported — other two depend on `PDFMergerUtility` not yet ported; + testCloneMergeSharedDictionaries (PDFBOX-6391, 3.0 bc92695b)) |
 | `tests/multipdf/upstream/test_layer_utility.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/TestLayerUtility.java` |
-| `tests/multipdf/upstream/test_page_extractor.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/PageExtractorTest.java` |
+| `tests/multipdf/upstream/test_page_extractor.py` | 3.0.x (+ 3.0 branch PDFBOX-6321 2f083a58) | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/PageExtractorTest.java` |
 
 ### Port group 7 additions
 
 | pypdfbox path | upstream PDFBox version | upstream Java path |
 |---|---|---|
-| `pypdfbox/multipdf/splitter.py` | 3.0.x (+ 3.0 branch PDFBOX-6283 follow-ups) | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/Splitter.java` |
+| `pypdfbox/multipdf/splitter.py` | 3.0.x (+ 3.0 branch PDFBOX-6283 follow-ups, PDFBOX-6391 bc92695b) | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/Splitter.java` |
 | `pypdfbox/multipdf/pdf_merger_utility.py` | 3.0.x + PDFBOX-6276, PDFBOX-6277 (3.0 branch, unreleased 3.0.9) | `pdfbox/src/main/java/org/apache/pdfbox/multipdf/PDFMergerUtility.java` (structure-tree merging deferred) |
 | `pypdfbox/pdmodel/graphics/image/jpeg_factory.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/graphics/image/JPEGFactory.java` |
 | `pypdfbox/pdmodel/graphics/image/lossless_factory.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/graphics/image/LosslessFactory.java` |
@@ -1101,7 +1101,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `pypdfbox/xmpbox/type/lang_alt.py` | 3.0.x | derived from `xmpbox/src/main/java/org/apache/xmpbox/schema/XMPSchema.java#reorganizeAltOrder` + `ArrayProperty(Cardinality.Alt)` idiom |
 | `pypdfbox/xmpbox/type/type_mapping.py` | 3.0.x | `xmpbox/src/main/java/org/apache/xmpbox/type/TypeMapping.java` (simple-property registry, structured-type registry, defined-type namespace registration, and create_* factories; schema factory / PropertiesDescription reflection machinery deferred) |
 | `pypdfbox/pdmodel/interactive/action/pd_windows_launch_params.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/action/PDWindowsLaunchParams.java` |
-| `pypdfbox/pdmodel/interactive/form/pd_appearance_generator.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/form/AppearanceGeneratorHelper.java` (text-field flat-text path only — button/choice/signature appearances deferred) |
+| `pypdfbox/pdmodel/interactive/form/pd_appearance_generator.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/form/AppearanceGeneratorHelper.java` (text-field flat-text path only — button/choice/signature appearances deferred; `calculateFontSize` ported from the 3.0 branch incl. PDFBOX-6345, d3ed4f4b) |
 | `pypdfbox/tools/texttopdf.py` | 3.0.x | `pdfbox-tools/src/main/java/org/apache/pdfbox/tools/TextToPDF.java` |
 | `pypdfbox/tools/writedecodedstream.py` | 3.0.x | `pdfbox-tools/src/main/java/org/apache/pdfbox/tools/WriteDecodedDoc.java` |
 | `pypdfbox/pdmodel/pdfa_flavour.py` | 3.0.x | original (no upstream PDFBox class — pypdfbox provides a passive *detector* per the project's no-preflight policy; actual conformance validation is out of scope) |
@@ -1250,7 +1250,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_file_attachment.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationFileAttachment.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_sound.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationSound.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_screen.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationScreen.java` |
-| `tests/pdmodel/common/function/upstream/test_pd_function_type_4.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/function/TestPDFunctionType4.java` |
+| `tests/pdmodel/common/function/upstream/test_pd_function_type_4.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/function/TestPDFunctionType4.java` (+ testCopyChain, testSelfDuplicatingProcedure, testProcedureTree, PDFBOX-6362 a0100934) |
 | `pypdfbox/pdmodel/common/function/pd_function_type3.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/common/function/PDFunctionType3.java` |
 | `pypdfbox/text/pdf_marked_content_extractor.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/text/PDFMarkedContentExtractor.java` |
 | `pypdfbox/pdmodel/fdf/fdf_annotation_text.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/fdf/FDFAnnotationText.java` |
@@ -1283,7 +1283,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `pypdfbox/pdmodel/font/pd_type3_char_proc.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/font/PDType3CharProc.java` |
 | `tests/pdmodel/font/upstream/test_pd_type3_font.py` | 3.0.x | combined `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/font/PDType3FontTest.java` + `PDType3CharProcTest.java` |
 | `tests/pdmodel/font/upstream/test_pd_font_factory.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/font/PDFontTest.java` (factory subset) |
-| `tests/fontbox/cmap/upstream/test_cmap_parser.py` | 3.0.x | `fontbox/src/test/java/org/apache/fontbox/cmap/CMapParserTest.java` (focused parser regressions including PDFBOX-4720 identity `bfrange`) |
+| `tests/fontbox/cmap/upstream/test_cmap_parser.py` | 3.0.x | `fontbox/src/test/java/org/apache/fontbox/cmap/CMapParserTest.java` (focused parser regressions including PDFBOX-4720 identity `bfrange`; + testHugeBfrange, testManyLargeBfranges, testBfrangeSingleByteDestinationOverflow, PDFBOX-6368 72911a42) |
 | `pypdfbox/contentstream/operator/state/set_line_width.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/contentstream/operator/state/SetLineWidth.java` |
 | `pypdfbox/contentstream/operator/state/set_line_cap_style.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/contentstream/operator/state/SetLineCapStyle.java` |
 | `pypdfbox/contentstream/operator/state/set_line_join_style.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/contentstream/operator/state/SetLineJoinStyle.java` |
@@ -1393,6 +1393,7 @@ Original work (no PROVENANCE row needed; listed here for clarity):
 | `tests/pdmodel/graphics/color/upstream/test_pd_cal_gray.py` | 3.0 branch, PDFBOX-6260 (unreleased 3.0.9) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/graphics/color/PDCalGrayTest.java` |
 | `tests/pdmodel/graphics/color/test_pd_cie_color_fixes_309.py` | 3.0 branch (unreleased 3.0.9) | hand-written tests for the PDFBOX-5074 / 5079 / 6258 / 6260 / 6264 color-space forward-ports (Bradford adaptation matrix values, CalGray/CalRGB/Lab whitepoint independence, CalRGB D65 tolerance, Lab clamp range cache, DeviceN white threshold) |
 | `tests/pdmodel/graphics/shading/test_pd_shading_clamp_pdfbox_6258.py` | 3.0 branch (unreleased 3.0.9) | hand-written tests for the PDFBOX-6258 `PDShading.eval_function` color-space clamp (Lab ranges, DeviceRGB, missing color space) |
+| `tests/pdmodel/font/upstream/test_pd_cid_font_widths.py` | 3.0 branch (unreleased 3.0.9, 901cb4f0) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/font/PDCIDFontWidthsTest.java` |
 | `tests/pdmodel/font/upstream/test_pd_cid_font.py` | 3.0.x | placeholder — upstream has no dedicated `PDCIDFontTest.java`; surface inferred from `PDCIDFont.java` (PDFBox 3.0.x) |
 | `tests/xmpbox/upstream/test_xmp_media_management_schema.py` | 3.0.x | `xmpbox/src/test/java/org/apache/xmpbox/schema/XMPMediaManagementTest.java` |
 | `tests/fontbox/encoding/upstream/test_glyph_list.py` | 3.0.x | placeholder — upstream has no dedicated `GlyphListTest.java` in PDFBox 3.0.x; surface ports the documented `GlyphList.java` contract |
@@ -1429,12 +1430,12 @@ Original work (no PROVENANCE row needed; listed here for clarity):
 | `tests/pdmodel/font/upstream/test_pd_type3_char_proc.py` | 3.0.x | placeholder — upstream has no dedicated `PDType3CharProcTest.java`; behaviour anchored to `PDType3CharProc.java` source line ranges |
 | `tests/pdmodel/upstream/test_pd_resources.py` | 3.0.x | synthesised from PDResources resource patterns in `COSWriterTest`, `TestLayerUtility`, `TestOptionalContentGroups` (no dedicated `PDResourcesTest.java` upstream) |
 | `tests/fontbox/cmap/upstream/test_cmap.py` | 3.0.x | `fontbox/src/test/java/org/apache/fontbox/cmap/TestCMap.java` |
-| `tests/pdmodel/common/upstream/test_pd_name_tree_node.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/TestPDNameTreeNode.java` |
-| `tests/fontbox/type1/upstream/test_type1_parser.py` | 3.0.x | placeholder — upstream has no dedicated `Type1ParserTest.java`; behaviour mirrored against `Type1Parser.java` (PDFBox 3.0.x) |
+| `tests/pdmodel/common/upstream/test_pd_name_tree_node.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/TestPDNameTreeNode.java` (+ testCycle, PDFBOX-6347 7c9941d1, 752d16f1) |
+| `tests/fontbox/type1/upstream/test_type1_parser.py` | 3.0.x | placeholder — upstream has no dedicated `Type1ParserTest.java`; behaviour mirrored against `Type1Parser.java` (PDFBox 3.0.x; + testSubrsCountLargerThanFont, PDFBOX-6383 6d4c7621) |
 | `tests/pdmodel/graphics/color/upstream/test_pd_cal_rgb.py` | 3.0.x | placeholder — upstream has no dedicated `PDCalRGBTest.java`; behaviour mirrored against `PDCalRGB.java` (PDFBox 3.0.x) |
 | `tests/pdmodel/interactive/annotation/upstream/test_pd_annotation_text.py` | 3.0.x | placeholder — upstream has no standalone `PDAnnotationTextTest.java`; API mirror against `PDAnnotationText.java` (PDFBox 3.0.x) |
 | `tests/pdmodel/interactive/annotation/upstream/test_pd_annotation_polyline.py` | 3.0.x | placeholder — upstream has no `PDAnnotationPolylineTest.java`; tests anchored to `PDAnnotationPolyline.java` source line refs |
-| `tests/pdmodel/common/upstream/test_pd_number_tree_node.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/TestPDNumberTreeNode.java` |
+| `tests/pdmodel/common/upstream/test_pd_number_tree_node.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/TestPDNumberTreeNode.java` (+ testCycle, PDFBOX-6347 7c9941d1, 752d16f1) |
 | `tests/pdmodel/graphics/form/upstream/test_pd_form_x_object.py` | 3.0.x + PDFBOX-6271 (3.0 branch, unreleased 3.0.9) | placeholder: upstream 3.0.8 has no dedicated `PDFormXObjectTest.java` (covered transitively); tests anchored to `PDFormXObject.java` source line refs; plus `testDontDirtyOnConstruction` from the 3.0 branch `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/graphics/form/PDFormXObjectTest.java` |
 | `tests/pdmodel/font/upstream/test_pd_type1_font.py` | 3.0.x | placeholder — upstream has no dedicated `PDType1FontTest.java`; coverage derived from `PDFontTest.java` factory subset + upstream `PDType1Font.java` private helpers |
 | `tests/pdmodel/encryption/upstream/test_security_handler.py` | 3.0.x | placeholder — upstream has no dedicated `SecurityHandlerTest.java`; surface inferred from `SecurityHandler.java` (PDFBox 3.0.x) |
@@ -3025,7 +3026,7 @@ Backfill of upstream Java paths for source files added in earlier waves (mostly 
 | `tests/pdmodel/interactive/form/upstream/test_comb_alignment.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/CombAlignmentTest.java` |
 | `tests/pdmodel/interactive/form/upstream/test_control_character.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/ControlCharacterTest.java` (``characterNUL`` skipped — pypdfbox does not enforce NUL rejection in `PDTextField.set_value`; the parametric tests use marker-substring matching against pypdfbox's own appearance tokens instead of strict equality with the Acrobat-side fields) |
 | `tests/pdmodel/interactive/form/upstream/test_handle_different_da_levels.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/HandleDifferentDALevelsTest.java` (relaxed to ``/<font-alias> <size> Tf`` regex because pypdfbox's appearance generator registers Helvetica under ``/F0`` rather than ``/Helv``) |
-| `tests/pdmodel/interactive/form/upstream/test_multiline_fields.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/MultilineFieldsTest.java` (``testMultilineBreak`` parity loosened — pypdfbox's wrap engine emits a different line count than Acrobat's; ``testMultilineAuto`` single-line-autoscale tolerance widened from 0.025 to ``> 0``) |
+| `tests/pdmodel/interactive/form/upstream/test_multiline_fields.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/MultilineFieldsTest.java` (``testMultilineBreak`` parity loosened — pypdfbox's wrap engine emits a different line count than Acrobat's; ``testMultilineAuto`` at upstream's 0.025 tolerance again, plus the PDFBOX-6345 case from 3.0 branch d3ed4f4b without the rendering comparison) |
 | `tests/pdmodel/interactive/form/upstream/test_pd_acro_form_from_annots.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/PDAcroFormFromAnnotsTest.java` (all 7 tests skipped — every upstream method fetches a PDF from Jira HTTPS at runtime; pypdfbox does not make network calls in tests) |
 | `tests/pdmodel/interactive/form/upstream/test_pd_acro_form_generate_appearances.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/PDAcroFormGenerateAppearancesTest.java` (parametric test skipped — fetches three fixtures from Jira HTTPS at runtime; equivalent `assertDoesNotThrow` coverage from the local fixture-loading suites) |
 | `tests/pdmodel/interactive/form/upstream/test_plain_text.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/form/PlainTextTest.java` (upstream imports from `pdmodel.interactive.PlainText`, pypdfbox keeps the class at `pdmodel.interactive.form.plain_text`) |
@@ -3053,7 +3054,7 @@ Backfill of upstream Java paths for source files added in earlier waves (mostly 
 | `tests/pdmodel/interactive/documentnavigation/outline/upstream/test_pd_document_outline.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/documentnavigation/outline/PDDocumentOutlineTest.java` (both upstream tests — outline count never negative, open-count propagation) |
 | `tests/pdmodel/interactive/annotation/upstream/test_appearance_generation.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/annotation/AppearanceGenerationTest.java` (bundles `AnnotationTypes.pdf`; ports `rectangleFullStrokeNoFill` as load-and-reparse smoke since upstream comment marks it as content-stream-divergent, `renderTest` as save/reload smoke, `testTinyHorizontalFieldWith0FontSize` PDFBOX-5763 literal port) |
 | `tests/text/upstream/test_bidi.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/text/BidiTest.java` (bundles `BidiSample.pdf` + `.txt` + `-sorted.txt`; full `stringsEqual` / `skipWhitespace` port; the byte-equal sort/no-sort tests are skipped because pypdfbox does not implement ICU bidi reordering — a smoke test ensures the fixture loads + extracts non-empty text) |
-| `tests/text/upstream/test_text_stripper.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/text/TestTextStripper.java` (ports the public-API smoke tests — `testStripByOutlineItems` with whitespace-normalised line equality, `testStartEndPage` with collapsed-whitespace endswith check, `testIgnoreContentStreamSpaceGlyphs` PDFBOX-3774. Closes pypdfbox same-orphan-bookmark clamping bug — see CHANGES.md. Skips upstream directory-scanner `testExtract` and the Tabula subclass. 3.0.9 forward-port (branch 3.0, 90a54905, 49fa19da, c49bf25c) adds `testArticlesOnSameLine`, `testActualTextWithNestedMarkedContent`, `testNestedActualText`, `testUnclosedActualText`; also ports the text-extraction half of `pdfbox-layout-awt` `GlyphLayoutBidiTest`, `GlyphLayoutSMPTest`, `GlyphLayoutDin91379FormTest` `*ActualText` cases, PDFBOX-6281, 3bac8e5c) |
+| `tests/text/upstream/test_text_stripper.py` | 3.0.x | `pdfbox/src/test/java/org/apache/pdfbox/text/TestTextStripper.java` (ports the public-API smoke tests — `testStripByOutlineItems` with whitespace-normalised line equality, `testStartEndPage` with collapsed-whitespace endswith check, `testIgnoreContentStreamSpaceGlyphs` PDFBOX-3774. Closes pypdfbox same-orphan-bookmark clamping bug — see CHANGES.md. Skips upstream directory-scanner `testExtract` and the Tabula subclass. 3.0.9 forward-port (branch 3.0, 90a54905, 49fa19da, c49bf25c) adds `testArticlesOnSameLine`, `testActualTextWithNestedMarkedContent`, `testNestedActualText`, `testUnclosedActualText`; also ports the text-extraction half of `pdfbox-layout-awt` `GlyphLayoutBidiTest`, `GlyphLayoutSMPTest`, `GlyphLayoutDin91379FormTest` `*ActualText` cases, PDFBOX-6281, 3bac8e5c; `testSurrogatePairInRightToLeftText` PDFBOX-6339, e82b0b7d; `testBeadWithCropBoxAndRotation` PDFBOX-6340, dc3e6d51; + testFewerBeadsThanPreviousPage, PDFBOX-6346 5282d1fc) |
 | `tests/rendering/upstream/test_quality.py` | 3.0.x + PDFBOX-5250 + PDFBOX-6077 (3.0 branch, unreleased 3.0.9) | `pdfbox/src/test/java/org/apache/pdfbox/rendering/TestQuality.java` (full test bodies retained, skipped because PDFBOX-4831.pdf, PDFBOX-5250-pattern-reduced3.pdf, PDFBOX-6077-example.pdf, PDFBOX-5842-reduced.pdf and PDFBOX-5403-bad-rendering.pdf are downloaded from Apache JIRA at upstream test-data build time and not bundled in the PDFBox source tree) |
 | `tests/rendering/test_pattern_in_form_and_stencil_pattern.py` | 3.0.x + PDFBOX-5250 + PDFBOX-6077 (3.0 branch, unreleased 3.0.9) | Hand-written synthetic-PDF stand-ins for the JIRA-fixture `TestQuality` cases `testPDFBox5250` / `testPDFBox6077` / `testPDFBox5842` / `testPDFBox5403` |
 | `tests/rendering/test_pattern_in_form_and_stencil_pattern_oracle.py` | 3.0.x + PDFBOX-5250 + PDFBOX-6077 (3.0 branch, unreleased 3.0.9) | Hand-written live differential against the 3.0.8 jar (`RenderProbe`), documenting the intentional divergences |
@@ -4826,17 +4827,49 @@ License: SIL Open Font License 1.1 (permissive; on the project allow-list)
 | `tests/pdmodel/upstream/test_pd_document_catalog.py` (retrievePageLabelsOnMalformedPdf, fixture-based) | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/TestPDDocumentCatalog.java` |
 | `tests/pdmodel/font/upstream/test_identity_cjk_substitute.py` | 3.0 branch (unreleased 3.0.9, commit e4011543) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/font/IdentityCJKSubstituteTest.java` + `IdentityCJKFixture.java` (OFL fixture font not copied; equivalent font built in memory) |
 | `tests/pdmodel/font/upstream/test_substitute_space_width.py` | 3.0 branch (unreleased 3.0.9, commit 45b614dc) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/font/SubstituteSpaceWidthTest.java` |
-| `tests/multipdf/upstream/test_splitter.py` | 3.0 branch (3.0.9-SNAPSHOT) | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/SplitterTest.java` (testIllegalSplitting, testSplitFixesLinkDestinationsPerDocument, testSplitStartPageBeyondLastPage, testSplitClosesCreatedDocumentsOnFailure, testSplitterCanBeReused; PDFBOX-6283 22665c62, 9aaf0949) |
+| `tests/multipdf/upstream/test_splitter.py` | 3.0 branch (3.0.9-SNAPSHOT) | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/SplitterTest.java` (testIllegalSplitting, testSplitFixesLinkDestinationsPerDocument, testSplitStartPageBeyondLastPage, testSplitClosesCreatedDocumentsOnFailure, testSplitterCanBeReused; PDFBOX-6283 22665c62, 9aaf0949; + testSplitWithSharedStructureElements (PDFBOX-6391, 3.0 bc92695b; allocation bound translated to a clone-call count)) |
 | `tests/multipdf/test_splitter_pdfbox6283_followups.py` | 3.0 branch (3.0.9-SNAPSHOT) | hand-written; pins PDFBOX-6283 follow-ups of `pdfbox/src/main/java/org/apache/pdfbox/multipdf/Splitter.java` |
 | `tests/examples/signature/upstream/test_create_signature.py` | 3.0 branch (3.0.9-SNAPSHOT) | `examples/src/test/java/org/apache/pdfbox/examples/pdmodel/TestCreateSignature.java` (testSignEncrypted, PDFBOX-6289 c2451488) |
 | `tests/examples/signature/test_sig_utils_pdfbox6291.py` | 3.0 branch (3.0.9-SNAPSHOT) | hand-written; pins PDFBOX-6291 `examples/src/main/java/org/apache/pdfbox/examples/signature/SigUtils.java` + PDFBOX-6289 example fixes |
-| `tests/fontbox/cff/upstream/test_type1_char_string_parser.py` | 3.0.9 (unreleased, 3.0 branch) | `fontbox/src/test/java/org/apache/fontbox/cff/Type1CharStringParserTest.java` |
-| `tests/fontbox/cff/upstream/test_type2_char_string_parser.py` | 3.0.9 (unreleased, 3.0 branch) | `fontbox/src/test/java/org/apache/fontbox/cff/Type2CharStringParserTest.java` |
+| `tests/fontbox/cff/upstream/test_type1_char_string_parser.py` | 3.0.9 (unreleased, 3.0 branch) | `fontbox/src/test/java/org/apache/fontbox/cff/Type1CharStringParserTest.java` (+ testSubrBytesLimitPerGlyph, PDFBOX-6356 b2dd7eb6) |
+| `tests/fontbox/cff/upstream/test_type2_char_string_parser.py` | 3.0.9 (unreleased, 3.0 branch) | `fontbox/src/test/java/org/apache/fontbox/cff/Type2CharStringParserTest.java` (+ testSubrsCallingNextTwice, testSubrBytesLimitPerGlyph, PDFBOX-6356 b2dd7eb6, 6308 1c2711cf) |
 | `tests/fontbox/cff/upstream/test_cff_parser_matrix.py` | 3.0.9 (unreleased, 3.0 branch) | `fontbox/src/test/java/org/apache/fontbox/cff/CFFParserMatrixTest.java` |
 | `tests/multipdf/upstream/test_pdf_merger_utility_xobject_mapping.py` | 3.0.9 (unreleased, 3.0 branch 37133b14, 88ad3803, f46b5124, a84875a0; trunk test helpers) | `pdfbox/src/test/java/org/apache/pdfbox/multipdf/PDFMergerUtilityTest.java` (`testMappingXObjects`, `checkWithNumberTree`, `checkMarkedContents`; fixture built in code instead of the downloaded `PDFBOX-6301-octopdf-sample.pdf`) |
 | `tests/filter/upstream/test_ascii85_input_stream.py` | 3.0.9 (unreleased, 3.0 branch 9267bd46, 44daafe5) | `pdfbox/src/test/java/org/apache/pdfbox/filter/ASCII85InputStreamTest.java` |
-| `tests/filter/upstream/test_ascii_hex_filter.py` | 3.0.9 (unreleased, 3.0 branch 99d61f2f) | `pdfbox/src/test/java/org/apache/pdfbox/filter/ASCIIHexFilterTest.java` |
+| `tests/filter/upstream/test_ascii_hex_filter.py` | 3.0.9 (unreleased, 3.0 branch 99d61f2f, bc10a0e0) | `pdfbox/src/test/java/org/apache/pdfbox/filter/ASCIIHexFilterTest.java` |
 | `tests/pdmodel/interactive/digitalsignature/visible/upstream/test_pd_visible_sign_designer.py` | 3.0.9 (unreleased, 3.0 branch 0a9d6523) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/digitalsignature/visible/PDVisibleSignDesignerTest.java` |
 | `tests/fixtures/text/glyphlayout/GlyphLayoutBidi_ActualText.pdf` | 3.0.9 (unreleased, 3.0 branch 3bac8e5c) | `pdfbox-layout-awt/src/test/resources/pdf/GlyphLayoutBidi_ActualText.pdf` |
 | `tests/fixtures/text/glyphlayout/GlyphLayoutSMP_ActualText.pdf` | 3.0.9 (unreleased, 3.0 branch 3bac8e5c) | `pdfbox-layout-awt/src/test/resources/pdf/GlyphLayoutSMP_ActualText.pdf` |
 | `tests/fixtures/text/glyphlayout/GlyphLayoutDIN91379Form_ActualText.pdf` | 3.0.9 (unreleased, 3.0 branch 3bac8e5c) | `pdfbox-layout-awt/src/test/resources/pdf/GlyphLayoutDIN91379Form_ActualText.pdf` |
+| `tests/pdfparser/test_read_once_6388_6390.py` | 3.0 branch | hand-written: object streams read once (PDFBOX-6388), brute-force xref candidates searched and used once (PDFBOX-6390) (4 tests) |
+| `tests/multipdf/test_shared_clone_once_6391.py` | 3.0 branch | hand-written: Splitter KCloner array/dropped-element memos and clone-merge identity skip (PDFBOX-6391) (4 tests) |
+| `tests/io/test_io_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `tests/cos/test_cos_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `tests/filter/test_ascii_hex_bad_nibble_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `tests/pdmodel/test_pdmodel_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `tests/multipdf/test_pdf_merger_page_mode_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `tests/xmpbox/test_xmp_pdfbox_6321.py` | 3.0 branch | hand-written: PDFBOX-6321 regression tests |
+| `pypdfbox/text/overlapping_text_filter.py` | 3.0 branch (3.0.9-SNAPSHOT) | `pdfbox/src/main/java/org/apache/pdfbox/text/OverlappingTextFilter.java` (PDFBOX-6353, f3e712db, 3f1f201d) |
+| `tests/text/upstream/test_pdf_marked_content_extractor.py` | 3.0 branch (3.0.9-SNAPSHOT) | `pdfbox/src/test/java/org/apache/pdfbox/text/PDFMarkedContentExtractorTest.java` (PDFBOX-6353, 3f1f201d) |
+| `tests/examples/util/upstream/test_pdf_highlighter.py` | 3.0 branch (3.0.9-SNAPSHOT) | `examples/src/test/java/org/apache/pdfbox/examples/util/TestPDFHighlighter.java` (PDFBOX-6363, 159da654) |
+| `tests/text/test_article_slots_per_page.py` | 3.0 branch | hand-written: wave 1629 regression tests (PDFBOX-6346/6353/6371/6373/6374/6375/6389) |
+| `tests/text/test_overlapping_text_filter.py` | 3.0 branch | hand-written: wave 1629 regression tests (PDFBOX-6346/6353/6371/6373/6374/6375/6389) |
+| `tests/io/test_io_short_read_regressions.py` | 3.0 branch | hand-written: wave 1629 regression tests (PDFBOX-6346/6353/6371/6373/6374/6375/6389) |
+| `tests/tools/test_encrypt_recipients.py` | 3.0 branch | hand-written: wave 1629 regression tests (PDFBOX-6346/6353/6371/6373/6374/6375/6389) |
+| `tests/pdmodel/common/function/upstream/test_pd_function_type_0.py` | 3.0.x (3.0 branch 9eed4dcb94) | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/common/function/TestPDFunctionType0.java` (PDFBOX-6385; allocation measured with `tracemalloc`) |
+| `tests/contentstream/upstream/test_nested_stream_limit.py` | 3.0.x (3.0 branch 8f16cf40, 5e1b9ea7) | `pdfbox/src/test/java/org/apache/pdfbox/contentstream/NestedStreamLimitTest.java` (PDFBOX-6361) |
+| `tests/contentstream/test_nested_operator_limit_pdfbox_6361.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/pdmodel/common/function/test_type4_limits_pdfbox_6362.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/pdmodel/common/function/test_type0_sample_table_pdfbox_6385.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/filter/test_predictor_row_length_pdfbox_6384.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/pdmodel/interactive/annotation/handlers/test_cloudy_border_max_curls_pdfbox_6386.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/pdmodel/common/test_tree_kids_cycle_pdfbox_6347.py` | 3.0 branch | hand-written: wave 1629 regression tests |
+| `tests/fontbox/ttf/upstream/test_composite_glyph_limit.py` | 3.0 branch (3.0.9-SNAPSHOT, 9684aadd) | `fontbox/src/test/java/org/apache/fontbox/ttf/CompositeGlyphLimitTest.java` (PDFBOX-6367) |
+| `tests/fontbox/ttf/upstream/test_glyph_substitution_table_limit.py` | 3.0 branch (3.0.9-SNAPSHOT, 2fc0a0ea) | `fontbox/src/test/java/org/apache/fontbox/ttf/GlyphSubstitutionTableLimitTest.java` (PDFBOX-6369) |
+| `tests/fontbox/cff/test_subr_bytes_fonttools_pdfbox6356.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/type1/test_type1_subrs_count_pdfbox6383.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/ttf/test_composite_limits_pdfbox6367.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/cmap/test_cmap_parser_bfrange_limits_pdfbox6368.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/ttf/test_gsub_limits_pdfbox6369.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/ttf/test_cmap_mapping_limits_pdfbox6370.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `tests/fontbox/ttf/test_kerning_subtable_apple_pdfbox6380.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |

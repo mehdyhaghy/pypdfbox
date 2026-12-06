@@ -61,8 +61,10 @@ class _CarriesPastHighByte(int):
 def test_wave835_increment_handles_defensive_negative_carry_position() -> None:
     value = bytearray(b"\xff")
 
-    assert _increment(value, _CarriesPastHighByte(0), use_strict_mode=False) is True  # type: ignore[arg-type]
-    assert value == b"\x00"
+    # PDFBOX-6368: an overflow of the first byte exhausts all values, also
+    # in non strict mode, so no carry past the high byte happens
+    assert _increment(value, _CarriesPastHighByte(0), use_strict_mode=False) is False  # type: ignore[arg-type]
+    assert value == b"\xff"
 
 
 class _BeyondUCS4Start:

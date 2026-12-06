@@ -159,32 +159,30 @@ def test_page_extractor_inherits_splitter_materialisation() -> None:
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "match"),
-    [
-        (9, 9, "End page is smaller than startPage"),
-        (29, 31, "End page is smaller than startPage"),
-    ],
+    ("start", "end"),
+    [(9, 9), (29, 31)],
     ids=["start_past_end_clamped_below_start", "both_past_document"],
 )
-def test_page_extractor_out_of_document_range_raises(
-    start: int, end: int, match: str
+def test_page_extractor_out_of_document_range_returns_empty_doc(
+    start: int, end: int
 ) -> None:
-    """A range whose clamped window collapses (``max(start, 1)`` exceeds
-    ``min(end, N)``) raises ``ValueError`` via Splitter's set_end_page guard,
-    mirroring upstream's ``IllegalArgumentException``. (Verified against PDFBox
-    3.0.7.)"""
+    """A range starting past the last page returns an empty document
+    (PDFBOX-6321). Before that fix upstream threw
+    ``IllegalArgumentException`` from Splitter's ``setEndPage`` guard."""
     src = _make_doc(2)
-    with pytest.raises(ValueError, match=match):
-        PageExtractor(src, start, end).extract()
+    result = PageExtractor(src, start, end).extract()
+    assert result.get_number_of_pages() == 0
+    result.close()
     src.close()
 
 
-def test_page_extractor_zero_page_source_raises() -> None:
-    """Extracting from a zero-page document raises (set_end_page rejects
-    ``min(1, 0) = 0`` -> "End page is smaller than one")."""
+def test_page_extractor_zero_page_source_returns_empty_doc() -> None:
+    """Extracting from a zero-page document returns an empty document
+    (``startPage 1 > getNumberOfPages() 0``, PDFBOX-6321)."""
     src = _make_doc(0)
-    with pytest.raises(ValueError, match="End page is smaller than one"):
-        PageExtractor(src, 1, 1).extract()
+    result = PageExtractor(src, 1, 1).extract()
+    assert result.get_number_of_pages() == 0
+    result.close()
     src.close()
 
 

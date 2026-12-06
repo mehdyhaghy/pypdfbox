@@ -463,6 +463,45 @@ def test_on_mouse_moved_rotation_branches(
         doc.close()
 
 
+@pytest.mark.parametrize(
+    "page_rotation, expected",
+    [
+        (0, "x: 15, y: 37"),
+        (90, "x: 25, y: 17"),
+        # PDFBOX-2941: at 180 degrees the cropbox offset is added to y
+        (180, "x: 45, y: 27"),
+        (270, "x: 35, y: 47"),
+    ],
+)
+def test_on_mouse_moved_coordinates_with_crop_box(
+    tk_root: tk.Tk,
+    monkeypatch: pytest.MonkeyPatch,
+    page_rotation: int,
+    expected: str,
+) -> None:
+    """Pin the status coordinates for a cropbox offset of (5, 7)."""
+    from tkinter import ttk
+
+    import pypdfbox.debugger.pagepane.page_pane as page_pane_mod
+
+    doc = _make_one_page_doc(content=None)
+    try:
+        page = doc.get_page(0)
+        page.set_crop_box(PDRectangle(5.0, 7.0, 55.0, 57.0))
+        page.set_rotation(page_rotation)
+        status = ttk.Label(tk_root, text="")
+        pane = PagePane(tk_root, doc, page.get_cos_object(), statuslabel=status)
+        pane.init()
+        monkeypatch.setattr(page_pane_mod, "_resolve_zoom_scale", lambda: 1.0)
+        monkeypatch.setattr(page_pane_mod, "_resolve_rotation", lambda: 0)
+        event = tk.Event()
+        event.x, event.y = 10, 20
+        pane._on_mouse_moved(event)
+        assert status.cget("text").startswith(expected)
+    finally:
+        doc.close()
+
+
 def test_on_mouse_moved_treats_zero_zoom_scale_as_one(
     tk_root: tk.Tk, _reset_menus: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:

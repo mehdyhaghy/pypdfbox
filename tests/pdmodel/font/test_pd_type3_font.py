@@ -5,7 +5,7 @@
 
 import pytest
 
-from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSStream
+from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSInteger, COSName, COSStream
 from pypdfbox.pdmodel.font import PDFontLike
 from pypdfbox.pdmodel.font.encoding import WinAnsiEncoding
 from pypdfbox.pdmodel.font.pd_font_descriptor import PDFontDescriptor
@@ -663,3 +663,61 @@ def test_is_damaged_explicit_override_returns_false() -> None:
     assert "is_damaged" in PDType3Font.__dict__
 
 
+
+
+# ---------- PDFBOX-6360: ISO-8859-1 fallback for /CharProcs keys ----------
+
+
+def _make_font_with_latin1_glyph() -> tuple[PDType3Font, COSStream]:
+    """A /Differences name and a /CharProcs key made of the raw byte 0xE9
+    (not valid UTF-8, so the name decodes through the fallback charset)."""
+    font = PDType3Font()
+    encoding = COSDictionary()
+    encoding.set_item(COSName.TYPE, COSName.get_pdf_name("Encoding"))
+    encoding.set_item(
+        COSName.get_pdf_name("Differences"),
+        COSArray([COSInteger.get(0xE9), COSName.get_pdf_name(b"\xe9")]),
+    )
+    font.get_cos_object().set_item(COSName.get_pdf_name("Encoding"), encoding)
+    char_procs = COSDictionary()
+    glyph = COSStream()
+    char_procs.set_item(COSName.get_pdf_name(b"\xe9"), glyph)
+    font.set_char_procs(char_procs)
+    return font, glyph
+
+
+def test_char_proc_found_through_latin1_name_bytes() -> None:
+    font, glyph = _make_font_with_latin1_glyph()
+    assert COSName.get_pdf_name(b"\xe9").get_name() == "é"
+    proc = font.get_char_proc(0xE9)
+    assert isinstance(proc, PDType3CharProc)
+    assert proc.get_cos_object() is glyph
+    assert font.has_glyph(0xE9)
+    assert font.has_glyph("é")
+
+
+def test_utf8_key_still_preferred_over_latin1_fallback() -> None:
+    font = PDType3Font()
+    utf8_glyph = COSStream()
+    latin1_glyph = COSStream()
+    char_procs = COSDictionary()
+    char_procs.set_item(COSName.get_pdf_name("é"), utf8_glyph)
+    char_procs.set_item(COSName.get_pdf_name(b"\xe9"), latin1_glyph)
+    font.set_char_procs(char_procs)
+    assert font.get_char_proc("é") is utf8_glyph
+
+
+def test_unmappable_latin1_name_falls_back_to_question_mark() -> None:
+    # Java getBytes(ISO_8859_1) maps an unmappable char to '?'.
+    font = PDType3Font()
+    glyph = COSStream()
+    char_procs = COSDictionary()
+    char_procs.set_item(COSName.get_pdf_name("?"), glyph)
+    font.set_char_procs(char_procs)
+    assert font.get_char_proc("€") is glyph
+    assert font.has_glyph("€")
+
+
+def test_has_glyph_without_char_procs_is_false() -> None:
+    font = PDType3Font()
+    assert not font.has_glyph("é")

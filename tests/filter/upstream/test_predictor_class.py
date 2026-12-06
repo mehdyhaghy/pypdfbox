@@ -78,3 +78,38 @@ def test_non_positive_row_length_rejected() -> None:
     decode_params.set_int(COSName.get_pdf_name("Columns"), 0)
     with pytest.raises(OSError):
         Predictor.wrap_predictor(io.BytesIO(), decode_params)
+
+
+def _create_decode_params(
+    colors: int, bits_per_component: int, columns: int
+) -> COSDictionary:
+    decode_params = COSDictionary()
+    decode_params.set_int(COSName.get_pdf_name("Predictor"), 2)
+    decode_params.set_int(COSName.get_pdf_name("Colors"), colors)
+    decode_params.set_int(COSName.get_pdf_name("BitsPerComponent"), bits_per_component)
+    decode_params.set_int(COSName.get_pdf_name("Columns"), columns)
+    return decode_params
+
+
+def test_too_high_row_length_rejected() -> None:
+    """Port of ``PredictorTest#testTooHighRowLengthRejected`` (PDFBOX-6384)."""
+    decode_params = _create_decode_params(1, 8, 20_000_000)
+    with pytest.raises(OSError):
+        Predictor.wrap_predictor(io.BytesIO(), decode_params)
+
+
+def test_overflowing_row_length_rejected() -> None:
+    """Port of ``PredictorTest#testOverflowingRowLengthRejected`` (PDFBOX-6384).
+
+    536870913 * 8 bits overflowed a Java int to 8 bits, i.e. a row length of 1.
+    """
+    decode_params = _create_decode_params(1, 8, 536_870_913)
+    with pytest.raises(OSError):
+        Predictor.wrap_predictor(io.BytesIO(), decode_params)
+
+
+def test_negative_parameters_rejected() -> None:
+    """Port of ``PredictorTest#testNegativeParametersRejected`` (PDFBOX-6384)."""
+    decode_params = _create_decode_params(-1, -8, 1)
+    with pytest.raises(OSError):
+        Predictor.wrap_predictor(io.BytesIO(), decode_params)

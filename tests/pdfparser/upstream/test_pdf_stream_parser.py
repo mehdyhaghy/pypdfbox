@@ -83,6 +83,11 @@ def test_inline_images_two_ops(stream: str, image: str, op: str) -> None:
     [
         ("ID\n12345EI", "12345"),
         ("ID\n12345EI                               ", "12345"),
+        # PDFBOX-6351: premature EOF keeps the last two bytes
+        ("ID\n12EI5", "12EI5"),
+        ("ID\n12EI5E", "12EI5E"),
+        ("ID\n12EI5EQ", "12EI5EQ"),
+        ("ID\n12EI5I", "12EI5I"),
         ("ID\n12EI5EI", "12EI5"),
         ("ID\n12EI5EI ", "12EI5"),
         ("ID\n12EI5EIQEI", "12EI5EIQ"),

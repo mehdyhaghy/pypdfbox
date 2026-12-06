@@ -85,7 +85,7 @@ def test_to_float_array_resolves_indirect_numeric() -> None:
     assert arr.to_float_array() == [7.5, 2.0]
 
 
-def test_to_cos_name_string_list_substitutes_none_for_non_names() -> None:
+def test_to_cos_name_string_list_skips_non_names() -> None:
     arr = COSArray(
         [
             COSName.get_pdf_name("First"),
@@ -94,10 +94,10 @@ def test_to_cos_name_string_list_substitutes_none_for_non_names() -> None:
             COSName.get_pdf_name("Second"),
         ]
     )
-    assert arr.to_cos_name_string_list() == ["First", None, None, "Second"]
+    assert arr.to_cos_name_string_list() == ["First", "Second"]
 
 
-def test_to_cos_string_string_list_substitutes_none_for_non_strings() -> None:
+def test_to_cos_string_string_list_skips_non_strings() -> None:
     arr = COSArray(
         [
             COSString("a"),
@@ -106,7 +106,7 @@ def test_to_cos_string_string_list_substitutes_none_for_non_strings() -> None:
             COSString("b"),
         ]
     )
-    assert arr.to_cos_string_string_list() == ["a", None, None, "b"]
+    assert arr.to_cos_string_string_list() == ["a", "b"]
 
 
 def test_to_cos_number_integer_list_handles_mixed_entries() -> None:

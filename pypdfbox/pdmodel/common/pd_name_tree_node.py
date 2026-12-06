@@ -131,9 +131,18 @@ class PDNameTreeNode[T](ABC):
     # ---------- /Kids ----------
 
     def get_kids(self) -> list[PDNameTreeNode[T]] | None:
+        return self._get_kids(set())
+
+    def _get_kids(self, visited: set[int]) -> list[PDNameTreeNode[T]] | None:
+        # ``visited`` holds the ids of the /Kids arrays already expanded in
+        # this walk (PDFBOX-6347); the arrays stay alive through the tree.
         kids = self._node.get_dictionary_object(_KIDS)
         if not isinstance(kids, COSArray):
             return None
+        if id(kids) in visited:
+            _LOG.warning("Skip cycle in name tree")
+            return None
+        visited.add(id(kids))
         out: list[PDNameTreeNode[T]] = []
         for i in range(kids.size()):
             base = kids.get_object(i)
@@ -374,14 +383,18 @@ class PDNameTreeNode[T](ABC):
         Mirrors upstream ``PDNameTreeNode.getTreeAsMap()`` (PDFBOX-6274,
         3.0 branch, unreleased 3.0.9): this node's own ``/Names`` first
         (copied, as :meth:`get_names` reads only THIS level), then each
-        kid's map in ``/Kids`` order. Never returns ``None``.
+        kid's map in ``/Kids`` order. Never returns ``None``. A ``/Kids``
+        array met a second time is skipped with a warning (PDFBOX-6347).
         """
+        return self._get_tree_as_map(set())
+
+    def _get_tree_as_map(self, visited: set[int]) -> dict[str, T]:
         names = self.get_names()
         names = {} if names is None else dict(names)
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if kids is not None:
             for kid in kids:
-                names.update(kid.get_tree_as_map())
+                names.update(kid._get_tree_as_map(visited))
         return names
 
     def merge(self, other: PDNameTreeNode[T] | dict[str, T] | None) -> None:
@@ -467,8 +480,12 @@ class PDNameTreeNode[T](ABC):
             self._node.remove_item(_LIMITS)
 
     def _notify_parent_limits_changed(self) -> None:
+        # Stop at a node seen before, as a node can be made its own
+        # ancestor through ``set_kids`` (PDFBOX-6347).
+        seen = {id(self._node)}
         parent = self._parent
-        while parent is not None:
+        while parent is not None and id(parent._node) not in seen:
+            seen.add(id(parent._node))
             parent._calculate_limits()
             parent = parent._parent
 

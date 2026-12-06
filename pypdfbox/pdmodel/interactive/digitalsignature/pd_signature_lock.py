@@ -66,10 +66,8 @@ class PDSignatureLock:
         v = self._dict.get_dictionary_object(_FIELDS)
         if not isinstance(v, COSArray):
             return None
-        out = v.to_cos_string_string_list()
-        if any(s is None for s in out):
-            return None
-        return [str(s) for s in out]
+        # Non-string entries are skipped (PDFBOX-6321).
+        return v.to_cos_string_string_list()
 
     def set_fields(self, names: list[str] | None) -> None:
         if names is None:

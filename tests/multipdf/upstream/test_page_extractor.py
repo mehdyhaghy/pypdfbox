@@ -61,6 +61,21 @@ def test_extract() -> None:
         result = instance.extract()
         assert result.get_number_of_pages() == 0
         _close_doc(result)
+
+        instance = PageExtractor(source_pdf, 0, 1)
+        result = instance.extract()
+        assert result.get_number_of_pages() == 1
+        _close_doc(result)
+
+        instance = PageExtractor(source_pdf, 99, 1)
+        result = instance.extract()
+        assert result.get_number_of_pages() == 0
+        _close_doc(result)
+
+        instance = PageExtractor(source_pdf, 99, 100)
+        result = instance.extract()
+        assert result.get_number_of_pages() == 0
+        _close_doc(result)
     finally:
         _close_doc(source_pdf)
         _close_doc(result)

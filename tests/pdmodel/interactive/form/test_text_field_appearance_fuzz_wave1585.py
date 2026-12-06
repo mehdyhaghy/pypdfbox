@@ -186,28 +186,32 @@ def test_da_font_alias_emitted_in_tf_token() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_autosize_clamps_to_max_for_tall_field() -> None:
-    # height 20 -> 20*0.7 = 14, clamped to AUTO_FONT_SIZE_MAX (12).
+def test_autosize_fits_short_value_to_content_height() -> None:
+    # Upstream calculateFontSize: content height 16 / Helvetica cap height
+    # plus descent (0.925 em), not capped at 12 for a single line. Value
+    # checked against PDFBox 3.0.8.
     tf = _make_field(height=20.0, da="/Helv 0 Tf 0 g")
     _set_value(tf, "Hi")
     body = _normal_body(tf)
     m = re.search(r"/\S+ ([\d.]+) Tf", body)
     assert m is not None
-    assert float(m.group(1)) == 12.0
+    assert float(m.group(1)) == pytest.approx(17.2973)
 
 
-def test_autosize_proportional_for_short_field() -> None:
-    # height 10 -> 10*0.7 = 7 (between MIN 4 and MAX 12).
+def test_autosize_empty_value_sizes_by_height() -> None:
+    # Empty value: only the height fits (PDFBOX-5763); content height 6.
+    # Value checked against PDFBox 3.0.8.
     tf = _make_field(height=10.0, da="/Helv 0 Tf 0 g")
     _set_value(tf, "")
     body = _normal_body(tf)
     m = re.search(r"/\S+ ([\d.]+) Tf", body)
     assert m is not None
-    assert float(m.group(1)) == pytest.approx(7.0)
+    assert float(m.group(1)) == pytest.approx(6.4865)
 
 
 def test_autosize_clamps_to_min_for_tiny_field() -> None:
-    # height 4 -> 4*0.7 = 2.8, clamped up to AUTO_FONT_SIZE_MIN (4).
+    # height 4 leaves no content height: upstream writes ``0 Tf``,
+    # pypdfbox falls back to MINIMUM_FONT_SIZE (4).
     tf = _make_field(height=4.0, da="/Helv 0 Tf 0 g")
     _set_value(tf, "")
     body = _normal_body(tf)
@@ -223,10 +227,9 @@ def test_autosize_shrinks_long_single_line_to_fit_width() -> None:
     body = _normal_body(tf)
     m = re.search(r"/\S+ ([\d.]+) Tf", body)
     assert m is not None
-    size = float(m.group(1))
-    assert PDAppearanceGenerator.MINIMUM_FONT_SIZE <= size <= 12.0
-    # narrowed below the height-only clamp of 12.
-    assert size < 12.0
+    # Upstream fits the value's width with no lower bound for a single
+    # line. Value checked against PDFBox 3.0.8.
+    assert float(m.group(1)) == pytest.approx(1.4711)
 
 
 def test_explicit_size_overrides_autosize() -> None:
@@ -425,8 +428,9 @@ def test_missing_da_falls_back_to_helvetica_autosize() -> None:
     tf = _make_field(da=None)
     _set_value(tf, "NoDA")
     body = _normal_body(tf)
-    # no /DA -> auto-sized Helvetica (12 for a 20-tall field), value shown.
-    assert "12 Tf" in body
+    # no /DA -> auto-sized Helvetica (17.2973 for a 20-tall field, as
+    # PDFBox 3.0.8), value shown.
+    assert "17.2973 Tf" in body
     assert "(NoDA) Tj" in body
 
 

@@ -6,6 +6,7 @@ from pypdfbox.io import RandomAccessReadBuffer
 from pypdfbox.pdfparser.pdf_stream_parser import Operator, PDFStreamParser
 from pypdfbox.pdmodel.documentinterchange.markedcontent import PDMarkedContent
 
+from .overlapping_text_filter import OverlappingTextFilter
 from .pdf_text_stripper import PDFTextStripper, _TextState
 from .text_position import TextPosition
 
@@ -38,7 +39,8 @@ class PDFMarkedContentExtractor(PDFTextStripper):
         self._suppress_duplicate_overlapping_text: bool = True
         self._marked_contents: list[PDMarkedContent] = []
         self._current_marked_contents: deque[PDMarkedContent] = deque()
-        self._character_list_mapping: dict[str, list[TextPosition]] = {}
+        # PDFBOX-6353: shares PDFTextStripper's overlapping-text filter.
+        self._overlapping_text_filter = OverlappingTextFilter()
         # PDFBOX-6303: /StructParents key of the page or form XObject whose
         # content stream is being walked (-1 if none).
         self._current_struct_parent: int = -1
@@ -91,43 +93,17 @@ class PDFMarkedContentExtractor(PDFTextStripper):
         """Bucket ``text`` into the currently open marked-content
         sequence, optionally suppressing overlapping duplicates.
 
-        Mirrors upstream's ``processTextPosition``: a per-character
-        deduplication map keyed on the decoded glyph; we add the glyph
-        to whichever bucket is on top of the marked-content stack.
+        Mirrors upstream's ``processTextPosition``, which since
+        PDFBOX-6353 delegates the duplicate check to
+        :class:`OverlappingTextFilter` (a range query per glyph instead of a
+        scan of every earlier same-text glyph).
         """
-        show_character = True
-        if self._suppress_duplicate_overlapping_text:
-            show_character = False
-            text_character = text.get_unicode()
-            text_x = text.get_x()
-            text_y = text.get_y()
-            same_text_characters = self._character_list_mapping.setdefault(
-                text_character, []
-            )
-            suppress_character = False
-            char_count = max(1, len(text_character))
-            tolerance = (text.get_width() / char_count) / 3.0
-            for same in same_text_characters:
-                char_character = same.get_unicode()
-                char_x = same.get_x()
-                char_y = same.get_y()
-                if (
-                    char_character is not None
-                    and self._within(char_x, text_x, tolerance)
-                    and self._within(char_y, text_y, tolerance)
-                ):
-                    suppress_character = True
-                    break
-            if not suppress_character:
-                same_text_characters.append(text)
-                show_character = True
-
+        show_character = (
+            not self._suppress_duplicate_overlapping_text
+            or self._overlapping_text_filter.accept(text)
+        )
         if show_character and self._current_marked_contents:
             self._current_marked_contents[-1].add_text(text)
-
-    @staticmethod
-    def _within(first: float, second: float, variance: float) -> bool:
-        return first - variance < second < first + variance
 
     # ---------- accessors ----------
 
@@ -146,8 +122,9 @@ class PDFMarkedContentExtractor(PDFTextStripper):
         marked-content grouping, not flat text. Use
         :meth:`get_marked_contents` to inspect the result.
         """
+        # positions are page coordinates, and marked content can't span pages
+        self._overlapping_text_filter.clear()
         self._current_marked_contents.clear()
-        self._character_list_mapping.clear()
         # PDFBOX-6303: sequences on the page record its /StructParents key.
         self._current_struct_parent = page.get_struct_parents()
         body = page.get_contents()
@@ -171,10 +148,14 @@ class PDFMarkedContentExtractor(PDFTextStripper):
     def _extract_marked(self, body: bytes) -> None:
         state = _TextState()
         operands: list[COSBase] = []
+        # PDFBOX-6361 per-page operator counters (see PDFTextStripper).
+        self._reset_nested_operator_limit()
+        counter = self._operator_counter
         with RandomAccessReadBuffer(body) as src:
             parser = PDFStreamParser(src)
             for token in parser.tokens():
                 if isinstance(token, Operator):
+                    counter[0] += 1
                     self._dispatch_marked(token.get_name(), operands, state)
                     operands = []
                 else:

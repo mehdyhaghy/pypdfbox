@@ -289,6 +289,23 @@ def test_get_rgb_image_region_with_subsampling_skips_offset_pixels() -> None:
     assert px[0, 0] == (20, 20, 20)
 
 
+def test_get_rgb_image_partial_region_8bit_places_rows_at_origin() -> None:
+    # PDFBOX-6359: an 8bpc region that starts below/right of the origin
+    # with no subsampling must land each source row at its own output row.
+    width, height = 4, 3
+    data = bytes(
+        v for y in range(height) for x in range(width) for v in (y * 40 + x, x * 30, 200)
+    )
+    pd = _StubPDImage(width, height, 8, data, components=3)
+    out = SampledImageReader.get_rgb_image(pd, (1, 1, 2, 2), 1, None)
+    assert out.size == (2, 2)
+    px = out.load()
+    for oy in range(2):
+        for ox in range(2):
+            sx, sy = ox + 1, oy + 1
+            assert px[ox, oy] == (sy * 40 + sx, sx * 30, 200)
+
+
 # ---------- get_raw_raster ----------
 
 

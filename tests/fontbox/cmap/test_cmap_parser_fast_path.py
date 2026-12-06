@@ -200,7 +200,9 @@ def _reference_frombfrange(parser, cmap, start_code, count, token_bytes):
         cmap.add_base_font_character(bytes(start_code), value)
         if not parser.increment(token_bytes, len(token_bytes) - 1, parser._strict_mode):
             break
-        parser.increment(start_code, len(start_code) - 1, False)
+        # PDFBOX-6368: an overflow of the code ends the range
+        if not parser.increment(start_code, len(start_code) - 1, False):
+            break
 
 
 @pytest.mark.parametrize("strict", [False, True])
@@ -213,6 +215,8 @@ def _reference_frombfrange(parser, cmap, start_code, count, token_bytes):
         (b"\x01", b"\xd8\x3d\xde\x00", 3),
         (b"\x00\x00\x00", b"\xff", 3),
         (b"\x10", b"\x00\xff\xfe", 4),
+        (b"\x10", b"\xff\xfe", 4),
+        (b"\xfe", b"\x00\x41", 4),
     ],
 )
 def test_add_mapping_frombfrange_matches_bytewise_increment(start, token, count, strict):

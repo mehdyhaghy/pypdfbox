@@ -2,7 +2,10 @@ import contextlib
 import gc
 import logging
 import re
+import sys
+from array import array
 from collections import OrderedDict
+from itertools import chain, islice, repeat
 from operator import itemgetter
 from typing import Any
 
@@ -20,6 +23,7 @@ from pypdfbox.cos import (
     COSStream,
     COSString,
 )
+from pypdfbox.cos.cos_update_state import COSUpdateState
 from pypdfbox.io import (
     RandomAccessRead,
     RandomAccessReadBuffer,
@@ -55,6 +59,17 @@ _LOG = logging.getLogger(__name__)
 # ``security_handler._decrypt_file_object``, imported on first use (pdmodel
 # imports the parser, so it cannot be a module-level import here).
 _security_decrypt_file_object: Any = None
+_security_fast_walk: Any = None
+
+
+def _security_takes_fast_walk() -> Any:
+    """``security_handler._takes_fast_walk``, imported on first use."""
+    global _security_fast_walk
+    if _security_fast_walk is None:
+        from pypdfbox.pdmodel.encryption.security_handler import _takes_fast_walk
+
+        _security_fast_walk = _takes_fast_walk
+    return _security_fast_walk
 
 
 class _HeaderNotFoundError(PDFParseError):
@@ -84,6 +99,9 @@ _TAIL_SCAN_BYTES: int = 4096
 # stream locality (a page's objects share an ObjStm), so a small window
 # captures nearly all repeat hits while bounding retained decoded bytes.
 _OBJSTM_CACHE_MAX: int = 16
+
+# Marks an ObjStm absent from ``PDFParser._objstm_members`` (not read yet).
+_OBJSTM_UNREAD: Any = object()
 
 # Minimum bytes kept buffered past an xref offset when checking its object
 # header (see :meth:`PDFParser._find_object_keys`). Comfortably larger than
@@ -118,6 +136,8 @@ _FAST_FILE_OBJ_HEADER = re.compile(
 _FAST_END_TOKEN = re.compile(_FAST_WS_PATTERN + rb"([^\x00\t\n\x0c\r ]*+)").match
 # First window scanned for a whole indirect object (header, body, ``endobj``).
 _FAST_OBJECT_WINDOW = 4096
+# ``COSObjectKey(num, gen)`` for the numbers of an existing ``COSObject``.
+_key_for_valid = COSObjectKey._for_valid
 
 
 def _fast_paths_apply_to(cls: type) -> bool:
@@ -144,6 +164,50 @@ _XREF_ROW_BYTES: int = 20
 # First EOL byte (CR or LF) — the stop condition of BaseParser.read_until_eol.
 _EOL_RE = re.compile(rb"[\r\n]")
 
+
+# Native ``array`` typecodes holding unsigned big-endian xref-stream fields of
+# 2, 4 and 8 bytes once padded (``None`` when the platform has no exact fit).
+def _unsigned_typecode(size: int) -> str | None:
+    for code in ("H", "I", "L", "Q"):
+        if array(code).itemsize == size:
+            return code
+    return None
+
+
+_XREF_FIELD_TYPECODES: dict[int, str | None] = {
+    size: _unsigned_typecode(size) for size in (2, 4, 8)
+}
+_XREF_FIELD_NEEDS_SWAP = sys.byteorder == "little"
+
+
+def _xref_stream_column(
+    body: bytes, span: int, record_size: int, offset: int, width: int
+) -> Any:
+    """Return the big-endian unsigned field at ``offset``/``width`` of every
+    ``record_size`` record in ``body[:span]`` as an indexable int sequence.
+
+    Each byte of the field is gathered with one strided slice; fields up to
+    8 bytes are left-padded to a native 2/4/8-byte integer and converted in
+    bulk, wider ones fall back to ``int.from_bytes`` per record."""
+    if width == 1:
+        return body[offset:span:record_size]
+    size = 2 if width == 2 else 4 if width <= 4 else 8
+    code = _XREF_FIELD_TYPECODES[size] if width <= 8 else None
+    if code is None:
+        return [
+            int.from_bytes(body[pos : pos + width], "big")
+            for pos in range(offset, span, record_size)
+        ]
+    count = span // record_size
+    packed = bytearray(count * size)
+    pad = size - width
+    for k in range(width):
+        packed[pad + k :: size] = body[offset + k : span : record_size]
+    values = array(code, packed)
+    if _XREF_FIELD_NEEDS_SWAP:
+        values.byteswap()
+    return values
+
 # Upstream system-property name that lets callers override the EOF lookup
 # range without code changes (``-Dorg.apache.pdfbox.pdfparser…``). Exposed
 # verbatim for source-level parity with PDFBox; pypdfbox does not consult
@@ -167,9 +231,9 @@ class _XrefEntryLoader:
         entry = self._entry
         if entry.type is XrefType.COMPRESSED:
             return self._parser._compressed_loader(
-                entry.offset, entry.compressed_index, obj
+                entry.offset, entry.compressed_index, obj, True
             )
-        return self._parser._offset_loader(entry.offset, obj)
+        return self._parser._offset_loader(entry.offset, obj, True)
 
 
 class PDFParser:
@@ -191,6 +255,12 @@ class PDFParser:
     The convenience method ``parse()`` runs all four steps and returns
     the populated ``COSDocument``.
     """
+
+    _load_states: list[COSUpdateState] | None = None
+    # ``(body, holds_a_string)`` for the body ``_fast_load_indirect_object``
+    # last read in full (through ``endobj``); ``_offset_loader`` resets it to
+    # ``None`` before a load and only trusts it for the body it got back.
+    _load_strings: tuple[COSBase, bool] | None = None
 
     def __init__(
         self,
@@ -292,6 +362,18 @@ class PDFParser:
         # stream reuse it instead of building a reader + ``COSParser`` per
         # member; ``busy`` hands a re-entrant resolve a fresh pair.
         self._objstm_member_parser: list[Any] | None = None
+        # Object numbers of every ObjStm read so far, kept for the parser's
+        # lifetime (``None`` once its header could not be read). Mirrors
+        # upstream ``COSParser.decompressedObjects`` (PDFBOX-6388): each
+        # object stream is read only once, so a member the xref assigns to a
+        # stream that does not hold it (an xref stream may list a huge number
+        # of those) resolves to null without decoding the stream again, even
+        # after the decoded bytes left the LRU cache above.
+        self._objstm_members: dict[int, frozenset[int] | None] = {}
+        # List the body fast path of ``_fast_load_indirect_object`` appends
+        # the update states of the containers it builds to, or ``None``; set
+        # by ``_offset_loader`` while it loads an object.
+        self._load_states: list[COSUpdateState] | None = None
         # Lazy ``PDDocument`` wrapper around the parsed ``COSDocument``.
         # Built on first call to :meth:`get_pd_document`; mirrors upstream
         # ``PDFParser.getPDDocument()``.
@@ -1625,67 +1707,78 @@ class PDFParser:
             raise PDFParseError(
                 f"xref stream /W defines an entry wider than 20 bytes: {widths!r}"
             )
-        cursor = 0
-        for first_obj_num, object_count in index_pairs:
-            for object_index in range(object_count):
-                if cursor + record_size > len(body):
-                    raise PDFParseError(
-                        "xref stream body truncated relative to /Index"
-                    )
-                record = body[cursor : cursor + record_size]
-                cursor += record_size
-                # Slice each field; honour the spec's defaults when w_i==0.
-                field1 = (
-                    1 if w1 == 0 else int.from_bytes(record[0:w1], "big")
+        # Decode every complete record column by column (C-level slicing),
+        # then build the entries in one pass. A body shorter than /Index
+        # demands still registers every complete record before raising,
+        # exactly as a record-by-record walk would.
+        total = 0
+        for _first, count in index_pairs:
+            total += count
+        available = len(body) // record_size
+        truncated = total > available
+        n = available if truncated else total
+        if n:
+            span = n * record_size
+            types = (
+                repeat(1, n)
+                if w1 == 0
+                else _xref_stream_column(body, span, record_size, 0, w1)
+            )
+            col2 = (
+                repeat(0, n)
+                if w2 == 0
+                else _xref_stream_column(body, span, record_size, w1, w2)
+            )
+            col3 = (
+                repeat(0, n)
+                if w3 == 0
+                else _xref_stream_column(body, span, record_size, w1 + w2, w3)
+            )
+            if len(index_pairs) == 1:
+                first = index_pairs[0][0]
+                obj_nums = range(first, first + n)
+            else:
+                obj_nums = islice(
+                    chain.from_iterable(
+                        range(first, first + count) for first, count in index_pairs
+                    ),
+                    n,
                 )
-                field2 = int.from_bytes(record[w1 : w1 + w2], "big")
-                field3 = (
-                    0
-                    if w3 == 0
-                    else int.from_bytes(record[w1 + w2 : w1 + w2 + w3], "big")
-                )
-                obj_num = first_obj_num + object_index
-                if field1 == 0:
-                    # Free entry — record it but flag with compressed_index=-1
-                    # so populate_document() skips it (matches the traditional
-                    # 'f' flag path).
-                    self._resolver.set_stream_entry(
-                        COSObjectKey(obj_num, field3),
-                        XrefEntry(
-                            type=XrefType.STREAM,
-                            offset=field2,
-                            compressed_index=-1,
-                        ),
-                    )
-                elif field1 == 1:
+            keys: list[COSObjectKey] = []
+            entries: list[XrefEntry] = []
+            add_key = keys.append
+            add_entry = entries.append
+            key_cls = COSObjectKey
+            entry_cls = XrefEntry
+            stream_type = XrefType.STREAM
+            compressed_type = XrefType.COMPRESSED
+            for obj_num, field1, field2, field3 in zip(
+                obj_nums, types, col2, col3, strict=True
+            ):
+                if field1 == 1:
                     # Uncompressed: field2 = byte offset, field3 = generation.
-                    self._resolver.set_stream_entry(
-                        COSObjectKey(obj_num, field3),
-                        XrefEntry(type=XrefType.STREAM, offset=field2),
-                    )
+                    add_key(key_cls(obj_num, field3))
+                    add_entry(entry_cls(stream_type, field2))
                 elif field1 == 2:
                     # Compressed: field2 = ObjStm obj number, field3 = index
                     # within stream. Generation is always 0 per spec.
-                    self._resolver.set_stream_entry(
-                        COSObjectKey(obj_num, 0),
-                        XrefEntry(
-                            type=XrefType.COMPRESSED,
-                            offset=field2,
-                            compressed_index=field3,
-                        ),
-                    )
+                    add_key(key_cls(obj_num, 0))
+                    add_entry(entry_cls(compressed_type, field2, field3))
+                elif field1 == 0:
+                    # Free entry — record it but flag with compressed_index=-1
+                    # so populate_document() skips it (matches the traditional
+                    # 'f' flag path).
+                    add_key(key_cls(obj_num, field3))
+                    add_entry(entry_cls(stream_type, field2, -1))
                 else:
                     # PDF 32000-1 §7.5.8.3: "any other value of the type
                     # field shall be interpreted as a reference to the null
                     # object." Treat as a free slot.
-                    self._resolver.set_stream_entry(
-                        COSObjectKey(obj_num, 0),
-                        XrefEntry(
-                            type=XrefType.STREAM,
-                            offset=0,
-                            compressed_index=-1,
-                        ),
-                    )
+                    add_key(key_cls(obj_num, 0))
+                    add_entry(entry_cls(stream_type, 0, -1))
+            self._resolver.set_stream_entries(keys, entries)
+        if truncated:
+            raise PDFParseError("xref stream body truncated relative to /Index")
 
     def _parse_traditional_xref_section(self) -> None:
         """Parse ``xref <subsections> trailer << ... >>``.
@@ -1986,8 +2079,10 @@ class PDFParser:
         assert self._document is not None
         xref = self._resolver.get_xref_table()
         offset_table: dict[COSObjectKey, int] = {}
-        get_object_from_pool = self._document.get_object_from_pool
-        make_loader = self._make_loader
+        pooled_keys: list[COSObjectKey] = []
+        loaders: list[_XrefEntryLoader] = []
+        add_key = pooled_keys.append
+        add_loader = loaders.append
         compressed = XrefType.COMPRESSED
         for key, entry in xref.items():
             if entry.compressed_index == -1:
@@ -1998,7 +2093,8 @@ class PDFParser:
                 # fallback installed below (mirrors COSParser's lazy
                 # bfSearchForObjects path), not via a pre-attached loader.
                 continue
-            get_object_from_pool(key).set_loader(make_loader(entry))
+            add_key(key)
+            add_loader(_XrefEntryLoader(self, entry))
             if entry.type is compressed:
                 # Compressed object: ``entry.offset`` holds the owning ObjStm
                 # object number. Record it as ``-objstm_object_number`` to
@@ -2006,6 +2102,8 @@ class PDFParser:
                 offset_table[key] = -entry.offset
             else:
                 offset_table[key] = entry.offset
+        # Same as ``get_object_from_pool(key).set_loader(...)`` per entry.
+        self._document._pool_with_loaders(pooled_keys, loaders)
         if offset_table:
             self._document.add_xref_table(offset_table)
         # Install the lenient free/missing-key resolution fallback so a
@@ -2685,27 +2783,79 @@ class PDFParser:
         return _XrefEntryLoader(self, entry)
 
     def _compressed_loader(
-        self, objstm_obj_num: int, inner_index: int, obj: COSObject
+        self,
+        objstm_obj_num: int,
+        inner_index: int,
+        obj: COSObject,
+        prelink: bool = False,
     ) -> COSBase | None:
         try:
-            return self._load_compressed_object(objstm_obj_num, inner_index, obj)
+            return self._load_compressed_object(
+                objstm_obj_num, inner_index, obj, prelink
+            )
         except PDFParseError as exc:
             raise OSError(str(exc)) from exc
 
-    def _offset_loader(self, offset: int, obj: COSObject) -> COSBase | None:
+    def _offset_loader(
+        self, offset: int, obj: COSObject, prelink: bool = False
+    ) -> COSBase | None:
+        """Load the object at file offset ``offset`` for ``obj``.
+
+        ``prelink`` is set when this is ``obj``'s loader, called by
+        ``COSObject.get_object``, which links the returned tree to ``obj``'s
+        origin document state (``dereference_child``) right after. The
+        arrays and dictionaries the body's fast parse built are then linked
+        here, last: the walk skips linked states, and what else it could
+        reach from them is a leaf or a pooled ``COSObject`` of a plain
+        ``COSDocument``, which is linked when it is pooled."""
+        states: list[COSUpdateState] | None = None
+        origin = None
+        if prelink and type(obj) is COSObject and type(self._document) is COSDocument:
+            origin = obj._update_state._origin_document_state
+            if origin is not None:
+                states = []
+        outer = self._load_states
+        outer_strings = self._load_strings
+        self._load_states = states
+        self._load_strings = None
         try:
             body = self._load_indirect_object_at(offset, obj)
         except PDFParseError as exc:
             raise OSError(str(exc)) from exc
+        finally:
+            strings = self._load_strings
+            self._load_states = outer
+            self._load_strings = outer_strings
         # ``_decrypt_file_object`` is a no-op without a security handler
         # or a body; skip the call in that (unencrypted) common case.
-        if (
-            body is not None
-            and getattr(self._document, "_object_security_handler", None)
-            is not None
-        ):
-            self._decrypt_file_object(body, obj)
+        if body is not None:
+            handler = getattr(self._document, "_object_security_handler", None)
+            if handler is not None and not (
+                # A dictionary or array the fast path read with no string
+                # in it: the handler's walk would find nothing to decipher,
+                # and resolving an already loaded /Encrypt has no effect.
+                strings is not None
+                and strings[0] is body
+                and not strings[1]
+                and (type(body) is COSDictionary or type(body) is COSArray)
+                and _security_takes_fast_walk()(handler)
+                and self._encrypt_entry_is_loaded()
+            ):
+                self._decrypt_file_object(body, obj)
+        if states:
+            for state in states:
+                if state._origin_document_state is None:
+                    state._origin_document_state = origin
         return body
+
+    def _encrypt_entry_is_loaded(self) -> bool:
+        """Whether resolving the trailer's /Encrypt entry, as
+        :meth:`_decrypt_file_object` does, would load nothing."""
+        trailer = self._document.get_trailer()  # type: ignore[union-attr]
+        if trailer is None:
+            return True
+        encrypt_ref = trailer.get_item(COSName.ENCRYPT)
+        return not isinstance(encrypt_ref, COSObject) or encrypt_ref.is_dereferenced()
 
     def _decrypt_file_object(self, body: COSBase | None, obj: COSObject) -> None:
         """Decipher an object just read from a direct file offset when the
@@ -2754,7 +2904,11 @@ class PDFParser:
         )
 
     def _load_compressed_object(
-        self, objstm_obj_num: int, inner_index: int, obj: COSObject
+        self,
+        objstm_obj_num: int,
+        inner_index: int,
+        obj: COSObject,
+        prelink: bool = False,
     ) -> COSBase | None:
         """Resolve an object stored inside an object stream (PDF 32000-1
         §7.5.7). The owning ``ObjStm`` is itself an indirect object whose
@@ -2765,11 +2919,26 @@ class PDFParser:
         ``inner_index`` is the position of the requested object inside the
         ObjStm — *not* the requested object's own number. ``obj`` is the
         ``COSObject`` placeholder whose ``_resolved`` field the caller
-        will populate from our return value."""
+        will populate from our return value.
+
+        ``prelink`` is set when the caller is ``obj``'s loader, called by
+        ``COSObject.get_object``, which links the returned tree to ``obj``'s
+        origin document state (``dereference_child``) right away. The
+        member's arrays and dictionaries are then built already linked to
+        that state, which leaves the walk nothing to do. Everything else it
+        could reach in a parsed member is a leaf or a pooled ``COSObject``
+        of a plain ``COSDocument``, which is linked when it is pooled, so
+        the walk would skip it."""
         assert self._document is not None
-        objstm = self._document.get_object_from_pool(
-            COSObjectKey(objstm_obj_num, 0)
-        )
+        # Upstream ``parseObjectStreamObject`` (PDFBOX-6388): an object stream
+        # that was already read is not read again for an object it does not
+        # hold, and one whose read failed is not retried (nor logged again).
+        members = self._objstm_members.get(objstm_obj_num, _OBJSTM_UNREAD)
+        if members is not _OBJSTM_UNREAD and (
+            members is None or obj._object_number not in members
+        ):
+            return None
+        objstm = self._document._get_object_from_pool_by_number(objstm_obj_num, 0)
         objstm_body = objstm.get_object()
         if not isinstance(objstm_body, COSStream):
             raise PDFParseError(
@@ -2791,13 +2960,17 @@ class PDFParser:
             # member resolves from the LRU cache — every member of the
             # stream needs the same ``(decoded, pairs, first)`` triple, and
             # recomputing it per member made resolution quadratic in the
-            # stream's /N. Parse failures are deliberately NOT cached so
-            # lenient-mode logging fires per member exactly as before.
+            # stream's /N. A failed read is recorded in ``_objstm_members``
+            # so the stream is not read (or logged) again (PDFBOX-6388).
             cached = self._objstm_offsets_cache.get(objstm_obj_num)
             if cached is None:
-                decoded, pairs, first = _read_object_stream_offsets(
-                    objstm_body, objstm_obj_num
-                )
+                try:
+                    decoded, pairs, first = _read_object_stream_offsets(
+                        objstm_body, objstm_obj_num
+                    )
+                except PDFParseError:
+                    self._objstm_members[objstm_obj_num] = None
+                    raise
                 # Prebuild the stored-number -> header-pair index once so
                 # every subsequent member resolves in O(1) rather than
                 # rescanning all N pairs (the linear scan below made
@@ -2808,6 +2981,7 @@ class PDFParser:
                         (pair_index, off)
                     )
                 cached = (decoded, pairs, first, num_index)
+                self._objstm_members[objstm_obj_num] = frozenset(num_index)
                 self._objstm_offsets_cache[objstm_obj_num] = cached
                 if len(self._objstm_offsets_cache) > _OBJSTM_CACHE_MAX:
                     self._objstm_offsets_cache.popitem(last=False)
@@ -2828,7 +3002,7 @@ class PDFParser:
             # ``header_offset_unordered``). We mirror the by-number lookup and
             # use ``inner_index`` only to disambiguate genuine DUPLICATE object
             # numbers (the upstream ``getStreamIndex`` tiebreak).
-            matches = num_index.get(obj.object_number)
+            matches = num_index.get(obj._object_number)
             if not matches:
                 # The requested object is not among the header pairs that were
                 # actually read — upstream's ``objects.remove(key)`` returns
@@ -2871,24 +3045,38 @@ class PDFParser:
                     False,
                 ]
                 self._objstm_member_parser = member
-            _, body_view, body_parser, _ = member
-            body_view.seek(first + target_byte_offset)
+            body_parser = member[2]
             member[3] = True
+            if (
+                prelink
+                and type(obj) is COSObject
+                and type(self._document) is COSDocument
+            ):
+                body_parser._fp_origin = obj._update_state._origin_document_state
             try:
-                obj_body = body_parser.parse_direct_object()
+                obj_body = body_parser._parse_direct_object_at(
+                    first + target_byte_offset
+                )
                 # A compressed object's body is the indirect object itself —
                 # reset the direct flag (set by parse_direct_object on inline
                 # dicts) so the writer keeps it as a keyed object. Mirrors
                 # upstream PDFObjectStreamParser (Java line 102/160:
                 # setDirect(false)). Restricted to dict/array — scalar bodies
                 # are interned singletons.
-                if isinstance(obj_body, (COSDictionary, COSArray)):
+                body_type = type(obj_body)
+                if body_type is COSDictionary or body_type is COSArray:
+                    obj_body._direct = False
+                    obj_body._key = _key_for_valid(
+                        obj._object_number, obj._generation_number
+                    )
+                elif isinstance(obj_body, (COSDictionary, COSArray)):
                     obj_body.set_direct(False)
                     obj_body.set_key(
                         COSObjectKey(obj.object_number, obj.generation_number)
                     )
                 return obj_body
             finally:
+                body_parser._fp_origin = None
                 member[3] = False
         except PDFParseError:
             if self._lenient:
@@ -2966,6 +3154,10 @@ class PDFParser:
             ):
                 return None
             depth = cos_parser._recursion_depth
+            # Collect the update state of every array and dictionary the
+            # fast path builds when ``_offset_loader`` asks for it.
+            cos_parser._fp_states = self._load_states
+            cos_parser._fp_saw_string = False
             try:
                 body, i = cos_parser._fp_value(
                     data, header.end(), n, eof, base, False
@@ -2984,14 +3176,21 @@ class PDFParser:
             except BaseException:
                 cos_parser._recursion_depth = depth
                 raise
+            finally:
+                cos_parser._fp_states = None
             break
         # See ``_load_indirect_object_at`` for the direct flag and the key.
-        if isinstance(body, (COSDictionary, COSArray)):
+        body_type = type(body)
+        if body_type is COSDictionary or body_type is COSArray:
+            body._direct = False
+            body._key = _key_for_valid(obj._object_number, obj._generation_number)
+        elif isinstance(body, (COSDictionary, COSArray)):
             body.set_direct(False)
             body.set_key(COSObjectKey(obj.object_number, obj.generation_number))
         tail = _FAST_END_TOKEN(data, i)
         if (tail.end() < n or eof) and tail.group(1).startswith(b"endobj"):
             bio.seek(base + tail.end())
+            self._load_strings = (body, cos_parser._fp_saw_string)
             return body, True
         bio.seek(base + i)
         return body, False

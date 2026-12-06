@@ -139,3 +139,13 @@ def test_view() -> None:
         assert view.read() == ord("4")
         assert view.read() == ord("5")
         assert view.get_position() == 3
+
+
+def test_view_on_closed() -> None:
+    """Port of ``testViewOnClosed`` (PDFBOX-6321). Upstream wraps the
+    ``IOException`` in an ``IllegalStateException`` because ``createView``
+    declares no checked exception; Python raises the ``OSError`` directly."""
+    source = RandomAccessReadMemoryMapped(_FILE1)
+    source.close()
+    with pytest.raises(OSError, match="RandomAccessReadMemoryMappedFile already closed"):
+        source.create_view(0, 1)

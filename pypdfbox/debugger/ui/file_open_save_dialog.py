@@ -12,7 +12,9 @@ public contract:
 
 ``tkinter.filedialog.asksaveasfilename`` already shows the platform's native
 overwrite-confirmation dialog, so the upstream JFileChooser override has no
-Python counterpart.
+Python counterpart. When the save helpers append the extension, the
+resulting name was never shown to that dialog, so (as upstream does since
+PDFBOX-2941) the user is asked whether to overwrite an existing file.
 """
 
 from collections.abc import Callable, Sequence
@@ -23,6 +25,9 @@ from typing import Any
 _open_impl: Callable[..., str] | None = None
 #: Test hook -- replaced via :func:`set_save_impl` to avoid blocking dialogs.
 _save_impl: Callable[..., str] | None = None
+#: Test hook -- replaced via :func:`set_confirm_overwrite_impl` to avoid
+#: blocking dialogs.
+_confirm_overwrite_impl: Callable[..., bool] | None = None
 
 #: Dialog type passed to :meth:`FileOpenSaveDialog.approve_selection` — used
 #: to gate the overwrite-confirmation logic that upstream applies only to
@@ -41,6 +46,14 @@ def _default_save(**kwargs: Any) -> str:
     from tkinter import filedialog
 
     return filedialog.asksaveasfilename(**kwargs)
+
+
+def _default_confirm_overwrite(**kwargs: Any) -> bool:
+    from tkinter import messagebox
+
+    return bool(
+        messagebox.askyesno("File already exists", "Do you want to overwrite?", **kwargs)
+    )
 
 
 #: Tk-style filter spec: ``[("PDF files", "*.pdf"), ("All files", "*.*")]``.
@@ -88,9 +101,10 @@ class FileOpenSaveDialog:
         chosen = self._ask_save_path()
         if not chosen:
             return False
-        if extension is not None and not chosen.endswith(extension):
-            chosen = chosen + "." + extension
-        Path(chosen).write_bytes(data)
+        filename = self._get_target_filename(chosen, extension)
+        if filename is None:
+            return False
+        Path(filename).write_bytes(data)
         return True
 
     # --- save document ---------------------------------------------------
@@ -104,10 +118,11 @@ class FileOpenSaveDialog:
         chosen = self._ask_save_path()
         if not chosen:
             return False
-        if not chosen.endswith(extension):
-            chosen = chosen + "." + extension
+        filename = self._get_target_filename(chosen, extension)
+        if filename is None:
+            return False
         document.set_all_security_to_be_removed(True)
-        document.save(chosen)
+        document.save(filename)
         return True
 
     # --- approve / cancel selection -------------------------------------
@@ -149,6 +164,28 @@ class FileOpenSaveDialog:
 
     # --- internals -------------------------------------------------------
 
+    def _get_target_filename(self, chosen: str, extension: str | None) -> str | None:
+        """Upstream private ``getTargetFilename`` (PDFBOX-2941): the file
+        name to write to, with ``.extension`` appended if it is missing. If
+        appending it names an existing file, the user is asked whether to
+        overwrite it; ``None`` when they decline."""
+        if extension is None or chosen.endswith("." + extension):
+            # name is unchanged, the save dialog has already asked if necessary
+            return chosen
+        filename = chosen + "." + extension
+        if Path(filename).exists():
+            kwargs: dict[str, Any] = {}
+            if self._parent is not None:
+                kwargs["parent"] = self._parent
+            impl = (
+                _confirm_overwrite_impl
+                if _confirm_overwrite_impl is not None
+                else _default_confirm_overwrite
+            )
+            if not impl(**kwargs):
+                return None
+        return filename
+
     def _ask_save_path(self) -> str | None:
         kwargs: dict[str, Any] = {}
         if self._parent is not None:
@@ -170,3 +207,9 @@ def set_save_impl(impl: Callable[..., str] | None) -> None:
     """Install (or clear) the ``asksaveasfilename`` implementation."""
     global _save_impl
     _save_impl = impl
+
+
+def set_confirm_overwrite_impl(impl: Callable[..., bool] | None) -> None:
+    """Install (or clear) the "File already exists" confirmation."""
+    global _confirm_overwrite_impl
+    _confirm_overwrite_impl = impl

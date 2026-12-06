@@ -80,10 +80,13 @@ def test_bf_search_for_xref_locates_literal_xref_table() -> None:
 
 
 def test_bf_search_for_x_ref_alias_matches_canonical() -> None:
-    """The upstream-cased alias forwards to the snake_case method."""
+    """The upstream-cased alias forwards to the snake_case method. A
+    returned candidate is used up (PDFBOX-6390), so each call gets its own
+    parser."""
     payload = b"%PDF-1.4\nxref\n0 1\n0000000000 65535 f \n%%EOF\n"
-    parser = _make_parser(payload)
-    assert parser.bf_search_for_x_ref(0) == parser.bf_search_for_xref(0)
+    assert _make_parser(payload).bf_search_for_x_ref(0) == _make_parser(
+        payload
+    ).bf_search_for_xref(0)
 
 
 def test_bf_search_for_xref_returns_minus_one_when_absent() -> None:

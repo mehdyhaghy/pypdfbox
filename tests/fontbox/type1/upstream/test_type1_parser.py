@@ -13,8 +13,8 @@ public methods, translated to pytest:
   PDFBox's font-rendering integration tests assert on every fixture;
   we reproduce a synthetic minimal version here.
 
-When upstream eventually adds a ``Type1ParserTest`` we should re-port
-the cases here and keep filenames upstream-identical for diffability.
+Upstream added ``Type1ParserTest.java`` with PDFBOX-6383;
+``test_subrs_count_larger_than_font`` below ports it.
 """
 
 import pytest
@@ -97,3 +97,47 @@ def test_parse_binary_round_trip() -> None:
     assert parser.font_dict["CharStrings"]["Hello"] == glyph_plain
     assert parser.font_dict["Private"]["BlueValues"] == [-20, 0, 800, 820]
     assert parser.font_dict["Private"]["lenIV"] == 0
+
+
+# --- Type1ParserTest.java (PDFBOX-6383) -------------------------------------
+
+_SEGMENT1 = (
+    b"%!FontType1-1.0: Test\n"
+    b"1 dict begin\n"
+    b"/FontName /Test def\n"
+    b"currentdict end\n"
+    b"currentfile eexec\n"
+)
+
+
+def _encrypt(text: str) -> bytes:
+    """Encrypts the given text with the eexec encryption, its first 4 bytes
+    are discarded when decrypting."""
+    plain = text.encode("latin-1")
+    cipher = bytearray()
+    r = 55665
+    for p in plain:
+        c = p ^ (r >> 8)
+        cipher.append(c)
+        r = ((c + r) * 52845 + 22719) & 0xFFFF
+    return bytes(cipher)
+
+
+def test_subrs_count_larger_than_font() -> None:
+    """A font with one subroutine that declares 10 million of them."""
+    from pypdfbox.fontbox.type1.type1_font import Type1Font
+
+    segment2 = _encrypt(
+        "abcd/Private 1 dict dup begin\n"
+        "/Subrs 10000000 array\n"
+        "dup 0 5 RD abcde NP\n"
+        "ND\n"
+        "end\n"
+        "/CharStrings 0 dict dup begin\n"
+        "end\n"
+    )
+
+    subrs = Type1Font.create_with_segments(_SEGMENT1, segment2).get_subrs_array()
+
+    assert subrs[0] is not None
+    assert len(subrs) <= len(segment2), f"{len(subrs)} subroutines"

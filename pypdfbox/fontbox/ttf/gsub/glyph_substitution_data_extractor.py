@@ -28,6 +28,14 @@ from .script_table_details import ScriptTableDetails
 
 LOG = logging.getLogger(__name__)
 
+# PDFBOX-6369: one substitution for each possible glyph id.
+DEFAULT_MAX_ENTRIES = 0x10000
+
+
+class _EntryLimitError(Exception):
+    """Thrown if more substitution entries than allowed are extracted
+    (upstream private ``EntryLimitException``)."""
+
 
 class GlyphSubstitutionDataExtractor:
     """Extract :class:`MapBackedGsubData` from a parsed GSUB table.
@@ -45,7 +53,16 @@ class GlyphSubstitutionDataExtractor:
     follow upstream byte-for-byte, including the spec-mandated
     short-circuits when the coverage / sub-table arrays disagree on
     length.
+
+    PDFBOX-6369: feature records referencing the same lookups can multiply
+    the substitution entries, so at most ``max_entries`` entries are
+    extracted, and a feature record used by several language systems is
+    extracted once.
     """
+
+    def __init__(self, max_entries: int = DEFAULT_MAX_ENTRIES) -> None:
+        self._max_entries = max_entries
+        self._entries = 0
 
     def get_gsub_data(
         self,
@@ -106,20 +123,32 @@ class GlyphSubstitutionDataExtractor:
         # insertion order from 3.7+, so feature traversal order
         # matches PDFBox exactly.
         gsub_data: dict[str, dict[tuple[int, ...], int]] = {}
-
-        if script_table.get_default_lang_sys_table() is not None:
-            self.populate_gsub_data(
-                gsub_data,
-                script_table.get_default_lang_sys_table(),
-                feature_list_table_records,
-                lookup_list_tables,
-            )
-        for lang_sys_table in script_table.get_lang_sys_tables().values():
-            self.populate_gsub_data(
-                gsub_data,
-                lang_sys_table,
-                feature_list_table_records,
-                lookup_list_tables,
+        # the same feature record is often used by several language systems,
+        # extract it once
+        feature_maps: dict[int, Mapping[tuple[int, ...], int]] = {}
+        self._entries = 0
+        try:
+            # the starting point is really the scriptTags
+            if script_table.get_default_lang_sys_table() is not None:
+                self.populate_gsub_data(
+                    gsub_data,
+                    script_table.get_default_lang_sys_table(),
+                    feature_list_table_records,
+                    lookup_list_tables,
+                    feature_maps,
+                )
+            for lang_sys_table in script_table.get_lang_sys_tables().values():
+                self.populate_gsub_data(
+                    gsub_data,
+                    lang_sys_table,
+                    feature_list_table_records,
+                    lookup_list_tables,
+                    feature_maps,
+                )
+        except _EntryLimitError:
+            LOG.warning(
+                "more than %d GSUB substitutions, the remaining ones are ignored",
+                self._max_entries,
             )
 
         return MapBackedGsubData(
@@ -146,16 +175,22 @@ class GlyphSubstitutionDataExtractor:
         lang_sys_table: LangSysTable | None,
         feature_list_table_records: list[FeatureRecord] | tuple[FeatureRecord, ...],
         lookup_list_tables: list[LookupTable] | tuple[LookupTable, ...],
+        feature_maps: dict[int, Mapping[tuple[int, ...], int]] | None = None,
     ) -> None:
         if lang_sys_table is None:
             return
+        if feature_maps is None:
+            feature_maps = {}
         for feature_index in lang_sys_table.get_feature_indices():
             if feature_index < len(feature_list_table_records):
-                self.populate_gsub_data_from_feature(
-                    gsub_data,
-                    feature_list_table_records[feature_index],
-                    lookup_list_tables,
-                )
+                feature_record = feature_list_table_records[feature_index]
+                glyph_substitution_map = feature_maps.get(feature_index)
+                if glyph_substitution_map is None:
+                    glyph_substitution_map = self.extract_feature(
+                        feature_record, lookup_list_tables
+                    )
+                    feature_maps[feature_index] = glyph_substitution_map
+                gsub_data[feature_record.get_feature_tag()] = glyph_substitution_map  # type: ignore[assignment]
 
     def populate_gsub_data_from_feature(
         self,
@@ -163,6 +198,18 @@ class GlyphSubstitutionDataExtractor:
         feature_record: FeatureRecord,
         lookup_list_tables: list[LookupTable] | tuple[LookupTable, ...],
     ) -> None:
+        """Extract ``feature_record`` into ``gsub_data`` under its tag."""
+        gsub_data[feature_record.get_feature_tag()] = self.extract_feature(  # type: ignore[assignment]
+            feature_record, lookup_list_tables
+        )
+
+    def extract_feature(
+        self,
+        feature_record: FeatureRecord,
+        lookup_list_tables: list[LookupTable] | tuple[LookupTable, ...],
+    ) -> Mapping[tuple[int, ...], int]:
+        """Mirrors upstream ``extractFeature``: the substitutions of one
+        feature record as an immutable map."""
         glyph_substitution_map: dict[tuple[int, ...], int] = {}
         feature_table = feature_record.get_feature_table()
         lookup_indices: tuple[int, ...] = ()
@@ -185,9 +232,7 @@ class GlyphSubstitutionDataExtractor:
         # is the stdlib equivalent (no third-party dependency).
         from types import MappingProxyType
 
-        gsub_data[feature_record.get_feature_tag()] = MappingProxyType(  # type: ignore[assignment]
-            glyph_substitution_map
-        )
+        return MappingProxyType(glyph_substitution_map)
 
     def extract_data(
         self,
@@ -445,12 +490,15 @@ class GlyphSubstitutionDataExtractor:
             component_glyph_ids,
         )
 
-    @staticmethod
     def put_new_substitution_entry(
+        self,
         glyph_substitution_map: dict[tuple[int, ...], int],
         new_glyph: int,
         glyphs_to_be_substituted: list[int],
     ) -> None:
+        self._entries += 1
+        if self._entries > self._max_entries:
+            raise _EntryLimitError
         key = tuple(glyphs_to_be_substituted)
         old_value = glyph_substitution_map.get(key)
         glyph_substitution_map[key] = new_glyph
@@ -463,4 +511,4 @@ class GlyphSubstitutionDataExtractor:
             )
 
 
-__all__ = ["GlyphSubstitutionDataExtractor"]
+__all__ = ["DEFAULT_MAX_ENTRIES", "GlyphSubstitutionDataExtractor"]

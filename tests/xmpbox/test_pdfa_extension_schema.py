@@ -172,8 +172,9 @@ def test_xmp_metadata_create_and_add_pdfa_extension_schema_with_default_ns() -> 
 def test_xmp_metadata_create_and_add_pdfa_extension_schema_with_ns_adds_extras() -> None:
     """Mirror of upstream ``createAndAddPDFAExtensionSchemaWithNS(Map)``."""
     metadata = XMPMetadata.create_xmp_metadata()
+    # PDFBOX-6379: upstream's map is namespace URI -> prefix
     schema = metadata.create_and_add_pdfa_extension_schema_with_ns(
-        {"custom": "http://example.com/ns/custom/"}
+        {"http://example.com/ns/custom/": "custom"}
     )
     assert isinstance(schema, PDFAExtensionSchema)
     namespaces = schema.get_namespaces()
@@ -230,3 +231,16 @@ def test_dispatch_via_parser_creates_typed_wrapper() -> None:
     metadata = DomXmpParser().parse(packet)
     schema = metadata.get_pdfa_extension_schema()
     assert isinstance(schema, PDFAExtensionSchema)
+
+
+def test_with_ns_accepts_legacy_prefix_keyed_map_with_warning() -> None:
+    import pytest
+
+    from pypdfbox.xmpbox.xmp_metadata import XMPMetadata
+
+    meta = XMPMetadata.create_xmp_metadata()
+    with pytest.warns(DeprecationWarning, match="namespace URI -> prefix"):
+        schema = meta.create_and_add_pdfa_extension_schema_with_ns(
+            {"ex": "http://example.com/ns/"}
+        )
+    assert schema.get_namespaces().get("ex") == "http://example.com/ns/"

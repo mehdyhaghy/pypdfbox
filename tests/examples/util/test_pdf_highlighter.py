@@ -221,3 +221,16 @@ def test_constructor_swallows_attribute_error_when_setter_missing(
     assert highlighter._searched_words == []
     assert highlighter._text_os is None
     assert highlighter._text_writer is None
+
+
+def test_search_word_unicode_case_insensitive_literal() -> None:
+    # PDFBOX-6363: literal, case-insensitive with Unicode case folding.
+    h = PDFHighlighter()
+    out = io.StringIO()
+    h._highlighter_output = out
+    h._searched_words = ["ÉTÉ", "(x"]
+    h._text_os = io.StringIO()
+    h._text_os.write("un été (x")
+    h.end_page(None)
+    assert "pos=3 len=3" in out.getvalue()
+    assert "pos=7 len=2" in out.getvalue()

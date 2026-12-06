@@ -263,7 +263,7 @@ def test_set_value_clear_with_regenerate_appearance() -> None:
 
 
 def test_single_line_auto_size_when_da_size_is_zero() -> None:
-    """Auto-size kicks in when /DA size is 0 — clamped to AUTO_FONT_SIZE_MAX."""
+    """Auto-size kicks in when /DA size is 0 and fits the content height."""
     form = PDAcroForm()
     tf = PDTextField(form)
     tf.get_cos_object().set_item(_RECT, _rect(0, 0, 200, 30))
@@ -274,8 +274,8 @@ def test_single_line_auto_size_when_da_size_is_zero() -> None:
     n = widget_cos.get_dictionary_object(_AP).get_dictionary_object(_N)
     body = n.create_input_stream().read()
     assert b"hello" in body
-    # Auto-size of 0.7 * 30 = 21, clamped to AUTO_FONT_SIZE_MAX = 12.
-    assert b"12 Tf" in body
+    # Upstream calculateFontSize: 26 / 0.925; PDFBox 3.0.8 writes the same.
+    assert b"28.1081 Tf" in body
 
 
 # ---------- multi-line text wrapping ----------

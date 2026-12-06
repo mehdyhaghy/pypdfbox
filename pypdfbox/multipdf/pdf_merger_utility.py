@@ -149,7 +149,6 @@ _DESTS: COSName = COSName.get_pdf_name("Dests")
 _THREADS: COSName = COSName.get_pdf_name("Threads")
 _ID_TREE: COSName = COSName.get_pdf_name("IDTree")
 _OUTLINES: COSName = COSName.get_pdf_name("Outlines")
-_PAGE_MODE: COSName = COSName.get_pdf_name("PageMode")
 _PAGE_LAYOUT: COSName = COSName.get_pdf_name("PageLayout")
 _PAGE_LABELS: COSName = COSName.get_pdf_name("PageLabels")
 _NUMS: COSName = COSName.get_pdf_name("Nums")
@@ -931,22 +930,18 @@ class PDFMergerUtility:
         self._merge_outline(cloner, src_catalog, dest_catalog)
 
         # ----- /PageMode -----
-        # First-source-wins. NOTE: upstream's outside-struct-block /PageMode
-        # merge reads ``destCatalog.getPageMode()`` which bakes in the spec
-        # default ``UseNone`` (never null), so upstream's ``if (destPageMode ==
-        # null)`` guard is dead code and /PageMode is effectively never carried.
-        # pypdfbox deliberately uses the raw-key guard here so a source
-        # /PageMode IS carried into a destination that has none — a documented
-        # enhancement over upstream's accidental no-op (see CHANGES.md).
-        # /Lang and /ViewerPreferences are merged at the end of this method,
-        # after the structure-tree block (PDFBOX-6299). There is no
-        # /PageLayout merge in upstream at all.
-        if dest_catalog.get_cos_object().get_dictionary_object(_PAGE_MODE) is None:
-            src_pm = src_catalog.get_cos_object().get_dictionary_object(_PAGE_MODE)
-            if src_pm is not None:
-                cloned = cloner.clone_for_new_document(src_pm)
-                if cloned is not None:
-                    dest_catalog.get_cos_object().set_item(_PAGE_MODE, cloned)
+        # PDFBOX-6321: the effective destination mode (spec default UseNone
+        # when absent or unrecognised) is replaced by the source's effective
+        # mode, unless that is UseNone too. An unrecognised source name is
+        # therefore never carried. /Lang and /ViewerPreferences are merged at
+        # the end of this method, after the structure-tree block
+        # (PDFBOX-6299). There is no /PageLayout merge in upstream at all.
+        from pypdfbox.pdmodel.page_mode import PageMode
+
+        if dest_catalog.get_page_mode_or_default() == PageMode.USE_NONE:
+            src_page_mode = src_catalog.get_page_mode_or_default()
+            if src_page_mode != PageMode.USE_NONE:
+                dest_catalog.set_page_mode(src_page_mode)
 
         # ----- /PageLabels -----
         self._merge_page_labels(cloner, source, destination)

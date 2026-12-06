@@ -36,10 +36,11 @@ def _reference_drop(positions):
     result = []
     seen: dict = {}
     for pos in positions:
-        if pos.in_actual_text_span:
+        text = pos.text
+        if pos.in_actual_text_span or not text:
+            # PDFBOX-6353: empty text is always shown and never recorded.
             result.append(pos)
             continue
-        text = pos.text
         geometry = _Geometry(*_java_geometry(pos))
         tol = _fdiv(_fdiv(geometry.width, float(len(text))), 3.0)
         if math.isfinite(tol):
@@ -151,14 +152,16 @@ def test_grid_heavy_overlap_collapses():
 
 
 def test_grid_empty_text_and_zero_width_edges():
-    # Empty text: width>0 -> tol=inf (any earlier empty-text run suppresses);
-    # width==0 -> tol=NaN (never suppresses, always recorded).
+    # PDFBOX-6353: empty text is always shown, whatever its width.
     positions = [
         _pos(10.0, 10.0, text="", width=5.0),
-        _pos(999.0, 999.0, text="", width=5.0),   # inf tol -> suppressed by first
-        _pos(20.0, 20.0, text="", width=0.0),      # NaN tol -> kept
-        _pos(20.0, 20.0, text="", width=0.0),      # NaN tol -> kept again
+        _pos(999.0, 999.0, text="", width=5.0),
+        _pos(10.0, 10.0, text="", width=5.0),
+        _pos(20.0, 20.0, text="", width=0.0),
+        _pos(20.0, 20.0, text="", width=0.0),
     ]
+    got = PDFTextStripper._drop_overlapping_duplicates(list(positions))
+    assert len(got) == 5
     _assert_same_decision(positions)
 
 

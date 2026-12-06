@@ -23,9 +23,17 @@ equivalents covering the same code paths live in
 (see ``test_format_6_multiple_char_codes_to_same_glyph_returns_sorted_list``
 which exercises the same multi-encoding ``get_char_codes`` path that the
 PDFBOX-5328 test pins down).
+
+The PDFBOX-6370 overlapping-group cases build their subtables in memory
+and are ported below.
 """
 
+import struct
+
 import pytest
+
+from pypdfbox.fontbox.ttf.cmap_subtable import CmapSubtable
+from pypdfbox.fontbox.ttf.ttf_data_stream import RandomAccessReadDataStream, TTFDataStream
 
 
 @pytest.mark.skip(
@@ -50,3 +58,47 @@ def test_vertical_substitution() -> None:
 
     Ported from ``TestCMapSubtable#testVerticalSubstitution()``.
     """
+
+
+def _create_data_stream(data: bytes) -> TTFDataStream:
+    return RandomAccessReadDataStream(data)
+
+
+def test_format13_overlapping_groups() -> None:
+    """Two format 13 groups for all character codes, the second one starts
+    again at 0. The second group exceeds the number of character codes and is
+    ignored (PDFBOX-6370)."""
+    data = struct.pack(">I", 2)  # numGroups
+    data += struct.pack(">III", 0, 0x10FFFE, 1)  # start, end, glyphID
+    data += struct.pack(">III", 0, 0x10FFFF, 2)
+    cmap_subtable = CmapSubtable()
+    cmap_subtable.process_subtype13(_create_data_stream(data), 10)
+    assert cmap_subtable.get_glyph_id(0) == 1
+    assert cmap_subtable.get_glyph_id(0x10FFFF) == 0
+
+
+def test_format12_overlapping_groups() -> None:
+    """Same as :func:`test_format13_overlapping_groups` for format 12."""
+    data = struct.pack(">I", 2)  # numGroups
+    data += struct.pack(">III", 0, 0x10FFFE, 0)  # start, end, startGlyphID
+    data += struct.pack(">III", 0, 0x10FFFF, 5)
+    cmap_subtable = CmapSubtable()
+    cmap_subtable.process_subtype12(_create_data_stream(data), 10)
+    assert cmap_subtable.get_glyph_id(0) == 0
+    assert cmap_subtable.get_glyph_id(9) == 9
+
+
+def test_format4_overlapping_segments() -> None:
+    """18 format 4 segments that all map the codes 0 to 65534. 17 of them map
+    1114095 codes, the 18th exceeds the number of character codes and is
+    ignored (PDFBOX-6370)."""
+    seg_count = 18
+    data = struct.pack(">HHHH", seg_count * 2, 0, 0, 0)
+    data += struct.pack(">H", 65534) * seg_count  # endCode
+    data += struct.pack(">H", 0)  # reservedPad
+    data += struct.pack(">H", 0) * seg_count  # startCode
+    data += b"".join(struct.pack(">H", i) for i in range(seg_count))  # idDelta
+    data += struct.pack(">H", 0) * seg_count  # idRangeOffset
+    cmap_subtable = CmapSubtable()
+    cmap_subtable.process_subtype4(_create_data_stream(data), 100)
+    assert cmap_subtable.get_glyph_id(0) == 16

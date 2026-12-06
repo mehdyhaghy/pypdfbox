@@ -22,12 +22,18 @@ class ImportXFDF:
         """Mirror of ``ImportXFDF.importFDF(PDDocument, FDFDocument)``.
 
         Note: upstream sets ``cacheFields`` then calls ``importFDF`` —
-        no ``setNeedAppearances`` here (vs. plain ImportFDF).
+        no ``setNeedAppearances`` here (vs. plain ImportFDF). A PDF without
+        an AcroForm prints an error and exits with status 1.
         """
         doc_catalog = pdf_document.get_document_catalog()
         acro_form = doc_catalog.get_acro_form()
         if acro_form is None:
-            return
+            # PDFBOX-6321: report and exit with status 1 instead of failing
+            # on the missing form.
+            import sys
+
+            sys.stderr.write("Error: This PDF does not contain a form.\n")
+            raise SystemExit(1)
         acro_form.set_cache_fields(True)
         acro_form.import_fdf(fdf_document)
 

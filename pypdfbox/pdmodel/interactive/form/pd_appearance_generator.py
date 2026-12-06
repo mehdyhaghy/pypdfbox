@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from contextlib import suppress
 from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
@@ -25,6 +26,7 @@ from pypdfbox.pdmodel.interactive.annotation.pd_appearance_dictionary import (
 from pypdfbox.pdmodel.interactive.annotation.pd_appearance_stream import (
     PDAppearanceStream,
 )
+from pypdfbox.util.matrix import f32
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.glyph_layout_processor_interface import (
@@ -1578,13 +1580,10 @@ class PDAppearanceGenerator:
         if font_size > 0.0:
             resolved_size = font_size
         else:
-            sample = lines[0] if lines else ""
-            if sample:
-                resolved_size = self._iterative_auto_size(
-                    font, sample, max(0.0, width - 4.0), height
-                )
-            else:
-                resolved_size = self._auto_size(height)
+            content_w, content_h = self._content_rect_size(widget, bbox_w, bbox_h)
+            resolved_size = self._calculate_font_size(
+                font, lines[0] if lines else "", False, content_w, content_h
+            )
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
             cs = cast("PDAppearanceContentStream", raw_cs)
@@ -1677,7 +1676,15 @@ class PDAppearanceGenerator:
             appearance_stream.set_matrix(
                 self._calculate_matrix(bbox_w, bbox_h, rotation)
             )
-        resolved_size = font_size if font_size > 0.0 else self._auto_size(height)
+        if font_size > 0.0:
+            resolved_size = font_size
+        else:
+            # Upstream PDListBox.constructAppearances sizes an empty value,
+            # so calculateFontSize fits the content height alone.
+            content_w, content_h = self._content_rect_size(widget, bbox_w, bbox_h)
+            resolved_size = self._calculate_font_size(
+                font, "", False, content_w, content_h
+            )
         line_height = resolved_size * 1.15
 
         # Resolve the highlighted-row index set: union of /I and any
@@ -1821,22 +1828,14 @@ class PDAppearanceGenerator:
                 self._calculate_matrix(bbox_w, bbox_h, rotation)
             )
 
-        # ``font_size = 0`` is the "auto-size" tag in the /DA spec — pick
-        # a sane value clamped to widget height. Wave 1374 ports
-        # upstream's iterative shrink-to-fit so long values actually
-        # narrow to the rect width instead of overflowing the clip.
+        # ``font_size = 0`` is the "auto-size" tag in the /DA spec;
+        # upstream ``calculateFontSize`` fits the value to the content rect.
         resolved_size = font_size
         if resolved_size <= 0.0:
-            # Use the post-rotation interior width when sizing so the
-            # iterative shrink measures against the visible space.
-            interior_w_for_size = max(0.0, width - 2.0)
-            sample = value if value else ""
-            if is_multiline or not sample:
-                resolved_size = self._auto_size(height)
-            else:
-                resolved_size = self._iterative_auto_size(
-                    font, sample, interior_w_for_size, height
-                )
+            content_w, content_h = self._content_rect_size(widget, bbox_w, bbox_h)
+            resolved_size = self._calculate_font_size(
+                font, value or "", is_multiline, content_w, content_h
+            )
 
         interior_w = max(0.0, width - 2.0)
         interior_h = max(0.0, height - 2.0)
@@ -3088,6 +3087,128 @@ class PDAppearanceGenerator:
                 # set_font auto-allocate so we don't clobber the slot.
                 return
         resources.put(COSName.get_pdf_name("Font"), key, font_cos)
+
+    @staticmethod
+    def _content_rect_size(
+        widget: PDAnnotationWidget, bbox_w: float, bbox_h: float
+    ) -> tuple[float, float]:
+        """Width and height of upstream's ``contentRect``: the appearance
+        bbox inset twice by ``max(1, border width)`` (once for the clip
+        rect, once for the content), as in
+        ``AppearanceGeneratorHelper.insertGeneratedAppearance``."""
+        border_width = 0.0
+        try:
+            border_style = widget.get_border_style()
+            if border_style is not None:
+                border_width = float(border_style.get_width())
+        except (AttributeError, TypeError, ValueError):
+            border_width = 0.0
+        padding = max(1.0, border_width)
+        return f32(bbox_w - 4.0 * padding), f32(bbox_h - 4.0 * padding)
+
+    @classmethod
+    def _calculate_font_size(
+        cls,
+        font: PDFont,
+        value: str,
+        is_multiline: bool,
+        content_w: float,
+        content_h: float,
+    ) -> float:
+        """Auto font size for a ``/DA`` size of 0. Port of upstream
+        ``AppearanceGeneratorHelper.calculateFontSize`` (3.0 branch,
+        including PDFBOX-6345).
+
+        Multiline: the largest size from ``MINIMUM_FONT_SIZE`` up to
+        ``DEFAULT_FONT_SIZE`` at which the wrapped value fits the content
+        height, using the font bounding box as the leading. Single line:
+        the smaller of the size that fits the content height (cap height
+        plus descent) and the size that fits the value's width.
+
+        pypdfbox-only: a non-finite or non-positive result (a widget too
+        small for any text) falls back to ``MINIMUM_FONT_SIZE`` instead of
+        emitting a negative ``Tf`` size.
+        """
+        size = cls._calculate_font_size_upstream(
+            font, value, is_multiline, content_w, content_h
+        )
+        if not math.isfinite(size) or size <= 0.0:
+            return cls.MINIMUM_FONT_SIZE
+        return size
+
+    @classmethod
+    def _calculate_font_size_upstream(
+        cls,
+        font: PDFont,
+        value: str,
+        is_multiline: bool,
+        content_w: float,
+        content_h: float,
+    ) -> float:
+        from .plain_text import PlainText
+
+        if is_multiline:
+            paragraphs = PlainText(value).get_paragraphs()
+            if paragraphs is None:
+                # Acrobat defaults to 12 for multiline text with size 0
+                return cls.DEFAULT_FONT_SIZE
+            bbox = font.get_bounding_box()
+            bbox_height = f32(float(bbox.get_height())) if bbox is not None else 0.0
+            fs = cls.MINIMUM_FONT_SIZE
+            while fs <= cls.DEFAULT_FONT_SIZE:
+                # determine the number of lines needed for this font and
+                # content rect
+                num_lines = 0
+                for paragraph in paragraphs:
+                    num_lines += len(paragraph.get_lines(font, fs, content_w))
+                # calculate the height required for this font size
+                font_scale_y = f32(fs / cls.FONTSCALE)
+                leading = f32(bbox_height * font_scale_y)
+                needed = f32(leading * num_lines)
+                # if this font size didn't fit, use the prior size that did
+                if needed > content_h:
+                    return max(fs - 1, cls.MINIMUM_FONT_SIZE)
+                fs += 1
+            return min(fs, cls.DEFAULT_FONT_SIZE)
+
+        font_matrix = font.get_font_matrix()
+        if hasattr(font_matrix, "get_scale_x"):
+            scale_x = f32(float(font_matrix.get_scale_x()))
+            scale_y = f32(float(font_matrix.get_scale_y()))
+        else:
+            # [a b c d e f]: Matrix.getScaleX() is a, getScaleY() is d
+            scale_x = f32(float(font_matrix[0]))
+            scale_y = f32(float(font_matrix[3]))
+        y_scaling = f32(cls.FONTSCALE * scale_y)
+        x_scaling = f32(cls.FONTSCALE * scale_x)
+
+        # fit height
+        height = 0.0
+        descriptor = font.get_font_descriptor()
+        if descriptor is not None:
+            height = f32(
+                f32(float(descriptor.get_cap_height()) - float(descriptor.get_descent()))
+                * scale_y
+            )
+        if height <= 0.0:
+            bbox = font.get_bounding_box()
+            bbox_height = float(bbox.get_height()) if bbox is not None else 0.0
+            height = f32(bbox_height * scale_y)
+        if height == 0.0:
+            return math.inf
+        height_based = f32(f32(content_h / height) * y_scaling)
+
+        # fit width
+        try:
+            width = f32(float(font.get_string_width(value)) * scale_x)
+        except (OSError, ValueError, KeyError, TypeError):
+            # pypdfbox-only: an unencodable value sizes by height alone
+            return height_based
+        if width == 0.0:
+            # PDFBOX-5763: avoids -Infinity if empty value and tiny rectangle
+            return height_based
+        width_based = f32(f32(content_w / width) * x_scaling)
+        return min(height_based, width_based)
 
     @classmethod
     def _auto_size(cls, height: float) -> float:

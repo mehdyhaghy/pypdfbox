@@ -514,8 +514,7 @@ class PDCIDFontType0(PDCIDFont):
         2. Embedded CFF program width when available.
         3. ``/DW`` default (defaults to 1000 per spec).
         """
-        widths = self.get_widths()
-        explicit = widths.get(cid)
+        explicit = self._get_explicit_width(cid)
         if explicit is not None:
             return explicit
         program_width = self._cff_program_width(cid)

@@ -463,10 +463,11 @@ class XMPMediaManagementSchema(XMPSchema):
 
     def add_versions(self, value: str) -> None:
         """
-        Append a string ``value`` to the ``Versions`` array. Mirrors upstream
-        ``addVersions(String)`` which calls ``addQualifiedBagValue``.
+        Append a string ``value`` to the ``Versions`` Seq. Mirrors upstream
+        ``addVersions(String)`` which calls ``addUnqualifiedSequenceValue``
+        (PDFBOX-6321; it used ``addQualifiedBagValue`` before).
         """
-        self.add_qualified_bag_value(self.VERSIONS, value)
+        self.add_unqualified_sequence_value(self.VERSIONS, value)
 
     def get_versions(self) -> list[VersionType] | None:
         """

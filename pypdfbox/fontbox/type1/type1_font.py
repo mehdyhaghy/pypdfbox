@@ -124,6 +124,78 @@ class _T1GlyphSet:
         return name in self._charstrings
 
 
+def _parse_t1_limited(t1: Any) -> None:
+    """Parse a fontTools ``T1Font`` the way ``T1Font.parse`` does, but with
+    an interpreter whose ``array`` operator can't preallocate more elements
+    than the font has bytes.
+
+    PDFBOX-6383: upstream reduces a ``/Subrs`` count larger than the binary
+    segment to that length, as each subroutine takes several bytes. The
+    fontTools interpreter builds ``[None] * n`` for ``n array``, so a font
+    declaring billions of subroutines would exhaust memory before failing.
+    The bound is the whole font's length, so legitimate arrays such as a
+    256 entry ``/Encoding`` are never touched."""
+    import re
+
+    from fontTools.misc import eexec, psCharStrings  # type: ignore[import-untyped]
+    from fontTools.misc.psLib import (  # type: ignore[import-untyped]
+        PSInterpreter,
+        unpack_item,
+    )
+
+    data = t1.data
+    max_length = len(data)
+
+    class _LimitedPSInterpreter(PSInterpreter):  # type: ignore[misc]
+        def ps_array(self) -> None:
+            num = self.pop("integertype")
+            if num.value > max_length:
+                logger.warning(
+                    "Subrs count %d reduced to the length of the binary segment, %d",
+                    num.value,
+                    max_length,
+                )
+                num.value = max_length
+            self.push(num)
+            super().ps_array()
+
+    # Mirrors fontTools ``psLib.suckfont``.
+    match = re.search(rb"/FontName\s+/([^ \t\n\r]+)\s+def", data)
+    font_name = match.group(1).decode() if match else None
+    interpreter = _LimitedPSInterpreter(encoding=t1.encoding)
+    interpreter.interpret(
+        b"/Helvetica 4 dict dup /Encoding StandardEncoding put definefont pop"
+    )
+    interpreter.interpret(data)
+    fontdir = interpreter.dictstack[0]["FontDirectory"].value
+    if font_name in fontdir:
+        rawfont = fontdir[font_name]
+    else:
+        font_names = list(fontdir.keys())
+        if len(font_names) > 1:
+            font_names.remove("Helvetica")
+        font_names.sort()
+        rawfont = fontdir[font_names[0]]
+    interpreter.close()
+    font = unpack_item(rawfont)
+
+    # Mirrors the rest of fontTools ``T1Font.parse``.
+    char_strings = font["CharStrings"]
+    len_iv = font["Private"].get("lenIV", 4)
+    assert len_iv >= 0
+    subrs = font["Private"]["Subrs"]
+    for glyph_name, char_string in char_strings.items():
+        plain, _r = eexec.decrypt(char_string, 4330)
+        char_strings[glyph_name] = psCharStrings.T1CharString(
+            plain[len_iv:], subrs=subrs
+        )
+    for i in range(len(subrs)):
+        plain, _r = eexec.decrypt(subrs[i], 4330)
+        subrs[i] = psCharStrings.T1CharString(plain[len_iv:], subrs=subrs)
+    t1.font = font
+    del t1.data
+
+
 class _ParsedT1:
     """Stand-in for fontTools' ``T1Font`` populated by our own
     :class:`Type1Parser`. Only the two access patterns our accessors
@@ -234,9 +306,13 @@ class Type1Font:
         t1 = T1Font.__new__(T1Font)
         t1.data = merged
         t1.encoding = "ascii"
-        # Touching the font dict triggers parse() which lazily decrypts
-        # eexec and converts each charstring to a fontTools T1CharString.
-        _ = t1["CharStrings"]
+        # Mirror of fontTools ``T1Font.parse`` that decrypts eexec and
+        # converts each charstring to a fontTools T1CharString, with the
+        # PDFBOX-6383 bound on preallocated arrays. Like
+        # ``T1Font.__getitem__``, only a program without a parsed ``font``
+        # is parsed.
+        if not hasattr(t1, "font"):
+            _parse_t1_limited(t1)
 
         instance = cls()
         instance._t1 = t1

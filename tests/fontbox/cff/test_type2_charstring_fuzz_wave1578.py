@@ -102,12 +102,12 @@ def test_read_number_two_byte_negative_251_to_254() -> None:
 
 
 def test_read_number_255_is_16_16_fixed_not_int32() -> None:
-    # PDFBox parity: integer part = signed short; fraction = ushort / 65535.
-    # 0x0001 0x8000 -> 1 + 32768/65535 ~= 1.5000038...
+    # PDFBox parity: integer part = signed short; fraction = ushort / 65536.
+    # 0x0001 0x8000 -> 1 + 32768/65536 = 1.5 (PDFBOX-6344)
     p = Type2CharStringParser("F")
     val, idx = p.read_number(b"\x00\x01\x80\x00", 0, 255)
     assert idx == 4
-    assert val == pytest.approx(1 + 32768 / 65535.0)
+    assert val == pytest.approx(1 + 32768 / 65536.0)
     # A value that 32-bit-int decoding would render as 98304, not 1.5.
     assert val < 2.0
 

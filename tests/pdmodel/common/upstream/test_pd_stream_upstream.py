@@ -9,10 +9,11 @@ yields a one-byte ``bytes`` (``b""`` at EOF); the assertions are
 translated accordingly.
 
 The upstream stop-filter list is built from ``COSName.DCT_DECODE`` /
-``COSName.DCT_DECODE_ABBREVIATION`` ``toString()`` values; since these
-never match a real ``/Filter`` name they make the stop-filter a no-op,
-so the bytes always round-trip verbatim. pypdfbox has no ``DCT_DECODE``
-COSName constant — the equivalent name strings are used directly.
+``COSName.DCT_DECODE_ABBREVIATION`` ``getName()`` values (PDFBOX-6321;
+earlier versions used ``toString()``). The streams under test carry no
+filters, so the bytes always round-trip verbatim. pypdfbox has no
+``DCT_DECODE`` COSName constant — the equivalent name strings are used
+directly.
 """
 
 import io

@@ -186,17 +186,15 @@ def test_instanciate_simple_rejects_unknown_type() -> None:
         s.instanciate_simple("p", [1, 2, 3])
 
 
-def test_merge_complex_property_short_circuits_on_duplicate() -> None:
-    """Lines 1012-1016 — ``merge_complex_property`` returns True the
-    moment it encounters a duplicate; remaining new entries are
-    dropped."""
+def test_merge_complex_property_skips_duplicate_and_continues() -> None:
+    """PDFBOX-6378: a value both sides already hold is skipped; the
+    remaining new entries are still merged."""
     s = _schema()
     existing: list[object] = ["a", "b"]
-    new_values: list[object] = ["c", "b", "d"]  # b is a duplicate
+    new_values: list[object] = ["c", "b", "d", "c"]  # b and the 2nd c are held
     result = s.merge_complex_property(new_values, existing)
-    assert result is True
-    # c was appended before the short-circuit; d was never seen.
-    assert existing == ["a", "b", "c"]
+    assert result is False
+    assert existing == ["a", "b", "c", "d"]
 
 
 def test_merge_complex_property_returns_false_when_all_appended() -> None:
@@ -218,3 +216,18 @@ def test_set_specified_simple_type_property_round_trip() -> None:
     text = TextType(s.get_metadata(), s.get_namespace(), s.get_prefix(), "title", "T")
     s.set_specified_simple_type_property(text)
     assert s.get_property("title") == "T"
+
+
+def test_merge_bag_continues_past_value_both_schemas_hold() -> None:
+    """PDFBOX-6378: ``merge`` keeps merging a bag after a value that both
+    schemas already have (upstream stopped the whole merge there)."""
+    a = _schema()
+    b = _schema()
+    a.add_qualified_bag_value("tags", "x")
+    b.add_qualified_bag_value("tags", "x")
+    b.add_qualified_bag_value("tags", "y")
+    b.add_qualified_bag_value("tags", "z")
+    b.set_text_property_value("title", "after")
+    a.merge(b)
+    assert a.get_unqualified_bag_value_list("tags") == ["x", "y", "z"]
+    assert a.get_unqualified_text_property_value("title") == "after"

@@ -94,16 +94,16 @@ class TestDecodeWhitespaceMidPair:
 
 
 class TestDecodeInvalidChars:
-    # PDFBox does NOT raise on a non-hex character: it logs an error and
-    # feeds REVERSE_HEX's -1 into the byte arithmetic (low 8 bits kept).
-    # Verified against the live oracle (wave 1412).
-    def test_non_hex_low_nibble_uses_minus_one(self) -> None:
-        # "4Z>": 4*16 + REVERSE_HEX['Z'](-1) = 63 = 0x3f.
-        assert _decode(b"4Z>") == b"\x3f"
+    # PDFBox does NOT raise on a non-hex character: it logs an error and,
+    # since PDFBOX-6321, treats the bad nibble as 0 (3.0.8 fed REVERSE_HEX's
+    # -1 into the byte arithmetic).
+    def test_non_hex_low_nibble_counts_as_zero(self) -> None:
+        # "4Z>": 4*16 + 0 = 0x40.
+        assert _decode(b"4Z>") == b"\x40"
 
-    def test_non_hex_pair_uses_minus_one_both_nibbles(self) -> None:
-        # "GG>": (-1)*16 + (-1) = -17, low 8 bits = 0xef.
-        assert _decode(b"GG>") == b"\xef"
+    def test_non_hex_pair_counts_as_zero_both_nibbles(self) -> None:
+        # "GG>": 0*16 + 0 = 0.
+        assert _decode(b"GG>") == b"\x00"
 
 
 class TestDecodeResult:

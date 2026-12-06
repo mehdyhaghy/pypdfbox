@@ -12,6 +12,78 @@ _LOG = logging.getLogger(__name__)
 _LEAD_OFFSET: int = 0xD800 - (0x10000 >> 10)
 _SURROGATE_OFFSET: int = 0x10000 - (0xD800 << 10) - 0xDC00
 _MAX_UCS4_VALUE: int = 0x0010FFFF
+# PDFBOX-6370: real subtables map each code once, so they can't have more
+# mappings than there are codes. Overlapping groups or segments could map the
+# same codes over and over again.
+_MAX_MAPPINGS: int = _MAX_UCS4_VALUE + 1
+
+
+def _warn_too_many_mappings(cmap_format: int) -> None:
+    _LOG.warning(
+        "Format %d cmap has more than %d mappings, the remaining ones are ignored",
+        cmap_format,
+        _MAX_MAPPINGS,
+    )
+
+
+
+def _u16(raw: bytes, pos: int) -> int:
+    return int.from_bytes(raw[pos : pos + 2], "big")
+
+
+def _u32(raw: bytes, pos: int) -> int:
+    return int.from_bytes(raw[pos : pos + 4], "big")
+
+
+def _count_subtable_mappings(raw: bytes, pos: int) -> int:
+    """The mappings the ``process_subtype`` method of the subtable at ``pos``
+    of the raw ``cmap`` table counts against :data:`_MAX_MAPPINGS`
+    (PDFBOX-6370), without reading the glyph ids. Truncated data counts what
+    is there."""
+    subtable_format = _u16(raw, pos)
+    mappings = 0
+    if subtable_format == 2:
+        keys = pos + 6
+        max_index = max((_u16(raw, keys + 2 * i) // 8 for i in range(256)), default=0)
+        headers = keys + 512
+        for i in range(max_index + 1):
+            mappings += _u16(raw, headers + 8 * i + 2)  # entryCount
+    elif subtable_format == 4:
+        seg_count = _u16(raw, pos + 6) // 2
+        ends = pos + 14
+        starts = ends + 2 * seg_count + 2
+        for i in range(seg_count):
+            start = _u16(raw, starts + 2 * i)
+            end = _u16(raw, ends + 2 * i)
+            if (start != 65535 or end != 65535) and end >= start:
+                mappings += end - start + 1
+    elif subtable_format in (8, 12, 13):
+        groups = pos + (8204 if subtable_format == 8 else 12)
+        count = min(_u32(raw, groups), max(0, (len(raw) - groups - 4) // 12))
+        last_end_code = 0
+        for i in range(count):
+            first_code = _u32(raw, groups + 4 + 12 * i)
+            end_code = _u32(raw, groups + 8 + 12 * i)
+            if end_code > last_end_code and end_code >= first_code:
+                last_end_code = end_code
+                mappings += end_code - first_code + 1
+    return mappings
+
+
+def cmap_exceeds_mapping_limit(raw: bytes) -> bool:
+    """Whether a subtable of the raw ``cmap`` table has more mappings than
+    :data:`_MAX_MAPPINGS` (PDFBOX-6370). fontTools would map the codes of
+    such a subtable over and over again, the ported readers stop at the
+    limit."""
+    try:
+        count = _u16(raw, 2)
+        for i in range(count):
+            offset = _u32(raw, 8 + 8 * i)
+            if offset + 2 <= len(raw) and _count_subtable_mappings(raw, offset) > _MAX_MAPPINGS:
+                return True
+    except (IndexError, ValueError):
+        return False
+    return False
 
 
 class CmapSubtable(CmapLookup):
@@ -125,11 +197,17 @@ class CmapSubtable(CmapLookup):
 
         self._character_code_to_glyph_id = {}
         max_glyph_id = 0
+        mappings = 0
         for i in range(seg_count):
             start = start_count[i]
             end = end_count[i]
             if start == 65535 and end == 65535:
                 continue
+            if end >= start:
+                mappings += end - start + 1
+            if mappings > _MAX_MAPPINGS:
+                _warn_too_many_mappings(4)
+                break
             delta = id_delta[i]
             range_offset = id_range_offset[i]
             segment_range_offset = id_range_offset_position + (i * 2) + range_offset
@@ -198,6 +276,7 @@ class CmapSubtable(CmapLookup):
         self._character_code_to_glyph_id = {}
         max_glyph_id = 0
         last_end_code = 0
+        mappings = 0
         for _ in range(nb_groups):
             first_code = data.read_unsigned_int()
             end_code = data.read_unsigned_int()
@@ -215,6 +294,10 @@ class CmapSubtable(CmapLookup):
                 _LOG.warning("Format 8 cmap unsorted mapping group was skipped")
                 continue
             last_end_code = end_code
+            mappings += end_code - first_code + 1
+            if mappings > _MAX_MAPPINGS:
+                _warn_too_many_mappings(8)
+                break
             for j in range(end_code - first_code + 1):
                 glyph_index = start_glyph + j
                 if glyph_index >= num_glyphs:
@@ -268,6 +351,7 @@ class CmapSubtable(CmapLookup):
             _LOG.warning("subtable has no glyphs")
             return
         last_end_code = 0
+        mappings = 0
         for _ in range(nb_groups):
             first_code = data.read_unsigned_int()
             end_code = data.read_unsigned_int()
@@ -287,6 +371,10 @@ class CmapSubtable(CmapLookup):
                 _LOG.warning("Format 12 cmap unsorted mapping group was skipped")
                 continue
             last_end_code = end_code
+            mappings += end_code - first_code + 1
+            if mappings > _MAX_MAPPINGS:
+                _warn_too_many_mappings(12)
+                break
             for j in range(end_code - first_code + 1):
                 glyph_index = start_glyph + j
                 if glyph_index >= num_glyphs:
@@ -321,6 +409,7 @@ class CmapSubtable(CmapLookup):
             _LOG.warning("subtable has no glyphs")
             return
         last_end_code = 0
+        mappings = 0
         for _ in range(nb_groups):
             first_code = data.read_unsigned_int()
             end_code = data.read_unsigned_int()
@@ -344,6 +433,10 @@ class CmapSubtable(CmapLookup):
                 _LOG.warning("Format 13 cmap unsorted mapping group was skipped")
                 continue
             last_end_code = end_code
+            mappings += end_code - first_code + 1
+            if mappings > _MAX_MAPPINGS:
+                _warn_too_many_mappings(13)
+                break
             # ALL codes in [first_code, end_code] map to the same glyph_id; the
             # reverse slot is overwritten each iteration (last code wins).
             for code in range(first_code, end_code + 1):
@@ -460,8 +553,13 @@ class CmapSubtable(CmapLookup):
             return
         logged: set[int] = set()
         max_logging_reached = False
+        mappings = 0
         for i in range(max_sub_header_index + 1):
             first_code, entry_count, id_delta, id_range_offset = sub_headers[i]
+            mappings += entry_count
+            if mappings > _MAX_MAPPINGS:
+                _warn_too_many_mappings(2)
+                break
             data.seek(start_glyph_index_offset + id_range_offset)
             for j in range(entry_count):
                 char_code = (i << 8) + (first_code + j)

@@ -380,17 +380,17 @@ def test_export_xfdf_form_pdf_writes_xfdf(
     assert "xfdf" in head
 
 
-def test_export_xfdf_no_form_no_failure(
+def test_export_xfdf_no_form_returns_1(
     patched_loader: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """rot0.pdf has no AcroForm — runner logs the warning but returns 0
-    (current port does not propagate exit 1; mirrors upstream's
-    ``System.err.println`` only behaviour)."""
+    """rot0.pdf has no AcroForm — runner prints the error and returns 1
+    (PDFBOX-6321)."""
     rc = export_xfdf.ExportXFDF.main([
         "-i", str(ROT0),
         "-o", str(tmp_path / "out.xfdf"),
     ])
-    assert rc == 0
+    assert rc == 1
+    assert not (tmp_path / "out.xfdf").exists()
     assert "does not contain a form" in capsys.readouterr().err
 
 
@@ -474,11 +474,11 @@ def test_import_xfdf_default_outfile_overwrites_input(
     assert src.read_bytes()[:5] == b"%PDF-"
 
 
-def test_import_xfdf_no_form_quietly_returns_0(
-    patched_loader: Any, tmp_path: Path,
+def test_import_xfdf_no_form_exits_1(
+    patched_loader: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """rot0.pdf has no AcroForm — the ``import_fdf`` helper returns
-    silently and the runner still saves the (otherwise unchanged) PDF."""
+    """rot0.pdf has no AcroForm — the ``import_fdf`` helper prints an error
+    and exits with status 1; nothing is saved (PDFBOX-6321)."""
     src = tmp_path / "rot0.pdf"
     src.write_bytes(ROT0.read_bytes())
     xfdf = tmp_path / "data.xfdf"
@@ -487,13 +487,15 @@ def test_import_xfdf_no_form_quietly_returns_0(
         b'<fields/></xfdf>'
     )
     out = tmp_path / "out.pdf"
-    rc = import_xfdf.ImportXFDF.main([
-        "-i", str(src),
-        "-o", str(out),
-        "--data", str(xfdf),
-    ])
-    assert rc == 0
-    assert out.exists()
+    with pytest.raises(SystemExit) as excinfo:
+        import_xfdf.ImportXFDF.main([
+            "-i", str(src),
+            "-o", str(out),
+            "--data", str(xfdf),
+        ])
+    assert excinfo.value.code == 1
+    assert not out.exists()
+    assert "does not contain a form" in capsys.readouterr().err
 
 
 def test_import_xfdf_load_error_returns_4(
@@ -516,12 +518,11 @@ def test_import_xfdf_missing_infile_raises() -> None:
         runner.call()
 
 
-def test_import_xfdf_helper_no_form_returns_none(
+def test_import_xfdf_helper_no_form_exits_1(
     patched_loader: Any,
 ) -> None:
-    """``import_fdf`` returns silently when the document has no
-    AcroForm — covers the explicit ``if acro_form is None: return``
-    guard without needing the full runner."""
+    """``import_fdf`` exits with status 1 when the document has no
+    AcroForm (PDFBOX-6321) — covers the guard without the full runner."""
     runner = import_xfdf.ImportXFDF()
 
     class _FakeCatalog:
@@ -532,5 +533,6 @@ def test_import_xfdf_helper_no_form_returns_none(
         def get_document_catalog(self) -> _FakeCatalog:
             return _FakeCatalog()
 
-    # Should return None without raising.
-    assert runner.import_fdf(_FakeDoc(), object()) is None
+    with pytest.raises(SystemExit) as excinfo:
+        runner.import_fdf(_FakeDoc(), object())
+    assert excinfo.value.code == 1

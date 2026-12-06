@@ -411,8 +411,8 @@ def test_remove_resources_without_cache_is_noop() -> None:
 def test_shared_descendant_resolves_codes_through_each_parents_cmap() -> None:
     """A shared descendant answers per-glyph questions through the parent it
     is handed, so parents with different encodings never see each other's
-    code -> CID results (pypdfbox keeps no per-code memo on the shared
-    descendant for that reason)."""
+    code -> CID results (the descendant's width memo is keyed by CID, not
+    by code as in trunk)."""
     from pypdfbox.cos import COSInteger, COSStream
 
     descendant_ref = _descendant_ref(_descriptor_ref())

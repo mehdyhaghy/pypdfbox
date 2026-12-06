@@ -166,6 +166,14 @@ class Splitter:
         self._annot_dict_maps: list[dict[int, COSDictionary]] = []
         # structDictMap: {id(source structure dict): clone}, per chunk.
         self._struct_dict_map: dict[int, COSDictionary] = {}
+        # KCloner ``arrayClones`` / ``dictionariesWithoutClone``
+        # (PDFBOX-6391), per chunk: keyed by the ids of (source, destination
+        # parent, current page dict); each value pins those three objects so
+        # an id cannot be recycled while the entry lives. ``arrayClones``
+        # holds the clone (``None`` while the array is being cloned, i.e. for
+        # a cycle), so a shared array is cloned only once per context.
+        self._k_array_clones: dict[tuple[int, int, int], list[Any]] = {}
+        self._k_dicts_without_clone: dict[tuple[int, int, int], tuple[Any, ...]] = {}
         # idSet / roleSet: reset for every destination document
         # (PDFBOX-6283).
         self._id_set: set[str] = set()
@@ -414,6 +422,8 @@ class Splitter:
             self._page_dict_map = {}
             self._page_to_doc_num_map = {}
             self._struct_dict_map = {}
+            self._k_array_clones = {}
+            self._k_dicts_without_clone = {}
             self._annot_dict_maps = []
             self._annot_dict_map = {}
             self._dest_to_fix = []
@@ -1076,6 +1086,9 @@ class Splitter:
             return
 
         self._struct_dict_map = {}
+        # a new KCloner per destination document
+        self._k_array_clones = {}
+        self._k_dicts_without_clone = {}
 
         dst_struct_root = PDStructureTreeRoot()
         dst_struct_root_cos = dst_struct_root.get_cos_object()
@@ -1191,6 +1204,13 @@ class Splitter:
         current_page_dict: COSDictionary | None,
         page_tree: Any,
     ) -> COSBase | None:
+        key = (id(src), id(dst_parent), id(current_page_dict))
+        memo = self._k_array_clones.get(key)
+        if memo is not None:
+            # None while the array is being cloned, i.e. for a cycle
+            return memo[3]
+        memo = [src, dst_parent, current_page_dict, None]
+        self._k_array_clones[key] = memo
         dst = COSArray()
         for i in range(src.size()):
             entry = src.get(i)
@@ -1203,7 +1223,9 @@ class Splitter:
             # document
             if cloned is not None:
                 dst.add(cloned)
-        return dst if dst.size() > 0 else None
+        clone = dst if dst.size() > 0 else None
+        memo[3] = clone
+        return clone
 
     def _k_node_info(self, src: COSDictionary) -> list[Any]:
         """Return ``[src, /Pg, /K, /Type, ...]`` for a source structure
@@ -1235,6 +1257,9 @@ class Splitter:
         existing = self._struct_dict_map.get(id(src))
         if existing is not None:
             return existing
+        clone_key = (id(src), id(dst_parent), id(current_page_dict))
+        if clone_key in self._k_dicts_without_clone:
+            return None
 
         info = self._k_node_info(src)
         # Subtree skip (see _build_k_skip_info): with no in-chunk page above
@@ -1268,12 +1293,22 @@ class Splitter:
         if cloned_kid is None and kid is not None:
             # kids array wasn't empty, but is empty now => ignore
             self._struct_dict_map.pop(id(src), None)
+            self._k_dicts_without_clone[clone_key] = (
+                src,
+                dst_parent,
+                current_page_dict,
+            )
             return None
 
         # removes orphan nodes: if no parent page and no page here and no
         # kids, assume this is an orphan
         if dst_page_dict is None and cloned_kid is None and current_page_dict is None:
             self._struct_dict_map.pop(id(src), None)
+            self._k_dicts_without_clone[clone_key] = (
+                src,
+                dst_parent,
+                current_page_dict,
+            )
             return None
 
         dst.set_item(_K, cloned_kid)

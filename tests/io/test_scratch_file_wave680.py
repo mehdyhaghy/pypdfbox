@@ -42,7 +42,7 @@ def test_wave680_reused_temp_file_page_is_zeroed() -> None:
 
 
 def test_wave680_should_use_main_memory_honors_unlimited_cap() -> None:
-    with ScratchFile(MemoryUsageSetting.setup_mixed(0), page_size=4) as scratch:
+    with ScratchFile(MemoryUsageSetting.setup_mixed(1), page_size=4) as scratch:
         scratch.get_max_main_memory_bytes = types.MethodType(  # type: ignore[method-assign]
             lambda self: UNLIMITED,
             scratch,

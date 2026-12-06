@@ -14,6 +14,7 @@ from .cos_update_state import COSUpdateState
 from .i_cos_visitor import ICOSVisitor
 
 _NULL = COSNull.NULL
+_new_instance = object.__new__
 
 
 def _add_to_collection(collection: Collection[Any], item: Any) -> None:
@@ -49,6 +50,26 @@ class COSArray(COSBase):
         self.set_direct(True)
         self._items: list[COSBase] = list(items) if items is not None else []
         self._update_state = COSUpdateState(self)
+
+    @classmethod
+    def _new_parsed(cls, items: list[COSBase], origin: Any = None) -> COSArray:
+        """``COSArray(items)`` for a list the caller hands over (it is kept,
+        not copied): the same attributes, set in ``__init__`` order, without
+        the constructor chain. Used by the parser's fast path. ``origin`` is
+        stored as the update state's origin document state: the link
+        ``set_origin_document_state(origin, dereferencing=True)`` would make
+        (the caller guarantees that call is about to happen)."""
+        array = _new_instance(cls)
+        array._direct = True
+        array._needs_to_be_updated = False
+        array._key = None
+        array._items = items
+        state = _new_instance(COSUpdateState)
+        state._update_info = array
+        state._origin_document_state = origin
+        state._updated = False
+        array._update_state = state
+        return array
 
     # ---------- core list operations ----------
 
@@ -338,22 +359,25 @@ class COSArray(COSBase):
                 out.append(0.0)
         return out
 
-    def to_cos_name_string_list(self) -> list[str | None]:
+    def to_cos_name_string_list(self) -> list[str]:
         """Convert ``COSName`` entries to their string form. Non-name entries
-        become ``None``."""
-        out: list[str | None] = []
+        are skipped (PDFBOX-6321). Indirect entries are resolved first."""
+        out: list[str] = []
         for raw_item in self._items:
             item = self._resolve(raw_item)
-            out.append(item.get_name() if isinstance(item, COSName) else None)
+            if isinstance(item, COSName):
+                out.append(item.get_name())
         return out
 
-    def to_cos_string_string_list(self) -> list[str | None]:
+    def to_cos_string_string_list(self) -> list[str]:
         """Convert ``COSString`` entries to their decoded text. Non-string
-        entries become ``None``."""
-        out: list[str | None] = []
+        entries are skipped (PDFBOX-6321). Indirect entries are resolved
+        first."""
+        out: list[str] = []
         for raw_item in self._items:
             item = self._resolve(raw_item)
-            out.append(item.get_string() if isinstance(item, COSString) else None)
+            if isinstance(item, COSString):
+                out.append(item.get_string())
         return out
 
     def to_cos_number_integer_list(self) -> list[int | None]:

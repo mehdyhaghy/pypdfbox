@@ -128,12 +128,12 @@ _SCAN_CASES: list[tuple[str, bytes, bytes, int]] = [
         b"\x01 EI\x80 padding stuff ",
         3,
     ),
-    # Missing EI entirely: scan runs to EOF. Two trailing bytes are dropped
-    # by the lookahead pair (matches upstream's EOF tail behaviour).
+    # Missing EI entirely: scan runs to EOF and, since PDFBOX-6351, keeps
+    # the two trailing bytes of the lookahead pair.
     (
         "missing_ei",
         b"q BI /W 2 /H 2 /BPC 8 /CS /G ID \x01\x02\x03\x04\x05",
-        b"\x01\x02\x03",
+        b"\x01\x02\x03\x04\x05",
         2,
     ),
     # Real EI at EOF with no trailing separator: upstream's EOF guard means

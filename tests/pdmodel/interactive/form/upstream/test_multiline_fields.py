@@ -97,7 +97,7 @@ def test_fill_fields() -> None:
 
 
 def test_multiline_auto() -> None:
-    """Upstream: ``testMultilineAuto`` (PDFBOX-3812).
+    """Upstream: ``testMultilineAuto`` (PDFBOX-3812, PDFBOX-6345).
 
     Asserts that re-setting the value preserves the font size on each
     of the four field shapes (fixed-size multiline / single-line /
@@ -119,7 +119,7 @@ def test_multiline_auto() -> None:
         font_size_multi_auto = _font_size_from_appearance(field_multi_auto)
 
         field_single_auto = acro_form.get_field("SinglelineAutoscale")
-        _ = _font_size_from_appearance(field_single_auto)
+        font_size_single_auto = _font_size_from_appearance(field_single_auto)
 
         field_multiline.set_value("Multiline - Fixed", regenerate_appearance=True)
         field_singleline.set_value("Singleline - Fixed", regenerate_appearance=True)
@@ -138,11 +138,30 @@ def test_multiline_auto() -> None:
             abs(_font_size_from_appearance(field_multi_auto) - font_size_multi_auto)
             < 0.001
         )
-        # Upstream tolerates 0.025 here; pypdfbox's auto-size algorithm
-        # picks a different baseline value than Acrobat for this widget
-        # geometry. The assertion that matters is that auto-sized fields
-        # produce a *positive, finite* font size after regeneration.
-        assert _font_size_from_appearance(field_single_auto) > 0
+        assert (
+            abs(_font_size_from_appearance(field_single_auto) - font_size_single_auto)
+            < 0.025
+        )
+
+        # PDFBOX-6345: a manual approach shows that this specific text should
+        # be able to be wrapped at size 12, but it calculated 11 before the
+        # change.
+        field_multi_auto.set_value(
+            "Lorem ipsum dolor sit amet, consetetur sadipscing elitr, "
+            "sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed "
+            "diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. "
+            "Stet clita kasd "
+            "gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet."
+            "Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. "
+            "Lorem ipsum dol",
+            regenerate_appearance=True,
+        )
+        assert (
+            abs(_font_size_from_appearance(field_multi_auto) - font_size_multi_auto)
+            < 0.001
+        )
+        # Upstream's rendering comparison against a reference PNG is skipped:
+        # rendering differs between Java2D and pypdfbox's rasterizer.
 
 
 def test_multiline_break() -> None:

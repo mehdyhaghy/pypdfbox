@@ -62,7 +62,8 @@ def test_seed_value_malformed_reason_array_and_certificate_aliases() -> None:
         "Reasons",
         COSArray([COSString("valid"), COSName.get_pdf_name("NotText")]),
     )
-    assert seed.get_reasons() is None
+    # PDFBOX-6321: non-string entries are skipped.
+    assert seed.get_reasons() == ["valid"]
 
     cert = PDSeedValueCertificate()
     seed.set_certificate(cert)
@@ -120,7 +121,7 @@ def test_signature_lock_malformed_fields_and_permission_variants() -> None:
         "Fields",
         COSArray([COSString("field"), COSName.get_pdf_name("WrongType")]),
     )
-    assert lock.get_fields() is None
+    assert lock.get_fields() == ["field"]
 
     lock.set_action(PDSignatureLock.ACTION_EXCLUDE)
     lock.set_p(PDSignatureLock.P_NO_CHANGES)

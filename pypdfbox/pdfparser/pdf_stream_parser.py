@@ -675,7 +675,9 @@ class PDFStreamParser(COSParser):
                 yield tok
 
     def _raw_operations(
-        self, wanted: frozenset[str] | None = None
+        self,
+        wanted: frozenset[str] | None = None,
+        counter: list[int] | None = None,
     ) -> Iterator[tuple[str, list[object]]]:
         """``(operator name, operands)`` for each operator of the stream,
         tokenized as :meth:`tokens` tokenizes it, with the plain operands in
@@ -687,7 +689,9 @@ class PDFStreamParser(COSParser):
         and whatever the reference parse reads) is the COS object
         :meth:`tokens` hands out. Trailing operands without an operator are
         dropped, and so is every operator not in ``wanted`` (when given)
-        with its operands.
+        with its operands. ``counter[0]`` (when given) is incremented for
+        every operator, the dropped ones included (the PDFBOX-6361
+        operator count of a text extraction).
 
         Only for a parser :meth:`tokens` would run on its fast path (an
         exact :class:`PDFStreamParser` over an open
@@ -756,6 +760,8 @@ class PDFStreamParser(COSParser):
                             tok = keywords[word] = word.decode("ascii")
                         pos = m.end()
                         if type(tok) is str_:
+                            if counter is not None:
+                                counter[0] += 1
                             if wanted is None or tok in wanted:
                                 text = m.group("nums")
                                 if text is not None:
@@ -828,6 +834,8 @@ class PDFStreamParser(COSParser):
                     elif kind == "quote":
                         pos = m.end()
                         tok = m.group(kind).decode("ascii")
+                        if counter is not None:
+                            counter[0] += 1
                         if wanted is None or tok in wanted:
                             yield tok, operands
                         operands = []
@@ -846,6 +854,8 @@ class PDFStreamParser(COSParser):
                 pos = tell()
             if isinstance(tok, Operator):
                 name = tok.get_name()
+                if counter is not None:
+                    counter[0] += 1
                 if wanted is None or name in wanted:
                     yield name, operands
                 operands = []
@@ -1196,6 +1206,13 @@ class PDFStreamParser(COSParser):
             out.append(last_byte)
             last_byte = cur_byte
             cur_byte = self.read_byte()
+        # PDFBOX-6351: on a premature EOF (no terminating ``EI``) keep the
+        # two bytes still held in the look-behind window. Java's
+        # ``ByteArrayOutputStream.write(int)`` keeps the low 8 bits, so an
+        # EOF marker (-1) lands as 0xFF; mirror that.
+        if self.is_eof() and not (last_byte == 0x45 and cur_byte == 0x49):
+            out.append(last_byte & 0xFF)
+            out.append(cur_byte & 0xFF)
         # The ``EI`` operator itself is intentionally NOT unread — upstream
         # discards it because nothing downstream consumes a separate EI op.
         op = Operator(_OP_BEGIN_INLINE_IMAGE_DATA)

@@ -1,6 +1,6 @@
 """Port of upstream ``Type1CharStringParserTest`` from
 ``fontbox/src/test/java/org/apache/fontbox/cff/Type1CharStringParserTest.java``
-(PDFBOX-6308: subroutine nesting limit)."""
+(PDFBOX-6308: subroutine nesting limit; PDFBOX-6356: subroutine byte limit)."""
 
 import pytest
 
@@ -62,3 +62,40 @@ def test_subrs_nested_beyond_limit() -> None:
     parser = Type1CharStringParser("test")
     with pytest.raises(OSError):
         parser.parse(char_string, subrs, "a")
+
+
+def test_subrs_calling_next_twice() -> None:
+    # PDFBOX-6356: each subroutine calls the next one twice: 2^64 calls
+    # without a limit for the total work; the chain stays within the nesting
+    # limit, so only the limit for the total work stops it
+    count = 64
+    assert count < Type1CharStringParser.MAX_SUBR_NESTING
+    assert count <= MAX_SINGLE_BYTE_NUMBER
+    subrs = [
+        bytes([NUMBER_0 + i, CALLSUBR, NUMBER_0 + i, CALLSUBR, RETURN])
+        for i in range(1, count + 1)
+    ]
+    subrs.append(bytes([RETURN]))
+    char_string = bytes([NUMBER_0, CALLSUBR, ENDCHAR])
+    parser = Type1CharStringParser("test")
+    with pytest.raises(OSError):
+        parser.parse(char_string, subrs, "a")
+
+
+def _create_subr_of_numbers(length: int) -> bytes:
+    """Creates a subroutine of the given length that only pushes zeros."""
+    return bytes([NUMBER_0] * (length - 1) + [RETURN])
+
+
+def test_subr_bytes_limit_per_glyph() -> None:
+    # PDFBOX-6356: a subroutine using two thirds of the limit
+    subrs = [_create_subr_of_numbers(Type1CharStringParser.MAX_SUBR_BYTES * 2 // 3)]
+    call_once = bytes([NUMBER_0, CALLSUBR, ENDCHAR])
+    call_twice = bytes([NUMBER_0, CALLSUBR, NUMBER_0, CALLSUBR, ENDCHAR])
+    parser = Type1CharStringParser("test")
+    # the limit applies to each glyph separately
+    parser.parse(call_once, subrs, "a")
+    parser.parse(call_once, subrs, "b")
+    # calling it twice within one glyph exceeds the limit
+    with pytest.raises(OSError):
+        parser.parse(call_twice, subrs, "c")

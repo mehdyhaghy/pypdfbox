@@ -12,7 +12,7 @@ avoid scratch-file churn during the test run.
 
 import io
 
-from pypdfbox.cos import COSDictionary, COSName, COSObject
+from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName, COSObject
 from pypdfbox.loader import Loader
 from pypdfbox.multipdf import PDFCloneUtility, PDFMergerUtility
 from pypdfbox.pdmodel import PDDocument, PDPage
@@ -75,3 +75,36 @@ def test_direct_indirect() -> None:
 
             merger.append_document(doc2, doc1)
             assert doc2.get_number_of_pages() == 2
+
+
+def _create_shared_dictionaries(levels: int, leaf: COSArray) -> COSDictionary:
+    """Port of upstream ``createSharedDictionaries``: ``levels`` dictionaries
+    whose /A and /B both point to the dictionary of the next level; the
+    last one holds ``leaf`` as /Leaf."""
+    dictionary = COSDictionary()
+    dictionary.set_item(COSName.get_pdf_name("Leaf"), leaf)
+    for _ in range(levels):
+        parent = COSDictionary()
+        parent.set_item(COSName.A, dictionary)
+        parent.set_item(COSName.B, dictionary)
+        dictionary = parent
+    return dictionary
+
+
+def test_clone_merge_shared_dictionaries() -> None:
+    """Translation of upstream ``testCloneMergeSharedDictionaries``
+    (PDFBOX-6391): 20 levels of dictionaries sharing the next level must
+    be merged once each, so the shared leaf array gains one element."""
+
+    with PDDocument() as doc:
+        target_leaf = COSArray()
+        target_leaf.add(COSInteger.ONE)
+        target = _create_shared_dictionaries(20, target_leaf)
+        source_leaf = COSArray()
+        source_leaf.add(COSInteger.TWO)
+        source = _create_shared_dictionaries(20, source_leaf)
+
+        PDFCloneUtility(doc).clone_merge(source, target)
+
+        assert target_leaf.size() == 2
+        assert target_leaf.get(1) is COSInteger.TWO

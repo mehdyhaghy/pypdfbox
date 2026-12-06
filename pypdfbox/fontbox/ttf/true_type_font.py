@@ -1,4 +1,5 @@
 import io
+import logging
 import threading
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
@@ -160,6 +161,8 @@ class TrueTypeFont:
         self._vmtx: VerticalMetricsTable | None = None
         self._cmap_subtable: CmapSubtable | None = None
         self._cmap_resolved: bool = False
+        self._limited_cmap: CmapTable | None = None
+        self._limited_cmap_resolved: bool = False
         self._advance_widths: list[int] | None = None
         self._table_map: dict[str, TTFTable] | None = None
         self._glyph_table: GlyphTable | None = None
@@ -1072,7 +1075,6 @@ class TrueTypeFont:
         if "cmap" not in self._tt:
             self._cmap_subtable = None
             return None
-        cmap_table = self._tt["cmap"]
         preferred = (
             (
                 CmapTable.PLATFORM_UNICODE,
@@ -1099,6 +1101,16 @@ class TrueTypeFont:
                 CmapTable.ENCODING_UNICODE_1_1,
             ),
         )
+        limited = self._read_limited_cmap()
+        if limited is not None:
+            for platform_id, platform_encoding_id in preferred:
+                subtable = limited.get_subtable(platform_id, platform_encoding_id)
+                if subtable is not None:
+                    self._cmap_subtable = subtable
+                    return subtable
+            self._cmap_subtable = None
+            return None
+        cmap_table = self._tt["cmap"]
         chosen = None
         for platform_id, platform_encoding_id in preferred:
             chosen = cmap_table.getcmap(platform_id, platform_encoding_id)
@@ -1129,6 +1141,44 @@ class TrueTypeFont:
             view._build_glyph_id_to_character_code_lookup(max_gid)
         self._cmap_subtable = view
         return view
+
+    def _read_limited_cmap(self) -> CmapTable | None:
+        """PDFBOX-6370: the ``cmap`` table read by the ported readers, which
+        stop at the mapping limit, when one of its subtables has more
+        mappings than there are codes; ``None`` otherwise, then fontTools
+        reads the table. The result is cached."""
+        # getattr: test doubles built with object.__new__ skip __init__
+        if getattr(self, "_limited_cmap_resolved", False):
+            return getattr(self, "_limited_cmap", None)
+        self._limited_cmap_resolved = True
+        self._limited_cmap = None
+        reader = getattr(self._tt, "reader", None)
+        tables = getattr(reader, "tables", None) if reader is not None else None
+        entry = tables.get("cmap") if tables is not None else None
+        if entry is None or "cmap" in self._tt.tables:
+            return None
+        from .cmap_subtable import cmap_exceeds_mapping_limit
+
+        try:
+            raw = bytes(reader["cmap"])
+        except Exception:
+            return None
+        if not cmap_exceeds_mapping_limit(raw):
+            return None
+        from .ttf_data_stream import RandomAccessReadDataStream
+
+        table = CmapTable()
+        table.set_tag(CmapTable.TAG)
+        table.set_offset(0)
+        table.set_length(len(raw))
+        try:
+            table.read(self, RandomAccessReadDataStream(raw))
+        except (OSError, EOFError) as exc:
+            # upstream fails reading the font, here the cmap is left out
+            logging.getLogger(__name__).warning("cmap table could not be read: %s", exc)
+            table.set_cmaps([])
+        self._limited_cmap = table
+        return table
 
     def get_cmap(self) -> CmapSubtable | None:
         """Alias for :meth:`get_unicode_cmap_subtable`.
@@ -1190,6 +1240,9 @@ class TrueTypeFont:
             msg = "The TrueType font does not contain a Unicode cmap"
             raise OSError(msg)
         # Non-strict fallback: return the first cmap subtable available.
+        limited = self._read_limited_cmap()
+        if limited is not None:
+            return limited.get_cmaps()[0] if limited.get_cmaps() else None
         cmap_table = self._tt["cmap"]
         subtables = list(getattr(cmap_table, "tables", []) or [])
         if not subtables:  # pragma: no cover - parser rejects fonts w/o cmap

@@ -135,18 +135,16 @@ def test_read_version_0_truncated_length_bails_out() -> None:
     assert sub.get_kerning(0, 1) == 0
 
 
-def test_read_version_1_uses_apple_branch() -> None:
-    """Upstream's ``readSubtable1`` logs "not yet supported" and leaves
-    pairs unset — observable as a zero lookup for any pair."""
-    # version 1 doesn't read from the stream meaningfully in our port;
-    # feed an empty stream and confirm no exception.
+def test_read_apple_version_uses_apple_branch() -> None:
+    """Upstream's ``readSubtable1`` consumes the Apple subtable without
+    storing it (PDFBOX-6380) — observable as a zero lookup for any pair."""
     sub = KerningSubtable()
-    sub.read(MemoryTTFDataStream(b""), version=1)
+    sub.read(MemoryTTFDataStream(struct.pack(">IHH", 8, 0, 0)), version=0x00010000)
     assert sub.get_kerning(0, 1) == 0
 
 
 def test_read_unknown_version_raises() -> None:
-    """Versions other than 0 or 1 are illegal."""
+    """Versions other than 0 or 0x00010000 are illegal."""
     sub = KerningSubtable()
     with pytest.raises(ValueError, match="unknown kern table version"):
         sub.read(MemoryTTFDataStream(b""), version=2)
