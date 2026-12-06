@@ -1,7 +1,7 @@
 from typing import TYPE_CHECKING
 
 from .type.agent_name_type import AgentNameType
-from .type.array_property import ArrayProperty
+from .type.array_property import ArrayProperty, Cardinality
 from .type.integer_type import IntegerType
 from .type.rendition_class_type import RenditionClassType
 from .type.resource_event_type import ResourceEventType
@@ -419,6 +419,9 @@ class XMPMediaManagementSchema(XMPSchema):
             return
         existing = self._properties.get(self.HISTORY)
         if not isinstance(existing, list):
+            # Upstream declares History as ``Seq``; an array that
+            # already exists keeps its container kind.
+            self._parsed_array_cardinalities.setdefault(self.HISTORY, Cardinality.Seq)
             existing = []
             self._properties[self.HISTORY] = existing
         existing.append(event)
@@ -457,6 +460,9 @@ class XMPMediaManagementSchema(XMPSchema):
         """Append ``version`` (typed) to the ``Versions`` Seq."""
         existing = self._properties.get(self.VERSIONS)
         if not isinstance(existing, list):
+            # Upstream declares Versions as ``Seq``; an array that
+            # already exists keeps its container kind.
+            self._parsed_array_cardinalities.setdefault(self.VERSIONS, Cardinality.Seq)
             existing = []
             self._properties[self.VERSIONS] = existing
         existing.append(version)

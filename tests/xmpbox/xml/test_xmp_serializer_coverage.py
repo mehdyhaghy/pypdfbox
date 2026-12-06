@@ -430,9 +430,10 @@ def test_serialize_array_with_structured_child_emits_nested_sub_fields() -> None
     out = io.BytesIO()
     XmpSerializer().serialize(metadata, out, with_xpacket=False)
     blob = out.getvalue()
-    # Structured child renders its sub-fields inside the rdf:li element.
+    # Structured child renders its sub-fields inside an
+    # ``rdf:li rdf:parseType="Resource"`` element (upstream serializeFields).
     assert b"<demo:name>Ada</demo:name>" in blob
-    assert b"<rdf:li>" in blob
+    assert b'<rdf:li rdf:parseType="Resource"><demo:name>' in blob
 
 
 def test_serialize_schema_declares_namespace_on_description() -> None:

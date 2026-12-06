@@ -7,7 +7,7 @@ upstream limits with the upstream outcome: a glyph inside the limit renders,
 a glyph over it raises ``OSError`` with the upstream message (upstream throws
 ``IOException`` from ``getType2CharString`` / ``getType1CharString``).
 
-* Type 2: ``callsubr`` / ``callgsubr`` nest at most 150 levels deep (the
+* Type 2: ``callsubr`` / ``callgsubr`` nest at most 50 levels deep (the
   depth is decremented once a subroutine finishes, upstream 1c2711cfcb).
 * Type 1: ``callsubr`` nests at most 106 levels deep.
 """
@@ -43,12 +43,12 @@ CALLGSUBR = 29
 T2_SUBR_0 = 32
 NUMBER_100 = 239
 
-T2_MSG = r"Subroutines are nested more than 150 levels deep in font T"
+T2_MSG = r"Subroutines are nested more than 50 levels deep in font T"
 
 
 def test_limits_are_the_final_upstream_values() -> None:
     assert T1_MAX == 106
-    assert T2_MAX == 150
+    assert T2_MAX == 50
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ def test_type2_global_chain_is_limited_too() -> None:
         bad.get_path("A")
 
 
-@pytest.mark.parametrize("calls", [T2_MAX, T2_MAX + 1, 400], ids=["150", "151", "400"])
+@pytest.mark.parametrize("calls", [T2_MAX, T2_MAX + 1, 400], ids=["50", "51", "400"])
 def test_type2_sequential_calls_do_not_count_as_nesting(calls: int) -> None:
     # Upstream 1c2711cfcb decrements the depth once a subroutine finishes, so
     # flat sequential calls stay at depth 1.
@@ -225,7 +225,7 @@ def test_type2_recursive_subrs_raise(local: list[bytes], glob: list[bytes], op: 
 
 
 def test_type2_counter_is_per_glyph_and_failure_is_not_cached() -> None:
-    # A enters the chain at its head (151 deep), B one subr later (150 deep).
+    # A enters the chain at its head (51 deep), B one subr later (50 deep).
     font = _font(
         glyphs={
             "A": bytes([T2_SUBR_0, CALLSUBR, ENDCHAR]),
@@ -273,7 +273,7 @@ def test_open_type_glyph_set_is_limited() -> None:
     ok = _otf(T2_MAX)
     assert PDCIDFontType2._draw_glyph(ok, 1)[0] == ("moveto", 100.0, 100.0)
     bad = _otf(T2_MAX + 1)
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         PDCIDFontType2._draw_glyph(bad, 1)
 
 

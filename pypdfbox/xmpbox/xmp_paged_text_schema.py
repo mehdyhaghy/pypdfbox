@@ -1,6 +1,7 @@
 import contextlib
 from typing import TYPE_CHECKING
 
+from .type.array_property import Cardinality
 from .type.colorant_type import ColorantType
 from .type.dimensions_type import DimensionsType
 from .type.font_type import FontType
@@ -259,6 +260,10 @@ class XMPageTextSchema(XMPSchema):
         """
         existing = self._properties.get(self.COLORANTS)
         if not isinstance(existing, list):
+            # Upstream declares Colorants as ``Seq`` (``@PropertyType``).
+            self._parsed_array_cardinalities.setdefault(
+                self.COLORANTS, Cardinality.Seq
+            )
             existing = []
             self._properties[self.COLORANTS] = existing
         existing.append(value)

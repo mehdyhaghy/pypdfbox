@@ -18,8 +18,14 @@ from .type import (
     AbstractStructuredType,
     ArrayProperty,
     Cardinality,
+    ColorantType,
+    FontType,
+    JobType,
     LayerType,
+    ResourceEventType,
     ResourceRefType,
+    ThumbnailType,
+    VersionType,
 )
 from .xmp_basic_job_ticket_schema import XMPBasicJobTicketSchema
 from .xmp_basic_schema import XMPBasicSchema
@@ -120,6 +126,37 @@ _TYPED_ARRAY_REGISTRY: dict[
         LayerType,
         "Seq",
     ),
+    (XMPBasicSchema.NAMESPACE, XMPBasicSchema.THUMBNAILS): (
+        ThumbnailType,
+        "Alt",
+    ),
+}
+
+
+# Built-in structured-list registry for schemas that keep array values as a
+# plain Python ``list`` (rather than an :class:`ArrayProperty`). Each entry
+# maps ``(schema namespace URI, property local-name)`` to the structured item
+# class. Mirrors upstream ``manageArray`` + ``parseLiElement`` for the
+# ``@PropertyType(type = <struct>, card = Bag/Seq)`` slots: each
+# ``<rdf:li rdf:parseType="Resource">`` (or nested ``rdf:Description`` /
+# attribute-form ``rdf:li``) becomes a typed instance; a plain-text ``rdf:li``
+# stays a ``str`` (the shape the schema's string accessors store).
+_TYPED_LIST_REGISTRY: dict[tuple[str, str], type[AbstractStructuredType]] = {
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.VERSIONS,
+    ): VersionType,
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.HISTORY,
+    ): ResourceEventType,
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.MANIFEST,
+    ): ResourceRefType,
+    (XMPageTextSchema.NAMESPACE, XMPageTextSchema.FONTS): FontType,
+    (XMPageTextSchema.NAMESPACE, XMPageTextSchema.COLORANTS): ColorantType,
+    (XMPBasicJobTicketSchema.NAMESPACE, XMPBasicJobTicketSchema.JOB_REF): JobType,
 }
 
 
@@ -639,6 +676,11 @@ class DomXmpParser:
                 # array under the upstream local name.
                 schema._properties[local] = typed_array
                 continue
+            typed_list = self._try_parse_typed_list(child, ns, local, schema)
+            if typed_list is not None:
+                schema._properties[local] = typed_list
+                self._record_parsed_cardinality(schema, child, local)
+                continue
             # Single structured-type path: a ``Cardinality.Simple`` property
             # whose declared type is structured (e.g. ``xmpMM:DerivedFrom``)
             # is serialized as ``parseType="Resource"`` with the struct's
@@ -978,6 +1020,69 @@ class DomXmpParser:
                 array.add_property(instance)
         return array
 
+    def _try_parse_typed_list(
+        self,
+        element: ET.Element,
+        ns: str,
+        local: str,
+        schema: XMPSchema,
+    ) -> list[object] | None:
+        """Parse a registered structured Bag/Seq into a plain ``list``.
+
+        See :data:`_TYPED_LIST_REGISTRY`. Structured ``rdf:li`` items become
+        typed instances; plain-text items stay ``str``. The job ticket
+        ``JobRef`` Bag stores each job as a ``dict`` (the shape its accessors
+        read), so typed jobs are flattened to ``{field: value}``. Returns
+        ``None`` when the slot is not registered, there is no ``Bag`` /
+        ``Seq`` container, or no item is structured (the legacy plain-list
+        path then handles the element).
+        """
+        element_cls = _TYPED_LIST_REGISTRY.get((ns, local))
+        if element_cls is None:
+            return None
+        container = self._find_rdf_container(element)
+        if container is None:
+            return None
+        _container_ns, container_local = _strip_qname(container.tag)
+        if container_local not in ("Bag", "Seq"):
+            return None
+        items: list[object] = []
+        structured_seen = False
+        for li in container.findall(f"{{{_RDF_NS}}}li"):
+            if self._is_structured_li(li):
+                structured_seen = True
+                instance = self._build_structured_from_li(li, element_cls, schema)
+                if element_cls is JobType:
+                    items.append(
+                        {
+                            name: value
+                            for name in JobType._FIELD_TYPES
+                            if (value := instance.get_property_value_as_string(name))
+                            is not None
+                        }
+                    )
+                else:
+                    items.append(instance)
+            else:
+                items.append((li.text or "").strip())
+        if not structured_seen:
+            return None
+        return items
+
+    @staticmethod
+    def _is_structured_li(li: ET.Element) -> bool:
+        """True when ``li`` carries struct fields: child elements, an
+        ``rdf:parseType="Resource"`` marker, or non-RDF attribute fields."""
+        if len(li):
+            return True
+        for qname in li.attrib:
+            attr_ns, attr_local = _strip_qname(qname)
+            if attr_ns == _RDF_NS and attr_local == "parseType":
+                return True
+            if attr_ns not in (_RDF_NS, _XML_NS):
+                return True
+        return False
+
     def _try_parse_typed_struct(
         self,
         element: ET.Element,
@@ -1005,8 +1110,16 @@ class DomXmpParser:
         # ``_build_structured_from_li`` already unwraps a single nested
         # rdf:Description (PDFBOX-6126), so the property element is the
         # correct entry point either way.
-        if not list(element):
+        children = list(element)
+        if not children:
             return None
+        # ``XmpSerializer`` writes a single struct as
+        # ``<prop><rdf:li rdf:parseType="Resource">fields</rdf:li></prop>``;
+        # upstream reads the first child element as the struct container.
+        if len(children) == 1:
+            inner_ns, inner_local = _strip_qname(children[0].tag)
+            if inner_ns == _RDF_NS and inner_local == "li":
+                element = children[0]
         return self._build_structured_from_li(element, element_cls, schema)
 
     def _build_structured_from_li(
