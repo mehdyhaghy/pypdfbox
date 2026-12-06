@@ -20,6 +20,7 @@ this module only provides the global skip hook and the marker hook.
 
 import os
 import pathlib
+import re
 
 import pytest
 
@@ -58,11 +59,36 @@ def _module_uses_live_oracle(path: pathlib.Path) -> bool:
     return cached
 
 
+_TK_IMPORT = re.compile(r"^\s*(?:import tkinter|from tkinter)", re.MULTILINE)
+_uses_tk: dict[str, bool] = {}
+# Fixtures in the debugger conftests that create a real Tk root.
+_TK_FIXTURES = frozenset({"tk_root", "_shared_tk_root", "_tk_root_session"})
+
+
+def _module_uses_tk(path: pathlib.Path) -> bool:
+    """True when the test module imports tkinter (it may open real Tk
+    windows), detected by source like ``live_oracle``."""
+    key = str(path)
+    cached = _uses_tk.get(key)
+    if cached is None:
+        try:
+            cached = _TK_IMPORT.search(path.read_text(encoding="utf-8")) is not None
+        except OSError:
+            cached = False
+        _uses_tk[key] = cached
+    return cached
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         path = getattr(item, "path", None)
-        if path is not None and _module_uses_live_oracle(path):
+        if path is None:
+            continue
+        if _module_uses_live_oracle(path):
             item.add_marker(pytest.mark.live_oracle)
+        fixtures = getattr(item, "fixturenames", ())
+        if _module_uses_tk(path) or any(f in _TK_FIXTURES for f in fixtures):
+            item.add_marker(pytest.mark.tk)
 
 
 @pytest.fixture(autouse=True, scope="session")

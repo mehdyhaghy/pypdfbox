@@ -223,6 +223,7 @@ porting history before 1.0.0 is in git history.
 - pdmodel: color and image byte quantization matches Java. `PDColor.to_rgb_int` and the sampled-image decode round half up in float32 (a NaN decode gives 0 instead of raising). Lab, CalGray and CalRGB `to_rgb_image`, the Indexed color table and DeviceN/Separation image conversion truncate. DeviceRGB and DeviceGray images copy samples unchanged. The SMask `/Matte` un-premultiply uses PDFBox's Q16.15 fixed-point math.
 - pdmodel: `PDPageTree.get` uses the flat `/Kids` shortcut only when every kid is a leaf page, so a `/Count` equal to the `/Kids` length no longer maps an index onto the wrong page when a kid is a `/Pages` node or not a dictionary.
 - pdmodel: `PDAppearanceEntry.get_sub_dictionary` iterates appearance states in PDFBox's `HashMap` order, so `PDCheckBox.get_on_value` and `PDButton.get_on_values` pick the same first on-state as PDFBox 3.0.8 when a widget has several non-Off states.
+- Tests: debugger UI tests that open Tk windows are marked `tk` automatically and deselected by default; run them with `pytest -m tk`.
 - Dependencies: lock file moves to cryptography 51.0.1 (floor unchanged).
 
 ### 2.6.2 (2026-11-23)
