@@ -68,9 +68,8 @@ def test_render_image_flushes_current_draw_after_process_page_rebinds_it(
         doc.close()
 
 
-def test_process_operator_logs_and_swallows_handler_index_error(
+def test_process_operator_propagates_handler_index_error(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: Any,
 ) -> None:
     def _broken_handler(
         _renderer: PDFRenderer,
@@ -82,15 +81,14 @@ def test_process_operator_logs_and_swallows_handler_index_error(
     doc, renderer = _prepared_renderer()
     original = renderer_module._DISPATCH["RG"]
     try:
-        caplog.set_level("DEBUG", logger="pypdfbox.rendering.pdf_renderer")
         monkeypatch.setitem(renderer_module._DISPATCH, "RG", _broken_handler)
 
-        renderer.process_operator(
-            "RG",
-            [COSFloat(1.0), COSFloat(0.0), COSFloat(0.0)],
-        )
+        with pytest.raises(IndexError, match="synthetic bad operand"):
+            renderer.process_operator(
+                "RG",
+                [COSFloat(1.0), COSFloat(0.0), COSFloat(0.0)],
+            )
 
-        assert "dropping operator RG: synthetic bad operand" in caplog.text
         assert renderer._gs.stroke_rgb == (0, 0, 0)
     finally:
         monkeypatch.setitem(renderer_module._DISPATCH, "RG", original)
@@ -123,7 +121,8 @@ def test_process_operator_knockout_restore_runs_before_handler_error(
         )
         monkeypatch.setitem(renderer_module._DISPATCH, "f", _broken_paint)
 
-        renderer.process_operator("f", [])
+        with pytest.raises(TypeError, match="paint failed"):
+            renderer.process_operator("f", [])
 
         assert calls == ["restore", "handler"]
     finally:

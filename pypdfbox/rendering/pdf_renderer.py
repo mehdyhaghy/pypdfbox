@@ -10,6 +10,9 @@ from typing import TYPE_CHECKING, Any, cast
 from PIL import Image, ImageChops, ImageDraw
 
 from pypdfbox.contentstream.operator.state.concatenate import check_concatenation
+from pypdfbox.contentstream.operator.state.empty_graphics_stack_exception import (
+    EmptyGraphicsStackException,
+)
 from pypdfbox.contentstream.pdf_stream_engine import PDFStreamEngine
 from pypdfbox.cos import (
     COSArray,
@@ -23,6 +26,7 @@ from pypdfbox.cos import (
     COSString,
 )
 from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
+from pypdfbox.pdmodel.missing_resource_exception import MissingResourceException
 from pypdfbox.rendering import _aggdraw_compat as aggdraw
 from pypdfbox.rendering._pen_bridge import make_base_pen_bridge
 from pypdfbox.rendering.image_type import ImageType
@@ -2367,11 +2371,13 @@ class PDFRenderer(PDFStreamEngine):
             self._restore_knockout_snapshot()
         try:
             handler(self, op, operands)
-        except (OSError, ValueError, TypeError, IndexError) as exc:
-            # Defensive — log and continue rather than aborting the page
-            # render on a single malformed operator (mirrors PDFBox's
-            # ``operatorException`` triage for the rendering path).
-            _log.debug("rendering: dropping operator %s: %s", name, exc)
+        except OSError as exc:
+            # Upstream ``processOperator`` catches only ``IOException`` and
+            # hands it to ``operatorException``, which swallows the
+            # recoverable kinds (missing operand / resource / image reader,
+            # empty graphics stack, any ``Do`` failure, corrupt inflate)
+            # and rethrows the rest. Unchecked errors propagate untouched.
+            self.operator_exception(op, operands, exc)
 
     # ------------------------------------------------------------------
     # operator handlers — each returns nothing; updates self state /
@@ -2382,6 +2388,11 @@ class PDFRenderer(PDFStreamEngine):
         self._push_gs()
 
     def _op_restore(self, _op: Any, _operands: list[COSBase]) -> None:
+        if len(self._gs_stack) <= 1:
+            # Upstream ``Restore``: an unbalanced ``Q`` (PDFBOX-161) throws
+            # EmptyGraphicsStackException, which ``operatorException``
+            # logs as a warning before processing continues.
+            raise EmptyGraphicsStackException
         self._pop_gs()
 
     def _op_concat_matrix(self, _op: Any, operands: list[COSBase]) -> None:
@@ -2400,9 +2411,9 @@ class PDFRenderer(PDFStreamEngine):
         # infinity and (upstream 88a0c56d) rethrows that as an IOException.
         # ``_matmul`` below multiplies plain doubles and has no such guard,
         # so run the shared check first — otherwise a corrupt ``cm`` poisons
-        # the CTM for the rest of the page. The OSError raised here is
-        # triaged by ``process_operator`` like any other malformed operator:
-        # the operator is dropped and the CTM keeps its previous value.
+        # the CTM for the rest of the page. The OSError raised here is not
+        # one ``operatorException`` swallows, so ``process_operator``
+        # rethrows it and the page render aborts, as upstream does.
         check_concatenation(m, self._gs.ctm)
         # cm post-multiplies the current CTM. PDF spec §8.4.4: "Modify
         # the current transformation matrix (CTM) by concatenating the
@@ -6734,7 +6745,8 @@ class PDFRenderer(PDFStreamEngine):
             _log.debug("rendering: cannot resolve XObject %s: %s", name.name, exc)
             return
         if xobject is None:
-            return
+            # Upstream ``DrawObject``: logged at error by operatorException.
+            raise MissingResourceException(f"Missing XObject: {name.name}")
 
         # Optional-content gate (2): the XObject's own ``/OC`` entry
         # (PDF 32000-1 §8.11.3.3). Mirrors upstream PageDrawer.showForm /
@@ -7833,38 +7845,15 @@ class PDFRenderer(PDFStreamEngine):
     ) -> Image.Image:
         """Un-pre-multiply the matte colour out of an RGBA soft-masked image.
 
-        When the soft mask declares ``/Matte`` (PDF §11.6.5.3) the base
-        image colour ``c'`` was stored pre-blended against the matte colour
-        ``m``; the true colour is recovered as
-        ``c = m + (c' - m) / alpha`` (alpha in [0,1]). Mirrors upstream
-        ``PDImageXObject.applyMask`` (matte branch): pixels with alpha 0 are
-        left untouched and every recovered component is clamped to [0,255].
-        ``base.extract_matte(smask)`` yields the matte in sRGB (0..1); any
-        failure or absent matte returns ``rgba`` unchanged."""
-        try:
-            matte = base.extract_matte(smask)
-        except Exception as exc:
-            _log.debug("rendering: cannot resolve SMask /Matte: %s", exc)
-            return rgba
-        if not matte or len(matte) < 3:
-            return rgba
-        m = [max(0.0, min(255.0, float(c) * 255.0)) for c in matte[:3]]
-        import numpy as np
+        Delegates to the pdmodel implementation, which mirrors upstream
+        ``PDImageXObject.applyMask`` (matte branch) in Q16.15 fixed point:
+        pixels with alpha 0 are left untouched, every recovered component is
+        clamped to [0, 255], and an absent matte returns ``rgba`` unchanged."""
+        from ..pdmodel.graphics.image.pd_image_x_object import (
+            _unpremultiply_matte as unpremultiply,
+        )
 
-        # Vectorised equivalent of the former per-pixel loop:
-        #   c = m + (c' - m) * (255 / a)   (alpha 0 left untouched;
-        # every recovered component clamped to [0, 255] with
-        # round-half-to-even, matching ``int(round(...))``).
-        arr = np.array(rgba)  # writable (H, W, 4) uint8 copy
-        av = np.asarray(alpha, dtype=np.float64)
-        nonzero = av > 0
-        scale = 255.0 / np.where(nonzero, av, 1.0)
-        for ch in range(3):
-            c = arr[:, :, ch].astype(np.float64)
-            new = m[ch] + (c - m[ch]) * scale
-            new = np.clip(np.rint(new), 0, 255).astype(np.uint8)
-            arr[:, :, ch] = np.where(nonzero, new, arr[:, :, ch])
-        return Image.fromarray(arr, "RGBA")
+        return unpremultiply(rgba, alpha, base, smask)
 
     def _apply_explicit_mask(self, image: Image.Image, mask: Any) -> Image.Image:
         """Return ``image`` with an explicit-mask ``/Mask`` stencil applied.

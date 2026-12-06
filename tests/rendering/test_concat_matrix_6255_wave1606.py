@@ -17,14 +17,11 @@ the port of upstream's ``throw new IOException(ex)``.
 
 Upstream's ``PageDrawer`` inherits ``PDFStreamEngine.processOperator``,
 whose ``operatorException`` rethrows a plain ``IOException``, so upstream
-aborts the page. pypdfbox's renderer instead triages *every* operator
-error to log-and-continue (a pre-existing, renderer-wide policy pinned by
-waves 381 / 511 / 531 / 561 / 591 / 632 / 1032), so the bad ``cm`` is
-dropped and the CTM keeps its previous, finite value. These tests pin
-both halves: the operator raises, and the page render survives.
+aborts the page. The renderer's ``process_operator`` now runs the same
+triage, so the ``OSError`` propagates and the CTM keeps its previous,
+finite value.
 """
 
-import logging
 import math
 from typing import Any
 
@@ -233,17 +230,17 @@ def test_missing_operands_are_still_a_silent_skip() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_process_operator_drops_the_bad_cm_and_keeps_rendering(caplog: Any) -> None:
-    """The renderer triages the ``OSError`` like any other malformed
-    operator: logged at DEBUG, CTM left at its previous finite value, and
-    the following operators still run. (Upstream aborts the page instead —
-    see the module docstring.)"""
+def test_process_operator_rethrows_the_bad_cm() -> None:
+    """The ``OSError`` is not one of the kinds ``operatorException``
+    swallows and ``cm`` is not ``Do``, so it is rethrown (upstream aborts
+    the page). The CTM keeps its previous finite value."""
     doc, renderer = _prepared_renderer()
     try:
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
         renderer._gs.ctm = (_HUGE, 0.0, 0.0, _HUGE, 0.0, 0.0)
-        renderer.process_operator("cm", _operands(_HUGE, 0.0, 0.0, _HUGE, 0.0, 0.0))
-        assert "dropping operator cm" in caplog.text
+        with pytest.raises(OSError, match="Multiplying two matrices"):
+            renderer.process_operator(
+                "cm", _operands(_HUGE, 0.0, 0.0, _HUGE, 0.0, 0.0)
+            )
         assert renderer._gs.ctm == (_HUGE, 0.0, 0.0, _HUGE, 0.0, 0.0)
 
         # The engine is still usable afterwards.
@@ -253,10 +250,11 @@ def test_process_operator_drops_the_bad_cm_and_keeps_rendering(caplog: Any) -> N
         doc.close()
 
 
-def test_page_with_an_overflowing_cm_still_renders() -> None:
-    """End-to-end: a content stream whose ``cm`` overflows must not abort
-    ``render_image`` and must not leave a non-finite CTM behind — the blue
-    fill after it is painted through the *pre-``cm``* CTM."""
+def test_page_with_exponent_cm_operands_still_renders() -> None:
+    """End-to-end: PDF numbers have no exponent syntax, so ``3.4e38``
+    lexes as ``3.4`` followed by junk tokens and the ``cm`` never
+    overflows. The page renders, matching PDFBox 3.0.8 on the same
+    bytes."""
     doc, page = _make_doc(40.0, 40.0)
     try:
         _set_contents(
@@ -272,10 +270,10 @@ def test_page_with_an_overflowing_cm_still_renders() -> None:
         image = PDFRenderer(doc).render_image(0)
         assert image is not None
         assert image.size[0] > 0
-        # The first cm is legal on its own (3.4e38 x identity is still
-        # finite in float32); the *second* one squares it and overflows, so
-        # it is the one that gets dropped. The page still paints.
+        # Each ``cm`` sees too few numeric operands and is skipped, so the
+        # fill covers the page in blue (PDFBox 3.0.8 RenderProbe: luminance
+        # 29 everywhere, i.e. pure blue).
         pixel = image.convert("RGB").getpixel((20, 20))
-        assert isinstance(pixel, tuple)
+        assert pixel == (0, 0, 255)
     finally:
         doc.close()

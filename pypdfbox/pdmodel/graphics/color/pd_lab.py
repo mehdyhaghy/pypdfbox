@@ -1,10 +1,11 @@
 from typing import Any
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
+from pypdfbox.util.matrix import f32 as _f32
 
 from .pd_cie_dictionary_based_color_space import xyz_to_srgb_adapted
 from .pd_color import PDColor
-from .pd_color_space import PDColorSpace
+from .pd_color_space import PDColorSpace, trunc_byte
 
 _WHITE_POINT: COSName = COSName.get_pdf_name("WhitePoint")
 _BLACK_POINT: COSName = COSName.get_pdf_name("BlackPoint")
@@ -370,8 +371,8 @@ class PDLab(PDColorSpace):
 
         a_min, a_max = self._min_a, self._max_a
         b_min, b_max = self._min_b, self._max_b
-        delta_a = a_max - a_min
-        delta_b = b_max - b_min
+        delta_a = _f32(a_max - a_min)
+        delta_b = _f32(b_max - b_min)
 
         n = 3
         expected = int(width) * int(height) * n
@@ -386,15 +387,17 @@ class PDLab(PDColorSpace):
             a_byte = data[offset + 1]
             b_byte = data[offset + 2]
 
-            l_star = (l_byte / 255.0) * 100.0
-            a_star = a_min + (a_byte / 255.0) * delta_a
-            b_star = b_min + (b_byte / 255.0) * delta_b
+            # Upstream evaluates the scaling in ``float`` and stores the
+            # float ``rgb * 255`` into an integer raster (truncation).
+            l_star = _f32(_f32(l_byte / 255.0) * 100.0)
+            a_star = _f32(a_min + _f32(_f32(a_byte / 255.0) * delta_a))
+            b_star = _f32(b_min + _f32(_f32(b_byte / 255.0) * delta_b))
 
             r, g, b = self.to_rgb([l_star, a_star, b_star])
             base = pixel_index * 3
-            out[base] = max(0, min(255, int(round(r * 255.0))))
-            out[base + 1] = max(0, min(255, int(round(g * 255.0))))
-            out[base + 2] = max(0, min(255, int(round(b * 255.0))))
+            out[base] = trunc_byte(r)
+            out[base + 1] = trunc_byte(g)
+            out[base + 2] = trunc_byte(b)
         return Image.frombytes(
             "RGB", (int(width), int(height)), bytes(out)
         )

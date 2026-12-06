@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from pypdfbox.cos import COSDictionary
@@ -36,8 +37,7 @@ def _finish(renderer: PDFRenderer) -> None:
         draw.flush()
 
 
-def test_process_operator_logs_and_swallows_handler_os_error(
-    caplog: Any,
+def test_process_operator_rethrows_plain_handler_os_error(
     monkeypatch: Any,
 ) -> None:
     def _raise_os_error(
@@ -50,12 +50,12 @@ def test_process_operator_logs_and_swallows_handler_os_error(
     doc, renderer = _prepared_renderer()
     original = renderer_module._DISPATCH.get("W591")
     try:
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
         monkeypatch.setitem(renderer_module._DISPATCH, "W591", _raise_os_error)
 
-        renderer.process_operator("W591", [])
-
-        assert "dropping operator W591: synthetic stream failure" in caplog.text
+        # Upstream operatorException rethrows an IOException that is not
+        # one of the recoverable kinds and not raised by ``Do``.
+        with pytest.raises(OSError, match="synthetic stream failure"):
+            renderer.process_operator("W591", [])
     finally:
         if original is None:
             renderer_module._DISPATCH.pop("W591", None)

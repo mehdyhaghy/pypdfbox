@@ -1,6 +1,7 @@
 import io
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from pypdfbox.cos import COSName, COSStream
@@ -47,9 +48,8 @@ def _png_payload(color: tuple[int, int, int]) -> bytes:
     return payload.getvalue()
 
 
-def test_process_operator_logs_and_swallows_handler_type_error(
+def test_process_operator_propagates_handler_type_error(
     monkeypatch: Any,
-    caplog: Any,
 ) -> None:
     def _broken_handler(
         _renderer: PDFRenderer,
@@ -61,15 +61,14 @@ def test_process_operator_logs_and_swallows_handler_type_error(
     doc, renderer = _prepared_renderer()
     original = renderer_module._DISPATCH["RG"]
     try:
-        caplog.set_level("DEBUG", logger="pypdfbox.rendering.pdf_renderer")
         monkeypatch.setitem(renderer_module._DISPATCH, "RG", _broken_handler)
 
-        renderer.process_operator(
-            "RG",
-            [COSName.get_pdf_name("Bad"), COSName.get_pdf_name("StillBad")],
-        )
+        with pytest.raises(TypeError, match="synthetic type failure"):
+            renderer.process_operator(
+                "RG",
+                [COSName.get_pdf_name("Bad"), COSName.get_pdf_name("StillBad")],
+            )
 
-        assert "dropping operator RG: synthetic type failure" in caplog.text
         assert renderer._gs.stroke_rgb == (0, 0, 0)
     finally:
         monkeypatch.setitem(renderer_module._DISPATCH, "RG", original)

@@ -110,7 +110,8 @@ class PDFAExtensionSchema(XMPSchema):
     def add_extension_schema(self, schema: str, namespace_uri: str, prefix: str) -> None:
         """
         Append a new ``pdfaSchema`` struct to the extension Bag with just the
-        ``schema`` / ``namespaceURI`` / ``prefix`` fields. Use
+        ``schema`` / ``namespaceURI`` / ``prefix`` fields and an empty
+        ``pdfaSchema:property`` Seq. Use
         :meth:`add_schema_description` with a :class:`PDFASchemaType` to
         declare the nested ``pdfaSchema:property`` / ``pdfaSchema:valueType``
         Seqs as well.

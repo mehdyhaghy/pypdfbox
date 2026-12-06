@@ -30,7 +30,6 @@ def test_wave591_make_doc_removes_existing_pages(monkeypatch: Any) -> None:
 
 
 def test_wave591_dispatch_restore_else_branch(
-    caplog: Any,
     monkeypatch: Any,
 ) -> None:
     def original_handler(_renderer: Any, _op: object, _operands: list[object]) -> None:
@@ -38,10 +37,7 @@ def test_wave591_dispatch_restore_else_branch(
 
     monkeypatch.setitem(wave591.renderer_module._DISPATCH, "W591", original_handler)
 
-    wave591.test_process_operator_logs_and_swallows_handler_os_error(
-        caplog,
-        monkeypatch,
-    )
+    wave591.test_process_operator_rethrows_plain_handler_os_error(monkeypatch)
 
     assert wave591.renderer_module._DISPATCH["W591"] is original_handler
 

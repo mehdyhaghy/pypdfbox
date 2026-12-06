@@ -6,6 +6,8 @@ mask, the ARGB white->transparent pass) must produce output that is
 references below re-implement the scalar algorithm independently so the
 comparison is a genuine oracle rather than a tautology.
 """
+import math
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -55,20 +57,31 @@ def _ref_blend_channel(b_arr: np.ndarray, s_arr: np.ndarray, mode: str) -> np.nd
 
 
 def _ref_unpremultiply(rgba: np.ndarray, alpha: np.ndarray, m: list[float]) -> np.ndarray:
+    """Scalar port of PDFBox ``applyMask`` (matte branch), Q16.15 fixed point
+    with Java's truncating integer division; ``m`` is the matte in 0..255."""
+    import struct
+
+    def f32(v: float) -> float:
+        return struct.unpack("f", struct.pack("f", v))[0]
+
+    factor = 255 << 15
     a = rgba.copy()
     h, w = a.shape[:2]
+    mq = []
+    for c in m:
+        q = math.floor(f32(factor * f32(c / 255.0)) + 0.5) * 255
+        mq.append((q, q // 255 + (1 << 14)))
     for y in range(h):
         for x in range(w):
-            av = alpha[y, x]
+            av = int(alpha[y, x])
             if av == 0:
                 continue
-            r, g, b, _ = a[y, x]
-            scale = 255.0 / av
-            vals = [m[i] + (int(v) - m[i]) * scale for i, v in enumerate((r, g, b))]
-            a[y, x] = (
-                *[0 if v < 0 else 255 if v > 255 else int(round(v)) for v in vals],
-                av,
-            )
+            out = []
+            for i in range(3):
+                num = int(a[y, x, i]) * factor - mq[i][0]
+                quo = abs(num) // av * (1 if num >= 0 else -1)
+                out.append(min(255, max(0, (quo + mq[i][1]) >> 15)))
+            a[y, x, :3] = out
     return a
 
 

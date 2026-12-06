@@ -17,7 +17,7 @@ def test_wave966_restores_previous_handler_after_calling_local_handler(
     monkeypatch: Any,
     caplog: Any,
 ) -> None:
-    def call_current_handler(_caplog: Any) -> None:
+    def call_current_handler() -> None:
         handler = wave966.wave531.renderer_mod._DISPATCH["W531"]
         handler(None, object(), [])
 
@@ -25,12 +25,12 @@ def test_wave966_restores_previous_handler_after_calling_local_handler(
     wave966.wave531.renderer_mod._DISPATCH["W531"] = _raise_restored_sentinel
     monkeypatch.setattr(
         wave966.wave531,
-        "test_process_operator_logs_and_swallows_handler_value_error",
+        "test_process_operator_propagates_handler_value_error",
         call_current_handler,
     )
     try:
         with pytest.raises(AssertionError, match="should be restored"):
-            wave966.test_wave531_dispatch_test_restores_existing_handler(caplog)
+            wave966.test_wave531_dispatch_test_restores_existing_handler()
 
         assert wave966.wave531.renderer_mod._DISPATCH["W531"] is _raise_restored_sentinel
     finally:

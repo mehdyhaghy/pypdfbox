@@ -176,3 +176,55 @@ def test_lang_sys_tables_in_addition_to_default() -> None:
         [_single_format1_lookup(), _single_format2_lookup()],
     )
     assert data.get_supported_features() == {"liga", "ccmp"}
+
+
+def test_dejavu_liga_runs_hold_coverage_glyph_once() -> None:
+    """Ligature runs start with the coverage glyph exactly once.
+
+    Values confirmed against PDFBox 3.0.8 ``GsubSubstitutionProbe``
+    (``f`` = gid 73): a run is ``f,f`` / ``f,i``, never ``f,f,f``.
+    """
+    from pathlib import Path
+
+    from pypdfbox.fontbox.ttf.true_type_font import TrueTypeFont
+
+    font_path = (
+        Path(__file__).parents[4] / "pypdfbox" / "resources" / "ttf" / "DejaVuSans.ttf"
+    )
+    ttf = TrueTypeFont.from_bytes(font_path.read_bytes())
+    try:
+        feature = ttf.get_gsub().get_gsub_data("latn").get_feature("liga")
+        runs = {
+            run: feature.get_replacement_for_glyphs(list(run))
+            for run in feature.get_all_glyph_ids_for_substitution()
+        }
+    finally:
+        ttf.close()
+    assert runs == {
+        (73, 73): 5041,
+        (73, 76): 5042,
+        (73, 79): 5043,
+        (73, 73, 76): 5044,
+        (73, 73, 79): 5045,
+    }
+
+
+def test_ligature_table_components_are_trailing_only() -> None:
+    """The model keeps trailing components; the extractor adds the first."""
+    extractor = GlyphSubstitutionDataExtractor()
+    sub = LookupTypeLigatureSubstitutionSubstFormat1(
+        coverage_table=(73,),
+        ligature_set_tables=(
+            LigatureSetTable(
+                ligature_tables=(
+                    LigatureTable(ligature_glyph=500, component_glyph_ids=(73,)),
+                    LigatureTable(ligature_glyph=501, component_glyph_ids=(73, 76)),
+                )
+            ),
+        ),
+    )
+    glyph_map: dict[tuple[int, ...], int] = {}
+    extractor.extract_data_from_ligature_substitution_subst_format1_table(
+        glyph_map, sub
+    )
+    assert glyph_map == {(73, 73): 500, (73, 73, 76): 501}
