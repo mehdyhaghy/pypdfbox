@@ -2187,10 +2187,15 @@ class PDFTextStripper:
             # Upstream applies ``newCTM = operandMatrix × CTM``; with the
             # row-vector convention used by :class:`Matrix` this is
             # ``operandMatrix.multiply(ctm)``.
+            # PDFBOX-6255: a product with NaN / infinity (``checkFloatValues``)
+            # is rethrown as an IOException, ``OSError`` here.
             values = _six_numbers(operands)
             if values is not None:
                 a, b, c, d, e, f = values
-                state.ctm = Matrix(a, b, c, d, e, f).multiply(state.ctm)
+                try:
+                    state.ctm = Matrix(a, b, c, d, e, f).multiply(state.ctm)
+                except ValueError as ex:
+                    raise OSError(str(ex)) from ex
                 # CTM concatenated → derived scale/dir cache is stale.
                 state._trm_cache = None
         elif op == "BMC":
@@ -2335,23 +2340,30 @@ class PDFTextStripper:
                 # PDFBOX-6361: limit reached and already logged, skip the
                 # stream without parsing it
                 return
-            with RandomAccessReadBuffer(body) as src:
-                parser = PDFStreamParser(src)
-                if raw and self._fast_show and self._raw_operands_ok():
-                    self._walk_raw(parser, form_state, positions, level)
-                    return
-                counter = self._operator_counter
-                form_operands: list[COSBase] = []
-                for token in parser.tokens():
-                    if isinstance(token, Operator):
-                        if level <= 1:
-                            counter[0] += 1
-                        elif not self._count_nested_operator():
-                            return
-                        dispatch(token.get_name(), form_operands, form_state, positions)
-                        form_operands = []
-                    else:
-                        form_operands.append(token)
+            try:
+                with RandomAccessReadBuffer(body) as src:
+                    parser = PDFStreamParser(src)
+                    if raw and self._fast_show and self._raw_operands_ok():
+                        self._walk_raw(parser, form_state, positions, level)
+                        return
+                    counter = self._operator_counter
+                    form_operands: list[COSBase] = []
+                    for token in parser.tokens():
+                        if isinstance(token, Operator):
+                            if level <= 1:
+                                counter[0] += 1
+                            elif not self._count_nested_operator():
+                                return
+                            dispatch(token.get_name(), form_operands, form_state, positions)
+                            form_operands = []
+                        else:
+                            form_operands.append(token)
+            except OSError as ex:
+                # Upstream ``operatorException`` logs an IOException out of
+                # ``Do`` (e.g. a PDFBOX-6255 ``cm`` failure in the form) and
+                # goes on with the calling stream; the glyphs the form
+                # showed before the failure are kept.
+                _log.warning("%s", ex)
         finally:
             self._form_level -= 1
             self._active_resources = saved_resources

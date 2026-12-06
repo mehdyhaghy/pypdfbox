@@ -38,6 +38,7 @@ from pathlib import Path
 
 from pypdfbox.fontbox.font_format import FontFormat
 from pypdfbox.fontbox.font_provider import FontProvider
+from pypdfbox.fontbox.ttf._cmap_limits import install_glyph_name_guard
 
 from .font_cache import FontCache
 from .fs_font_info import FSFontInfo
@@ -434,6 +435,9 @@ class FileSystemFontProvider(FontProvider):
 
     def _add_ttf_metadata(self, file: Path, ttf: object) -> None:
         """Common metadata-extraction path for TTF/OTF and TTC entries."""
+        # PDFBOX-6370: should anything here need glyph names, they come
+        # from the limited cmap
+        install_glyph_name_guard(ttf)
         try:
             name_table = ttf["name"]  # type: ignore[index]
         except KeyError:

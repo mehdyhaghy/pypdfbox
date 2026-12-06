@@ -267,15 +267,17 @@ class COSDocument(COSBase):
         long and an abbreviated spelling (e.g. ``/CIDFontType0`` vs
         ``/Font``).
 
-        The candidate set is the **xref table key set** first, then any
-        object-pool keys not present in the xref table — exactly upstream's
-        two-pass scan (Java line 256: ``new ArrayList<>(xrefTable.keySet())``
-        followed by the ``removeAll`` pool-only top-up). This is *not* a plain
-        walk of the pool: a free/deleted xref entry whose body the parser still
-        happened to materialise into the pool is excluded, because the free key
-        never lands in the xref table. When the xref table is empty (a document
-        built in memory) the first pass is empty and every pool key is treated
-        as pool-only, so in-memory graphs still scan completely."""
+        Mirrors upstream's two-pass scan (Java line 256): pass 1 walks a
+        snapshot of the **xref table key set**; pass 2 walks only the keys
+        that pass 1 itself added to the xref table (a lenient brute-force
+        resolve of a reference to a free or missing slot records the
+        recovered offset there). Pool entries that are not in the xref table
+        are not scanned, so a free/deleted slot whose reference merely sits
+        unresolved in the pool is never counted.
+
+        pypdfbox extension: when the xref table is empty (a document built in
+        memory, where upstream would return nothing) every pool key is
+        scanned, so in-memory graphs still scan completely."""
         target = type_name if isinstance(type_name, COSName) else COSName.get_pdf_name(type_name)
         target_alt: COSName | None
         if type_alt is None:
@@ -284,16 +286,29 @@ class COSDocument(COSBase):
             target_alt = (
                 type_alt if isinstance(type_alt, COSName) else COSName.get_pdf_name(type_alt)
             )
-        # Pass 1: xref-table keys (the on-disk objects). Pass 2: pool keys the
-        # xref table does not cover. Iterating keys (not pool values directly)
-        # is what excludes free entries — mirrors upstream exactly.
-        candidate_keys: list[COSObjectKey] = list(self._xref_table.keys())
-        if len(candidate_keys) < len(self._pool):
-            for key in self._pool_keys.values():
-                if key not in self._xref_table:
-                    candidate_keys.append(key)
+        origin_keys: list[COSObjectKey] = list(self._xref_table.keys())
+        if not origin_keys:
+            # In-memory document: scan the whole pool (pypdfbox extension).
+            return self._objects_by_type(
+                list(self._pool_keys.values()), target, target_alt
+            )
+        out = self._objects_by_type(origin_keys, target, target_alt)
+        # Keys added to the xref table while resolving pass 1 (brute-force
+        # recovery of a broken / free reference) — upstream's removeAll top-up.
+        if len(origin_keys) < len(self._xref_table):
+            seen = set(origin_keys)
+            additional = [k for k in self._xref_table if k not in seen]
+            out.extend(self._objects_by_type(additional, target, target_alt))
+        return out
+
+    def _objects_by_type(
+        self,
+        keys: list[COSObjectKey],
+        target: COSName,
+        target_alt: COSName | None,
+    ) -> list[COSObject]:
         out: list[COSObject] = []
-        for key in candidate_keys:
+        for key in keys:
             cos_obj = self.get_object_from_pool(key)
             if cos_obj is None:
                 continue

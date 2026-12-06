@@ -4714,9 +4714,20 @@ class PDFRenderer(PDFStreamEngine):
         if y_step == 0.0:
             _log.warning("/YStep is 0, using pattern /BBox height")
             y_step = bbox.get_height()
+        # A negative /XStep or /YStep does not blank the fill. Upstream
+        # TilingPaint.getImage flips the cell raster around its own axis
+        # (gs-bugzilla694385.pdf) and getAnchorRect keeps the negative step,
+        # so the TexturePaint anchor rectangle runs the other way and mirrors
+        # the raster back. The net lattice is the |step| lattice with the
+        # cell unmirrored, landing one device pixel further along the
+        # direction the anchor rectangle runs from (verified against the
+        # PDFBox 3.0.8 jar at 72 and 144 DPI).
+        x_step_negative = x_step < 0.0
+        y_step_negative = y_step < 0.0
+        x_step = abs(x_step)
+        y_step = abs(y_step)
         if x_step <= 0.0 or y_step <= 0.0:
-            # Still non-positive (negative step, or a zero-width /BBox fallback)
-            # — nothing sensible to tile.
+            # Still zero (a zero-width /BBox fallback): nothing to tile.
             _log.debug("rendering: tiling pattern /XStep/YStep non-positive")
             return
         # Render one cell. The pattern's ``/Matrix`` maps pattern space to
@@ -4840,6 +4851,14 @@ class PDFRenderer(PDFStreamEngine):
         # unflipped transform maps pattern y straight onto device rows with no
         # boundary slip, so no nudge is needed there.
         y_flip_nudge = 1 if pattern_device_ctm[3] < 0 else 0
+        # Negative-step one-pixel offset (see the /XStep sign handling above):
+        # the content moves against the device direction the negative-step
+        # anchor rectangle extends in.
+        x_neg_nudge = 0
+        if x_step_negative:
+            x_neg_nudge = 1 if pattern_device_ctm[0] >= 0 else -1
+        if y_step_negative:
+            y_flip_nudge += 1 if pattern_device_ctm[3] >= 0 else -1
         # Paste using the tile's own alpha as the mask so the transparent gap
         # pixels (step > /BBox) never erase the page background between cells.
         # A tile without an alpha channel (e.g. an RGB cell from a caller that
@@ -4850,7 +4869,9 @@ class PDFRenderer(PDFStreamEngine):
             tile_alpha = None
         for ty in range(phase_y - tile_h_px, canvas_h, tile_h_px):
             for tx in range(phase_x - tile_w_px, canvas_w, tile_w_px):
-                tiled.paste(tile, (tx, ty + y_flip_nudge), tile_alpha)
+                tiled.paste(
+                    tile, (tx + x_neg_nudge, ty + y_flip_nudge), tile_alpha
+                )
         # Combine the tiled alpha with ``region_mask`` so only the path
         # interior receives pattern pixels and only the cell-painted
         # portion of each tile contributes (gap pixels stay transparent).
@@ -9425,6 +9446,10 @@ class PDFRenderer(PDFStreamEngine):
             or not (math.isfinite(bounds.width())
                     and math.isfinite(bounds.height()))
         ):
+            # Upstream PageDrawer.endText calls graphics.clip(textClippingArea)
+            # unconditionally once a clip-mode glyph was seen; an empty Area
+            # clips everything out, so intersect with an all-zero mask.
+            self._gs.clip_mask = Image.new("L", (width_px, height_px), 0)
             return
         # Rasterise directly — the path is already in device pixels so
         # we do not need the page CTM here.

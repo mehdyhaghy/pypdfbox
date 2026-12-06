@@ -82,7 +82,7 @@ def test_wave839_adobe_pdf_typed_getter_drops_stale_cache_for_non_text_storage()
     }
 
 
-def test_wave839_pdfa_extension_mixed_list_is_raw_but_not_normalized() -> None:
+def test_wave839_pdfa_extension_mixed_list_skips_unrecognized_entries() -> None:
     schema = PDFAExtensionSchema(_metadata())
     raw = [
         {
@@ -95,6 +95,8 @@ def test_wave839_pdfa_extension_mixed_list_is_raw_but_not_normalized() -> None:
 
     schema.set_property(PDFAExtensionSchema.SCHEMAS, raw)
 
-    assert schema.get_extension_schemas() == []
+    # Entries are summarized one by one; an unrecognized entry is skipped
+    # instead of hiding the whole Bag.
+    assert schema.get_extension_schemas() == [raw[0]]
     assert schema.get_schemas_property() is raw
     assert schema.get_count() == 2

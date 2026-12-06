@@ -30,17 +30,9 @@ def test_main(path: str) -> None:
     fixture_path = _FIXTURES / path
     with fixture_path.open("rb") as is_:
         builder = DomXmpParser()
-        # Upstream's parser populates the type mapping from
-        # ``<pdfaExtension:schemas>`` declarations before reading property
-        # values, so the per-fixture custom properties (e.g. ``pdf:Trapped``,
-        # extension namespaces) are registered before strict-type checks
-        # fire. pypdfbox does not yet drive ``PdfaExtensionHelper`` from
-        # within ``DomXmpParser.parse`` — the helper exists but is invoked
-        # by callers, not by the parser. As a stopgap that still tests the
-        # surface contract of these fixtures, we run the parse in
-        # non-strict mode. The result still validates the upstream
-        # invariant ``assertFalse(rxmp.getAllSchemas().isEmpty())``.
-        builder.set_strict_parsing(False)
+        # Upstream's default (strict) parser: properties declared in the
+        # packet's ``pdfaExtension:schemas`` (e.g. ``pdf:Trapped``) are
+        # accepted.
         rxmp = builder.parse(is_)
         # ensure basic parsing was OK
         assert rxmp.get_all_schemas()

@@ -400,16 +400,15 @@ def test_commit_without_image_is_noop() -> None:
     assert r._gs.clip_mask is None
 
 
-def test_degenerate_zero_area_glyph_does_not_crash() -> None:
-    # A collapsed (zero-width) glyph outline: union bounds are degenerate;
-    # the commit returns without raising and leaves the clip untouched.
-    # (Divergence from upstream graphics.clip(emptyArea) is a documented
-    # deferred follow-up; here we only assert no crash.)
+def test_degenerate_zero_area_glyph_clips_everything() -> None:
+    # A collapsed (zero-width) glyph outline: union bounds are degenerate.
+    # Upstream intersects the clip with the empty area, so everything is
+    # clipped out (an all-zero mask), matching graphics.clip(emptyArea).
     r = _commit_renderer((40, 40))
     r._text_clip_paths = [_rect_path(10, 10, 10, 30)]  # zero width
     r._commit_text_clip()
-    # No exception. clip_mask may stay None (degenerate early-return).
-    assert r._gs.clip_mask is None
+    assert r._gs.clip_mask is not None
+    assert r._gs.clip_mask.getbbox() is None
 
 
 def test_full_glyph_clip_leaves_inside_opaque_outside_clipped() -> None:

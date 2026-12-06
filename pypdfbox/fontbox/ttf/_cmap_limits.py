@@ -245,10 +245,42 @@ def best_cmap(tt: Any) -> dict[int, str] | None:
     return None
 
 
+def install_limited_cmap(tt: Any) -> bool:
+    """Replace the ``cmap`` table of the fontTools font ``tt`` by one built
+    from the limited table when a subtable is over the mapping limit
+    (PDFBOX-6370), so that code which decodes ``tt["cmap"]`` itself, such
+    as the fontTools subsetter, stops at the limit too. Each subtable keeps
+    its platform and encoding; it is written as format 4, or as format 12
+    when it maps a code above U+FFFF. Also installs the glyph name guard.
+    Returns ``True`` when the table was replaced; a font with a sane
+    ``cmap`` is left alone."""
+    if limited_cmap_table(tt) is None:
+        return False
+    from fontTools.ttLib import newTable
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable as FontToolsSubtable
+
+    table = newTable("cmap")
+    table.tableVersion = 0
+    table.tables = []
+    for view in cmap_subtables(tt):
+        cmap = dict(view.cmap)
+        sub = FontToolsSubtable.newSubtable(
+            12 if cmap and max(cmap) > 0xFFFF else 4
+        )
+        sub.platformID = view.platformID
+        sub.platEncID = view.platEncID
+        sub.language = 0
+        sub.cmap = cmap
+        table.tables.append(sub)
+    tt["cmap"] = table
+    return True
+
+
 __all__ = [
     "LimitedCmapSubtable",
     "best_cmap",
     "cmap_subtables",
     "install_glyph_name_guard",
+    "install_limited_cmap",
     "limited_cmap_table",
 ]
