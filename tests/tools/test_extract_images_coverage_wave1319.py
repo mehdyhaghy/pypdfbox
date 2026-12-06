@@ -441,7 +441,7 @@ def test_engine_run_ext_g_state_with_soft_mask_processes_group() -> None:
             return group
 
     class _ExtGState:
-        def get_soft_mask(self) -> _SoftMask:
+        def get_soft_mask_typed(self) -> _SoftMask:
             return _SoftMask()
 
         def copy_into_graphics_state(self, _state: object) -> None:
@@ -457,11 +457,11 @@ def test_engine_run_ext_g_state_with_soft_mask_processes_group() -> None:
                 return None
 
             class _NoMask:
-                def get_soft_mask(self) -> Any:
+                def get_soft_mask_typed(self) -> Any:
                     return None
 
             class _MaskedNoGroup:
-                def get_soft_mask(self) -> Any:
+                def get_soft_mask_typed(self) -> Any:
                     class _SM:
                         def get_group(self) -> Any:
                             return None

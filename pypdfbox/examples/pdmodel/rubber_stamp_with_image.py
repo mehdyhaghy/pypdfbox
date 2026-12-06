@@ -13,6 +13,7 @@ of staging an on-disk fixture.
 
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 from pypdfbox.cos import COSDictionary
 from pypdfbox.loader import Loader
@@ -112,7 +113,7 @@ class RubberStampWithImage:
                 with form.get_stream().create_output_stream() as os:
                     self.draw_x_object(
                         ximage,
-                        form.get_resources(),
+                        cast("PDResources", form.get_resources()),
                         os,
                         lower_left_x,
                         lower_left_y,
@@ -145,7 +146,7 @@ class RubberStampWithImage:
         self,
         xobject: PDImageXObject,
         resources: PDResources,
-        os,
+        os: Any,
         x: float,
         y: float,
         width: float,
@@ -161,7 +162,7 @@ class RubberStampWithImage:
         )
         self.append_raw_commands(os, commands)
 
-    def append_raw_commands(self, os, commands: str) -> None:
+    def append_raw_commands(self, os: Any, commands: str) -> None:
         """Mirrors ``appendRawCommands`` (line 160)."""
         os.write(commands.encode("ISO-8859-1"))
 

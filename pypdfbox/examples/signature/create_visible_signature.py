@@ -4,7 +4,7 @@ import datetime as _dt
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING, Any, BinaryIO
 
 from pypdfbox.examples.signature.create_signature_base import CreateSignatureBase
 from pypdfbox.examples.signature.sig_utils import SigUtils
@@ -13,16 +13,19 @@ from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
     SignatureOptions,
 )
 
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.pd_document import PDDocument
+
 
 class CreateVisibleSignature(CreateSignatureBase):
     """Detached PKCS#7 signer that draws a visible appearance widget."""
 
     def __init__(self, keystore_bytes: bytes, pin: str | bytes | None) -> None:
         super().__init__(keystore_bytes, pin)
-        self._visible_sign_designer = None
-        self._visible_signature_properties = None
+        self._visible_sign_designer: dict[str, Any] | None = None
+        self._visible_signature_properties: dict[str, Any] | None = None
         self._late_external_signing = False
-        self._stream_cache_create_function: Callable | None = None
+        self._stream_cache_create_function: Callable[..., Any] | None = None
 
     @staticmethod
     def main(args: list[str]) -> None:
@@ -59,10 +62,10 @@ class CreateVisibleSignature(CreateSignatureBase):
     def set_late_external_signing(self, value: bool) -> None:
         self._late_external_signing = value
 
-    def get_stream_cache_create_function(self) -> Callable | None:
+    def get_stream_cache_create_function(self) -> Callable[..., Any] | None:
         return self._stream_cache_create_function
 
-    def set_stream_cache_create_function(self, stream_cache: Callable | None) -> None:
+    def set_stream_cache_create_function(self, stream_cache: Callable[..., Any] | None) -> None:
         self._stream_cache_create_function = stream_cache
 
     def set_visible_sign_designer(
@@ -127,8 +130,8 @@ class CreateVisibleSignature(CreateSignatureBase):
 
     def _sign_document(
         self,
-        document,
-        output: IO[bytes],
+        document: PDDocument,
+        output: BinaryIO,
         signature_field_name: str | None,
     ) -> None:
         access_permissions = SigUtils.get_mdp_permission(document)
@@ -141,7 +144,7 @@ class CreateVisibleSignature(CreateSignatureBase):
         signature = PDSignature()
         signature.set_filter(PDSignature.FILTER_ADOBE_PPKLITE)
         signature.set_sub_filter(PDSignature.SUBFILTER_ADBE_PKCS7_DETACHED)
-        props = self._visible_signature_properties or {}
+        props: dict[str, Any] = self._visible_signature_properties or {}
         signature.set_name(props.get("name", "Example User"))
         signature.set_location(props.get("location", ""))
         signature.set_reason(props.get("reason", "Testing"))
@@ -161,7 +164,7 @@ class CreateVisibleSignature(CreateSignatureBase):
         document.add_signature(signature, self, options)
         document.save_incremental(output)
 
-    def find_existing_signature(self, doc, sig_field_name: str):
+    def find_existing_signature(self, doc: PDDocument, sig_field_name: str) -> Any:
         """Locate an existing signature field by name (upstream private 364)."""
         for field in doc.get_document_catalog().get_acro_form().get_fields():
             if getattr(field, "get_partial_name", lambda: None)() == sig_field_name:

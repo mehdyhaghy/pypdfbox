@@ -1,7 +1,7 @@
 import contextlib
 import logging
 import zlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSNumber
 from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
@@ -18,7 +18,6 @@ from .operator_processor import MissingOperandException, OperatorProcessor
 from .pd_content_stream import PDContentStream
 
 if TYPE_CHECKING:
-    from pypdfbox.pdmodel.common.pd_rectangle import PDRectangle
     from pypdfbox.pdmodel.graphics.color import PDColor
     from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
     from pypdfbox.pdmodel.graphics.form.pd_transparency_group import (
@@ -32,9 +31,19 @@ if TYPE_CHECKING:
         PDAppearanceStream,
     )
     from pypdfbox.pdmodel.pd_page import PDPage
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
     from pypdfbox.pdmodel.pd_resources import PDResources
 
 _log = logging.getLogger(__name__)
+
+# PDFBOX-6361: streams called from other streams (forms, Type 3 glyphs) can
+# call several streams each, so the work can multiply with each level although
+# the depth is limited. The operators executed per page in streams called from
+# within such a stream are limited in proportion to the operators executed
+# above them, so that large pages still work, but a small page can't multiply
+# into an endless amount of work.
+_MIN_NESTED_OPERATORS = 10_000_000
+_NESTED_OPERATORS_PER_OPERATOR = 100
 
 
 class PDFStreamEngine:
@@ -62,6 +71,13 @@ class PDFStreamEngine:
     operand-validation and dispatch only, no state mutation.
     """
 
+    # Class-level defaults of the PDFBOX-6361 counters, for helpers driven
+    # on an instance that bypasses ``__init__``.
+    _level: int = 0
+    _operator_count: int = 0
+    _nested_operator_count: int = 0
+    _nested_operator_limit_reached: bool = False
+
     def __init__(self) -> None:
         self._operators: dict[str, OperatorProcessor] = {}
         # Initial CTM seeded by the page-renderer subclass at
@@ -84,6 +100,10 @@ class PDFStreamEngine:
         self._current_page: PDPage | None = None
         self._is_processing_page: bool = False
         self._level: int = 0
+        # PDFBOX-6361 per-page operator counters, reset by ``init_page``.
+        self._operator_count: int = 0
+        self._nested_operator_count: int = 0
+        self._nested_operator_limit_reached: bool = False
         # Graphics state stack — base engine carries an opaque sentinel
         # frame so subclasses (PDFGraphicsStreamEngine / page renderer)
         # can override :meth:`get_graphics_state` /
@@ -178,6 +198,16 @@ class PDFStreamEngine:
         # type that doesn't yet exist in pypdfbox.
         getter = getattr(page, "get_matrix", None)
         self._initial_matrix = getter() if callable(getter) else None
+        self._operator_count = 0
+        self._nested_operator_count = 0
+        self._nested_operator_limit_reached = False
+
+    def _get_nesting_level(self) -> int:
+        """The level used by the PDFBOX-6361 nested-operator limit: 0 for the
+        page, 1 for a form or Type 3 glyph called from the page, and so on.
+        The base engine uses :meth:`get_level`; a subclass that tracks form
+        and glyph nesting with its own counters overrides this."""
+        return self._level
 
     def process_stream(self, content_stream: PDContentStream) -> None:
         """Dispatch operators from any :class:`PDContentStream`.
@@ -276,6 +306,11 @@ class PDFStreamEngine:
         carries its own ``_type3_ignore_color`` gate) the flag is left
         untouched, so the two mechanisms never double-apply.
         """
+        level = self._get_nesting_level()
+        if level > 1 and self._nested_operator_limit_reached:
+            # limit reached and already logged, skip the stream without
+            # parsing it (PDFBOX-6361)
+            return
         gating = content_stream is not None
         old_should_process = self._should_process_color_operators
         if gating:
@@ -290,6 +325,27 @@ class PDFStreamEngine:
             operands: list[COSBase] = []
             for token in parser.tokens():
                 if isinstance(token, _ParserOperator):
+                    # PDFBOX-6361: count the operators of the page and of the
+                    # streams it calls, limit those of deeper nested streams.
+                    if level <= 1:
+                        self._operator_count += 1
+                    elif self._nested_operator_limit_reached:
+                        return
+                    else:
+                        self._nested_operator_count += 1
+                        if self._nested_operator_count > max(
+                            _MIN_NESTED_OPERATORS,
+                            _NESTED_OPERATORS_PER_OPERATOR * self._operator_count,
+                        ):
+                            self._nested_operator_limit_reached = True
+                            _log.error(
+                                "too many operators in nested streams on this "
+                                "page, skipping the remaining nested streams "
+                                "(%d operators, %d operators in nested streams)",
+                                self._operator_count,
+                                self._nested_operator_count - 1,
+                            )
+                            return
                     op = self._adopt_parser_operator(token)
                     if (
                         gating
@@ -731,7 +787,7 @@ class PDFStreamEngine:
         :meth:`process_stream`. Mirrors upstream's ``processForm`` which
         wraps the same dispatch with a graphics-state save/restore that
         the rendering subclass overlays."""
-        self.process_stream(form_xobject)
+        self.process_stream(cast("PDContentStream", form_xobject))
 
     def show_form(self, form: PDFormXObject) -> None:
         """Public ``Do``-XObject form entry point.
@@ -762,7 +818,7 @@ class PDFStreamEngine:
                 length = 0
             if length <= 0:
                 return
-        self.process_stream(form)
+        self.process_stream(cast("PDContentStream", form))
 
     def show_transparency_group(self, form: PDTransparencyGroup) -> None:
         """Public transparency-group entry point.
@@ -789,7 +845,7 @@ class PDFStreamEngine:
                 "No current page, call "
                 "process_child_stream(content_stream, page) instead"
             )
-        parent = self.push_resources(group)
+        parent = self.push_resources(cast("PDContentStream", group))
         saved_stack = self.save_graphics_stack()
         parent_matrix = self._initial_matrix
         # Upstream snapshots the CTM into ``initialMatrix`` so nested
@@ -804,7 +860,7 @@ class PDFStreamEngine:
             # group.get_bbox() may legitimately not be defined in cluster #2
             self.clip_to_rect(group.get_bbox())
         try:
-            self.process_stream_operators(group)
+            self.process_stream_operators(cast("PDContentStream", group))
         finally:
             self._initial_matrix = parent_matrix
             self.restore_graphics_stack(saved_stack)
@@ -881,7 +937,7 @@ class PDFStreamEngine:
         getter = getattr(annotation, "get_normal_appearance_stream", None)
         if getter is None:
             return None
-        return getter()
+        return cast("PDAppearanceStream | None", getter())
 
     def process_annotation(
         self,
@@ -913,12 +969,12 @@ class PDFStreamEngine:
         except (AttributeError, TypeError):
             return
 
-        parent = self.push_resources(appearance)
+        parent = self.push_resources(cast("PDContentStream", appearance))
         saved_stack = self.save_graphics_stack()
         parent_matrix = self._initial_matrix
         try:
             self.clip_to_rect(bbox)
-            self.process_stream_operators(appearance)
+            self.process_stream_operators(cast("PDContentStream", appearance))
         finally:
             self._initial_matrix = parent_matrix
             self.restore_graphics_stack(saved_stack)
@@ -1001,6 +1057,7 @@ class PDFStreamEngine:
         # PDRectangle), feed it the current CTM so the clip path is in
         # device space; else hand the raw rectangle through.
         ctm = getattr(gs, "current_transformation_matrix", None)
+        clip_path: object
         if ctm is not None and hasattr(rectangle, "transform"):
             try:
                 clip_path = rectangle.transform(ctm)

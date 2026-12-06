@@ -1,6 +1,7 @@
 import io
 import os
 from pathlib import Path
+from typing import cast
 
 from .random_access_read import RandomAccessRead
 
@@ -218,20 +219,22 @@ class RandomAccessReadBufferedFile(RandomAccessRead):
         index = start >> _WINDOW_PAGE_SHIFT
         offset = start & (_WINDOW_PAGE_SIZE - 1)
         end = offset + size
-        page = pages.get(index)
+        page: bytes | None = pages.get(index)
         if page is None:
-            page = self._load_page(index)
-            if page is None or page is False:
-                return page
+            loaded = self._load_page(index)
+            if loaded is None or loaded is False:
+                return loaded
+            page = cast("bytes", loaded)
         if end <= len(page):
             return page[offset:end]
         if len(page) < _WINDOW_PAGE_SIZE:
             return None
-        following = pages.get(index + 1)
+        following: bytes | None = pages.get(index + 1)
         if following is None:
-            following = self._load_page(index + 1)
-            if following is None or following is False:
-                return following
+            loaded = self._load_page(index + 1)
+            if loaded is None or loaded is False:
+                return loaded
+            following = cast("bytes", loaded)
         rest = end - _WINDOW_PAGE_SIZE
         if rest > len(following):
             return None

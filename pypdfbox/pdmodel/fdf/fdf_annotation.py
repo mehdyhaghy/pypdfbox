@@ -1,4 +1,5 @@
 import datetime as _dt
+from typing import Any
 
 from pypdfbox.cos import (
     COSArray,
@@ -405,7 +406,7 @@ class FDFAnnotation:
     # ---------- /RC rich contents ----------
 
     @staticmethod
-    def rich_contents_to_string(node: object, root: bool = False) -> str:
+    def rich_contents_to_string(node: Any, root: bool = False) -> str:
         """Serialise an XML ``rich-text`` element back to a string.
 
         Mirrors upstream private

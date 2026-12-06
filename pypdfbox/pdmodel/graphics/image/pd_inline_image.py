@@ -627,7 +627,7 @@ class PDInlineImage:
                     max(1, image.width // subsampling),
                     max(1, image.height // subsampling),
                 ),
-                Image.NEAREST,
+                Image.Resampling.NEAREST,
             )
         return image
 

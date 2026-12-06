@@ -5,7 +5,7 @@ from .pd_action_factory import PDActionFactory
 
 _E: COSName = COSName.get_pdf_name("E")
 _X: COSName = COSName.get_pdf_name("X")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _U: COSName = COSName.get_pdf_name("U")
 _FO: COSName = COSName.get_pdf_name("Fo")
 _BL: COSName = COSName.get_pdf_name("Bl")

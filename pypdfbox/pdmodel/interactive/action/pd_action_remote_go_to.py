@@ -9,7 +9,7 @@ from pypdfbox.pdmodel.interactive.documentnavigation.destination.pd_destination 
 from .open_mode import OpenMode
 from .pd_action import PDAction
 
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _F: COSName = COSName.get_pdf_name("F")
 _NEW_WINDOW: COSName = COSName.get_pdf_name("NewWindow")
 

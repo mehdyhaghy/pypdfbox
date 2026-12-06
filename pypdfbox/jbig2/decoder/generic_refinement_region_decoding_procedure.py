@@ -29,6 +29,8 @@ as a plain right shift on those already-non-negative masked values. ``short``
 casts of context bytes wrap to 16 bits via ``& 0xFFFF``.
 """
 
+from typing import TYPE_CHECKING, cast
+
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_decoder import (
     QE_DECODE,
@@ -301,11 +303,15 @@ class GenericRefinementRegionDecodingProcedure:
         return bitmap.get_pixel(x, y)
 
     def _get_reference_bit(self, x: int, y: int) -> int:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
         return self._get_pixel_safe(
             self.reference_bitmap, x - self.reference_dx, y - self.reference_dy
         )
 
     def _get_region_bit(self, x: int, y: int) -> int:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         return self._get_pixel_safe(self.region_bitmap, x, y)
 
     # Template 1 context formation — §6.3.5.6, Figure 13
@@ -327,6 +333,8 @@ class GenericRefinementRegionDecodingProcedure:
     # Template 1 — explicit decode (LTP=0 path, §6.3.5.6 step 3c)
 
     def _decode_line_explicit_t1(self, y: int, width: int) -> None:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         # Same context bits as _build_context_t1, read from per-line bit rows
         # (zero outside the bitmaps, §6.3.5.2) instead of per-pixel accessors.
         above, ref_above, ref_row, ref_below = self._t1_line_rows(y, width)
@@ -363,6 +371,8 @@ class GenericRefinementRegionDecodingProcedure:
     # TPGRPIX=1 when the 3x3 reference neighbourhood is uniform (§6.3.5.6 3d-i)
 
     def _decode_line_tpgr_t1(self, y: int, width: int) -> None:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         above, ref_above, ref_row, ref_below = self._t1_line_rows(y, width)
         reg = self.region_bitmap
         reg_bytes = reg.bitmap_bytes
@@ -417,6 +427,9 @@ class GenericRefinementRegionDecodingProcedure:
         i.e. shifted by the reference offsets). Pixels outside a bitmap are 0,
         exactly as :meth:`_get_pixel_safe` returns them.
         """
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
+            assert self.reference_bitmap is not None
         n = width + 2
         rdx = self.reference_dx
         rdy = self.reference_dy
@@ -444,6 +457,9 @@ class GenericRefinementRegionDecodingProcedure:
         delta_ref_stride: int,
         line_offset: int,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         # Offset of the reference bitmap with respect to the bitmap being
         # decoded. For example: if referenceDY = -1, y is 1 HIGHER than currY.
         current_line = line_number - self.reference_dy
@@ -502,6 +518,9 @@ class GenericRefinementRegionDecodingProcedure:
         ref_byte_index: int,
         template_formation: Template,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         ref = self.reference_bitmap
         reg = self.region_bitmap
 
@@ -606,8 +625,9 @@ class GenericRefinementRegionDecodingProcedure:
         # The inlined DECODE needs the concrete decoder / context classes; any
         # other decoder object is driven through its ``decode`` method.
         inline = type(dec) is ArithmeticDecoder and type(cx) is CX
-        cx_arr = cx._cx if inline else None
-        mps_arr = cx._mps if inline else None
+        # Only read on the ``inline`` path, where both are set.
+        cx_arr = cast("bytearray", cx._cx if inline else None)
+        mps_arr = cast("bytearray", cx._mps if inline else None)
         qe_table = QE_DECODE
         renorm_shifts = RENORM_SHIFTS
         a = dec.a if inline else 0
@@ -773,6 +793,9 @@ class GenericRefinementRegionDecodingProcedure:
         padded_width: int,
         delta_ref_stride: int,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         # Offset of the reference bitmap with respect to the bitmap being
         # decoded. For example: if grReferenceDY = -1, y is 1 HIGHER than currY.
         current_line = line_number - self.reference_dy
@@ -819,6 +842,9 @@ class GenericRefinementRegionDecodingProcedure:
         current_line: int,
         ref_byte_index: int,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         ref = self.reference_bitmap
         reg = self.region_bitmap
 
@@ -955,6 +981,9 @@ class GenericRefinementRegionDecodingProcedure:
         current_line: int,
         ref_byte_index: int,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         # Unreachable in upstream and in this port: the optimized template-1
         # typical-prediction byte-blit (GenericRefinementRegionDecodingProcedure.java
         # decodeTypicalPredictedLineTemplate1). run() dispatches template-1 TPGR
@@ -1087,6 +1116,12 @@ class GenericRefinementRegionDecodingProcedure:
     def _override_at_template0(
         self, context: int, x: int, y: int, result: int, minor_x: int
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gr_at_override is not None
+            assert self.gr_at_x is not None
+            assert self.gr_at_y is not None
+            assert self.reference_bitmap is not None
+            assert self.region_bitmap is not None
         if self.gr_at_override[0]:
             context &= 0xFFF7
             if self.gr_at_y[0] == 0 and self.gr_at_x[0] >= -minor_x:

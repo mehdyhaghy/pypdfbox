@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -16,6 +16,9 @@ from pypdfbox.io.io_utils import close_quietly
 
 if TYPE_CHECKING:
     from pypdfbox.io import MemoryUsageSetting
+    from pypdfbox.pdmodel.interactive.annotation.pd_annotation_popup import (
+        PDAnnotationPopup,
+    )
     from pypdfbox.pdmodel.pd_document import PDDocument
     from pypdfbox.pdmodel.pd_page import PDPage
 
@@ -166,6 +169,14 @@ class Splitter:
         self._annot_dict_maps: list[dict[int, COSDictionary]] = []
         # structDictMap: {id(source structure dict): clone}, per chunk.
         self._struct_dict_map: dict[int, COSDictionary] = {}
+        # KCloner ``arrayClones`` / ``dictionariesWithoutClone``
+        # (PDFBOX-6391), per chunk: keyed by the ids of (source, destination
+        # parent, current page dict); each value pins those three objects so
+        # an id cannot be recycled while the entry lives. ``arrayClones``
+        # holds the clone (``None`` while the array is being cloned, i.e. for
+        # a cycle), so a shared array is cloned only once per context.
+        self._k_array_clones: dict[tuple[int, int, int], list[Any]] = {}
+        self._k_dicts_without_clone: dict[tuple[int, int, int], tuple[Any, ...]] = {}
         # idSet / roleSet: reset for every destination document
         # (PDFBOX-6283).
         self._id_set: set[str] = set()
@@ -437,6 +448,8 @@ class Splitter:
             self._page_dict_map = {}
             self._page_to_doc_num_map = {}
             self._struct_dict_map = {}
+            self._k_array_clones = {}
+            self._k_dicts_without_clone = {}
             self._annot_dict_maps = []
             self._annot_dict_map = {}
             self._dest_to_fix = []
@@ -895,7 +908,7 @@ class Splitter:
                             cloned_action_dict = _shallow_copy(
                                 action.get_cos_object()
                             )
-                            dst_action = PDActionFactory.create_action(
+                            dst_action: Any = PDActionFactory.create_action(
                                 cloned_action_dict
                             )
                             dst_action.set_destination(dst_destination)
@@ -932,10 +945,11 @@ class Splitter:
                             list(popup_dict.entry_set())
                         )
                         self._annot_dict_map[id(popup_dict)] = cloned_popup_dict
-                        annotation_popup_clone = PDAnnotation.create_annotation(
-                            cloned_popup_dict
+                        annotation_popup_clone = cast(
+                            "PDAnnotationPopup",
+                            PDAnnotation.create_annotation(cloned_popup_dict),
                         )
-                        annotation_popup_clone.set_parent(annotation)
+                        annotation_popup_clone.set_parent(cast("Any", annotation))
                         annotation.set_popup(annotation_popup_clone)
                         if annotation_popup_clone.get_page() is not None:
                             annotation_popup_clone.set_page(imported)
@@ -1079,7 +1093,8 @@ class Splitter:
         snapshotted by :meth:`_ensure_chunk_page_ids`."""
         if page_tree is self._chunk_page_tree:
             return id(page_dict) in self._chunk_page_ids
-        return page_tree.index_of(page_dict) >= 0
+        found: bool = page_tree.index_of(page_dict) >= 0
+        return found
 
     # ---------- structure-tree cloning ----------
 
@@ -1099,6 +1114,9 @@ class Splitter:
             return
 
         self._struct_dict_map = {}
+        # a new KCloner per destination document
+        self._k_array_clones = {}
+        self._k_dicts_without_clone = {}
 
         dst_struct_root = PDStructureTreeRoot()
         dst_struct_root_cos = dst_struct_root.get_cos_object()
@@ -1173,6 +1191,7 @@ class Splitter:
         src_dict = src_root.get_cos_object().get_dictionary_object(_CLASS_MAP)
         dst_dict = COSDictionary()
         if isinstance(src_dict, COSDictionary):
+            value: COSBase | None
             for key, value in src_dict.entry_set():
                 if isinstance(value, COSObject):
                     value = value.get_object()
@@ -1214,7 +1233,15 @@ class Splitter:
         current_page_dict: COSDictionary | None,
         page_tree: Any,
     ) -> COSBase | None:
+        key = (id(src), id(dst_parent), id(current_page_dict))
+        memo = self._k_array_clones.get(key)
+        if memo is not None:
+            # None while the array is being cloned, i.e. for a cycle
+            return cast("COSBase | None", memo[3])
+        memo = [src, dst_parent, current_page_dict, None]
+        self._k_array_clones[key] = memo
         dst = COSArray()
+        entry: COSBase | None
         for i in range(src.size()):
             entry = src.get(i)
             if isinstance(entry, COSObject):
@@ -1226,7 +1253,9 @@ class Splitter:
             # document
             if cloned is not None:
                 dst.add(cloned)
-        return dst if dst.size() > 0 else None
+        clone = dst if dst.size() > 0 else None
+        memo[3] = clone
+        return clone
 
     def _k_node_info(self, src: COSDictionary) -> list[Any]:
         """Return ``[src, /Pg, /K, /Type, ...]`` for a source structure
@@ -1258,6 +1287,9 @@ class Splitter:
         existing = self._struct_dict_map.get(id(src))
         if existing is not None:
             return existing
+        clone_key = (id(src), id(dst_parent), id(current_page_dict))
+        if clone_key in self._k_dicts_without_clone:
+            return None
 
         info = self._k_node_info(src)
         # Subtree skip (see _build_k_skip_info): with no in-chunk page above
@@ -1291,12 +1323,22 @@ class Splitter:
         if cloned_kid is None and kid is not None:
             # kids array wasn't empty, but is empty now => ignore
             self._struct_dict_map.pop(id(src), None)
+            self._k_dicts_without_clone[clone_key] = (
+                src,
+                dst_parent,
+                current_page_dict,
+            )
             return None
 
         # removes orphan nodes: if no parent page and no page here and no
         # kids, assume this is an orphan
         if dst_page_dict is None and cloned_kid is None and current_page_dict is None:
             self._struct_dict_map.pop(id(src), None)
+            self._k_dicts_without_clone[clone_key] = (
+                src,
+                dst_parent,
+                current_page_dict,
+            )
             return None
 
         dst.set_item(_K, cloned_kid)
@@ -1607,7 +1649,8 @@ class Splitter:
     def _get_id_tree_as_map(node: Any) -> dict[str, Any]:
         """Flatten an ID name tree. Mirrors upstream ``getTreeAsMap`` on the
         source ``/IDTree``."""
-        return node.get_tree_as_map()
+        tree: dict[str, Any] = node.get_tree_as_map()
+        return tree
 
     # ---------- resource walking ----------
 

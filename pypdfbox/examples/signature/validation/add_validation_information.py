@@ -6,8 +6,10 @@ is large; here we provide the public entry point + the supporting bag
 classes so callers can drive the flow programmatically.
 """
 
+import datetime as _dt
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos.cos_array import COSArray
 from pypdfbox.cos.cos_dictionary import COSDictionary
@@ -17,6 +19,14 @@ from pypdfbox.examples.signature.validation.cert_information_collector import (
     CertInformationCollector,
 )
 
+if TYPE_CHECKING:
+    from pypdfbox.cos.cos_stream import COSStream
+    from pypdfbox.examples.signature.validation.cert_signature_information import (
+        CertSignatureInformation,
+    )
+    from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
+    from pypdfbox.pdmodel.pd_document import PDDocument
+
 LOG = logging.getLogger(__name__)
 
 
@@ -25,11 +35,11 @@ class AddValidationInformation:
 
     def __init__(self) -> None:
         self._cert_information_collector = CertInformationCollector()
-        self._cert_info = None
-        self._foundRevocationInformation: set = set()
-        self._signDate = None
-        self._correspondingOCSPs: list = []
-        self._correspondingCRLs: list = []
+        self._cert_info: CertSignatureInformation | None = None
+        self._foundRevocationInformation: set[Any] = set()
+        self._signDate: _dt.datetime | None = None
+        self._correspondingOCSPs: list[Any] = []
+        self._correspondingCRLs: list[Any] = []
 
     @staticmethod
     def main(args: list[str]) -> None:
@@ -50,8 +60,8 @@ class AddValidationInformation:
 
     @staticmethod
     def get_or_create_dictionary_entry(
-        clazz, parent, key: str,
-    ):
+        clazz: Any, parent: Any, key: str,
+    ) -> Any:
         """Mirrors ``getOrCreateDictionaryEntry`` (upstream line 211).
 
         Returns the existing entry under ``parent[key]`` if it is an instance
@@ -70,13 +80,13 @@ class AddValidationInformation:
         parent.set_item(cos_key, entry)
         return entry
 
-    def add_revocation_data_recursive(self, cert_info, max_chain_depth: int = 5) -> None:
+    def add_revocation_data_recursive(self, cert_info: Any, max_chain_depth: int = 5) -> None:
         """Walk a cert chain and harvest revocation data (upstream private)."""
 
-    def add_ocsp_data(self, cert_info) -> None:
+    def add_ocsp_data(self, cert_info: Any) -> None:
         """Fetch and embed OCSP data for ``cert_info`` (upstream private)."""
 
-    def add_crl_revocation_info(self, cert_info) -> None:
+    def add_crl_revocation_info(self, cert_info: Any) -> None:
         """Fetch and embed CRL data for ``cert_info`` (upstream private)."""
 
     def fetch_data_url(self, url: str) -> bytes:
@@ -95,26 +105,26 @@ class AddValidationInformation:
 
         return COSDictionary()
 
-    def do_validation(self, filename: str, output) -> None:
+    def do_validation(self, filename: str, output: Any) -> None:
         """Drive the validation flow (upstream 146)."""
 
-    def add_revocation_data(self, cert_info) -> None:
+    def add_revocation_data(self, cert_info: Any) -> None:
         """Top-level revocation harvest (upstream 249)."""
 
-    def fetch_ocsp_data(self, cert_info) -> bool:
+    def fetch_ocsp_data(self, cert_info: Any) -> bool:
         """Fetch OCSP data, returns True on success (upstream 321)."""
         return False
 
-    def fetch_crl_data(self, cert_info) -> None:
+    def fetch_crl_data(self, cert_info: Any) -> None:
         """Fetch CRL data (upstream 346)."""
 
-    def update_vri(self, cert_info, vri) -> None:
+    def update_vri(self, cert_info: Any, vri: Any) -> None:
         """Populate the VRI block for one signature (upstream 520)."""
 
     def add_all_certs_to_cert_array(self) -> None:
         """Add every cert from the collector into the /Certs array (upstream 572)."""
 
-    def write_data_to_stream(self, data: bytes):
+    def write_data_to_stream(self, data: bytes) -> COSStream:
         """Wrap ``data`` in a COSStream (upstream 599)."""
         from pypdfbox.cos.cos_stream import COSStream
 
@@ -123,7 +133,7 @@ class AddValidationInformation:
             out.write(data)
         return stream
 
-    def add_extensions(self, catalog) -> None:
+    def add_extensions(self, catalog: Any) -> None:
         """Set the catalog ``/Extensions`` dict for PAdES (upstream 615)."""
 
     def validate_signature(
@@ -149,7 +159,7 @@ class AddValidationInformation:
             with out_path.open("wb") as out:
                 document.save_incremental(out)
 
-    def _do_validation(self, document, signature) -> None:
+    def _do_validation(self, document: PDDocument, signature: PDSignature) -> None:
         """Populate the catalog ``/DSS`` dict with certs / OCSPs / CRLs."""
         if self._cert_info is None:
             return
@@ -170,7 +180,7 @@ class AddValidationInformation:
             certs_array.add(cert_stream)
         dss.set_item(COSName.get_pdf_name("Certs"), certs_array)
 
-    def _create_stream(self, document, payload: bytes):
+    def _create_stream(self, document: PDDocument, payload: bytes) -> COSStream:
         """Create a new COS stream embedded in ``document`` for ``payload``."""
         from pypdfbox.cos.cos_stream import COSStream
 

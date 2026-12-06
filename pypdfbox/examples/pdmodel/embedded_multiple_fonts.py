@@ -19,7 +19,7 @@ independently of the demo's I/O.
 
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.fontbox.ttf.true_type_collection import TrueTypeCollection
@@ -117,7 +117,7 @@ class EmbeddedMultipleFonts:
         documented there.
         """
         with PDDocument() as doc:
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
 
             # Slot 0 — always a simple font (upstream line 59).
@@ -207,7 +207,7 @@ class EmbeddedMultipleFonts:
         name = GlyphList.get_adobe_glyph_list().code_point_to_name(unicode)
         if name == ".notdef":
             return False
-        return WinAnsiEncoding.INSTANCE.contains(name)
+        return WinAnsiEncoding.INSTANCE.contains(cast("str", name))
 
 
 if __name__ == "__main__":  # pragma: no cover — CLI parity only.

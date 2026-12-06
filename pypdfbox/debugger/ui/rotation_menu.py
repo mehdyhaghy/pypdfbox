@@ -35,7 +35,7 @@ class RotationMenu(MenuBase):
 
     _instance: ClassVar[RotationMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -44,7 +44,7 @@ class RotationMenu(MenuBase):
         self._master = master
         self.set_menu(self.create_rotation_menu())
 
-    def create_rotation_menu(self) -> tk.Menu:  # type: ignore[name-defined]
+    def create_rotation_menu(self) -> tk.Menu:
         """Build and return the rotation radio-group menu.
 
         Mirrors upstream ``RotationMenu.createRotationMenu``. The four
@@ -70,7 +70,7 @@ class RotationMenu(MenuBase):
     # ------------------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> RotationMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> RotationMenu:
         if cls._instance is None:
             cls._instance = cls(master=master)
         return cls._instance

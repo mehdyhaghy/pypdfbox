@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSFloat, COSInteger, COSName
 
@@ -19,12 +19,12 @@ if TYPE_CHECKING:
 
 _TITLE: COSName = COSName.get_pdf_name("Title")
 _DEST: COSName = COSName.get_pdf_name("Dest")
-_A: COSName = COSName.A  # type: ignore[attr-defined]
-_C: COSName = COSName.C  # type: ignore[attr-defined]
+_A: COSName = COSName.A
+_C: COSName = COSName.C
 _F: COSName = COSName.get_pdf_name("F")
-_COUNT: COSName = COSName.COUNT  # type: ignore[attr-defined]
+_COUNT: COSName = COSName.COUNT
 _NEXT: COSName = COSName.get_pdf_name("Next")
-_PREV: COSName = COSName.PREV  # type: ignore[attr-defined]
+_PREV: COSName = COSName.PREV
 _SE: COSName = COSName.get_pdf_name("SE")
 
 
@@ -345,7 +345,10 @@ class PDOutlineItem(PDOutlineNode):
             return
         self._dictionary.set_item(
             _SE,
-            elem.get_cos_object() if hasattr(elem, "get_cos_object") else elem,
+            cast(
+                "COSBase | None",
+                elem.get_cos_object() if hasattr(elem, "get_cos_object") else elem,
+            ),
         )
 
     def has_structure_element(self) -> bool:

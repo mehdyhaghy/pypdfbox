@@ -11,7 +11,9 @@ import argparse
 import contextlib
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from pypdfbox.cos import COSDocument
 from pypdfbox.loader import Loader
@@ -23,7 +25,7 @@ from pypdfbox.tools.imageio.image_io_util import ImageIOUtil
 
 
 @contextlib.contextmanager
-def _open_doc(infile, password):
+def _open_doc(infile: Any, password: str | None) -> Iterator[PDDocument]:
     """Open ``infile`` and yield a :class:`PDDocument`. See
     :func:`pypdfbox.tools.extract_text._open_doc`."""
     result = Loader.load_pdf(infile, password)
@@ -140,7 +142,7 @@ class PDFToImage:
         return 0
 
     @staticmethod
-    def change_crop_box(document, a: float, b: float, c: float, d: float) -> None:
+    def change_crop_box(document: PDDocument, a: float, b: float, c: float, d: float) -> None:
         """Mirror of upstream private static ``changeCropBox``."""
         for page in document.get_pages():
             rect = PDRectangle()

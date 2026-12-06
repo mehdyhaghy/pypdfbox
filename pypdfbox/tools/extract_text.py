@@ -15,6 +15,7 @@ import contextlib
 import math
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, Any
 
@@ -29,7 +30,7 @@ STD_ENCODING = "UTF-8"
 
 
 @contextlib.contextmanager
-def _open_doc(infile, password):
+def _open_doc(infile: Any, password: str | None) -> Iterator[PDDocument]:
     """Open ``infile`` and yield a :class:`PDDocument`.
 
     ``Loader.load_pdf`` returns a low-level :class:`COSDocument` (mirrors
@@ -199,6 +200,7 @@ class ExtractText:
                         output.write(f"PDF file: {self.infile}\n")
                     if self.debug:
                         sys.stderr.write(f"Writing to {self.outfile}\n")
+                    stripper: PDFTextStripper
                     if self.to_html:
                         stripper = PDFText2HTML()
                         stripper.set_sort_by_position(self.sort)
@@ -240,7 +242,7 @@ class ExtractText:
             return 4
         return 0
 
-    def create_output_writer(self) -> IO[str]:
+    def create_output_writer(self) -> IO[str] | _ConsoleWriter:
         """Mirror of upstream private ``createOutputWriter``."""
         if self.to_console:
             return _ConsoleWriter()
@@ -255,7 +257,7 @@ class ExtractText:
         end_page: int,
         stripper: PDFTextStripper,
         document: Any,
-        output: IO[str],
+        output: IO[str] | _ConsoleWriter,
         rotation_magic: bool,
         always_next: bool,
     ) -> None:

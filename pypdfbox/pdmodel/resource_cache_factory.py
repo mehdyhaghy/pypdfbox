@@ -1,5 +1,5 @@
 from .default_resource_cache_create_impl import DefaultResourceCacheCreateImpl
-from .resource_cache import ResourceCache
+from .pd_resource_cache import PDResourceCache
 from .resource_cache_create_function import ResourceCacheCreateFunction
 
 
@@ -37,7 +37,7 @@ class ResourceCacheFactory:
         return cls._resource_cache_create_function
 
     @classmethod
-    def create_resource_cache(cls) -> ResourceCache | None:
+    def create_resource_cache(cls) -> PDResourceCache | None:
         """Build a new :class:`ResourceCache` via the active factory
         function, or return ``None`` when caching is disabled.
 

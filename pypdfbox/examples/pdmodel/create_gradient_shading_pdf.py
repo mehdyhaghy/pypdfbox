@@ -8,6 +8,7 @@ triangle-mesh shading whose vertex stream is built by hand.
 import io
 import struct
 import sys
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.common.function.pd_function_type2 import PDFunctionType2
@@ -19,6 +20,9 @@ from pypdfbox.pdmodel.graphics.shading.pd_shading_type4 import PDShadingType4
 from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_page_content_stream import AppendMode, PDPageContentStream
+
+if TYPE_CHECKING:
+    from pypdfbox.cos import COSStream
 
 
 def _cos_float_array(values: list[float]) -> COSArray:
@@ -131,7 +135,7 @@ class CreateGradientShadingPDF:
             # bytes round-trip verbatim through the saved PDF (matches the
             # ``compress=false`` posture of the upstream content stream).
             mesh_bytes = _gouraud_vertex_stream()
-            cos_stream = gouraud_shading.get_cos_object()
+            cos_stream = cast("COSStream", gouraud_shading.get_cos_object())
             cos_stream.set_raw_data(mesh_bytes)
 
             # Paint all three shadings onto the page.

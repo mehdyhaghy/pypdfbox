@@ -16,7 +16,7 @@ import logging
 import unicodedata
 from collections import deque
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from .content_stream_for_glyph_layout_interface import (
     ContentStreamForGlyphLayoutInterface,
@@ -531,7 +531,7 @@ class PDAbstractContentStream(ContentStreamForGlyphLayoutInterface):
         self.write("] ")
         self.write_operator("TJ")
 
-    def show_text_internal(self, text: str | bytes) -> None:
+    def show_text_internal(self, text: str | bytes | bytearray) -> None:
         """Output a string using the correct encoding and subsetting.
 
         Mirrors the protected ``showTextInternal`` (Java lines 279-329):
@@ -883,7 +883,7 @@ class PDAbstractContentStream(ContentStreamForGlyphLayoutInterface):
         # PDPropertyList branch — emit the resource reference.
         if self._resources is not None:
             self.write_operand(cos_tag)
-            self.write_operand(self._resources.add_property_list(param))
+            self.write_operand(cast("Any", self._resources).add_property_list(param))
         else:
             self.write_operand(cos_tag)
         self.write_operator("BDC")
@@ -909,13 +909,13 @@ class PDAbstractContentStream(ContentStreamForGlyphLayoutInterface):
         cos_tag = tag if isinstance(tag, COSName) else COSName.get_pdf_name(str(tag))
         self.write_operand(cos_tag)
         if self._resources is not None:
-            self.write_operand(self._resources.add_property_list(property_list))
+            self.write_operand(cast("Any", self._resources).add_property_list(property_list))
         self.write_operator("DP")
 
     def set_graphics_state_parameters(self, state: Any) -> None:
         """Emit ``gs``. Mirrors ``setGraphicsStateParameters`` (Java line 1413)."""
         if self._resources is not None:
-            self.write_operand(self._resources.add_ext_g_state(state))
+            self.write_operand(cast("Any", self._resources).add_ext_g_state(state))
         self.write_operator("gs")
 
     def add_comment(self, comment: str) -> None:

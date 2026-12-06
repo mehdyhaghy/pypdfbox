@@ -26,7 +26,7 @@ class GlyphsAndPositions:
     the ``Object[]`` upstream builds.
     """
 
-    class GlyphSubList(list):
+    class GlyphSubList(list[Any]):
         """Sublist to store adjacent glyphs.
 
         Mirrors upstream's ``public static class GlyphSubList extends

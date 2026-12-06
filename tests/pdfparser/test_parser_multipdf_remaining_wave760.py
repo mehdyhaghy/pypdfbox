@@ -49,13 +49,16 @@ def test_stream_parser_returns_none_when_peek_reports_eof() -> None:
 
 
 def test_inline_image_data_reader_breaks_when_first_byte_is_eof() -> None:
+    # PDFBOX-6351: upstream writes the two look-behind bytes on a premature
+    # EOF; both are EOF (-1) here and ``ByteArrayOutputStream.write`` keeps
+    # their low 8 bits.
     parser = stream_parser(b"ID")
 
     op = parser.parse_next_token()
 
     assert op is not None
     assert op.get_name() == "ID"
-    assert op.get_image_data() == b""
+    assert op.get_image_data() == b"\xff\xff"
 
 
 def test_has_no_following_bin_data_accepts_empty_probe_at_eof() -> None:

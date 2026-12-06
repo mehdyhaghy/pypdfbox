@@ -18,6 +18,8 @@ class EndOfStripe(SegmentData):
         self.line_number = 0
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.line_number = int(self.sub_input_stream.read_bits(32) & 0xFFFFFFFF)
 
     def init(self, header: SegmentHeader, sis: SubInputStream) -> None:

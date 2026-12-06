@@ -1,9 +1,8 @@
 """Tests for ``ImportFDF`` workaround documentation (Wave 1285).
 
-The bare-``TODO`` was replaced with a comment that documents why the
-``/NeedAppearances`` toggle still has to be set. These tests pin the
-behaviour (the toggle still flips) and make sure the source file no
-longer carries a literal ``# TODO`` marker."""
+Upstream dropped the ``/NeedAppearances`` toggle in PDFBOX-6376. These
+tests pin that the toggle is no longer set and that the source file no
+longer carries the legacy ``# TODO`` marker."""
 
 from pathlib import Path
 
@@ -42,14 +41,14 @@ class _FakeDoc:
         return self._cat
 
 
-def test_import_fdf_sets_need_appearances() -> None:
+def test_import_fdf_does_not_set_need_appearances() -> None:
     form = _FakeAcroForm()
     doc = _FakeDoc(form)
     fdf = object()
     ImportFDF().import_fdf(doc, fdf)
     assert form.cached is True
     assert form.imported is fdf
-    assert form.need_appearances is True
+    assert form.need_appearances is None
 
 
 def test_import_fdf_no_acroform_short_circuits() -> None:

@@ -2,7 +2,7 @@ import io
 import threading
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .cmap_table import CmapTable
 from .control_value_program_table import ControlValueProgramTable
@@ -150,6 +150,10 @@ class TrueTypeFont:
         from fontTools import ttLib  # type: ignore[import-untyped]
 
         self._tt: Any = ttLib.TTFont(io.BytesIO(raw), lazy=True)
+        # PDFBOX-6370: a crafted cmap mustn't stall fontTools' glyph naming
+        from ._cmap_limits import install_glyph_name_guard
+
+        install_glyph_name_guard(self._tt)
         # Populated lazily on first access; cached because each call into
         # fontTools re-resolves the underlying table object.
         self._head: HeaderTable | None = None
@@ -160,6 +164,8 @@ class TrueTypeFont:
         self._vmtx: VerticalMetricsTable | None = None
         self._cmap_subtable: CmapSubtable | None = None
         self._cmap_resolved: bool = False
+        self._limited_cmap: CmapTable | None = None
+        self._limited_cmap_resolved: bool = False
         self._advance_widths: list[int] | None = None
         self._table_map: dict[str, TTFTable] | None = None
         self._glyph_table: GlyphTable | None = None
@@ -313,6 +319,10 @@ class TrueTypeFont:
         call is a no-op when the font lacks ``tag``.
         """
         if tag not in self.get_table_map():
+            return
+        if tag == NamingTable.TAG:
+            if out_headers is not None:
+                self._read_naming_headers(out_headers)
             return
         # Best-effort projection: surface the most-frequently-consumed
         # head / hhea / OS-2 / post fields onto the supplied DTO. The
@@ -703,7 +713,7 @@ class TrueTypeFont:
 
     # ---------- hinting tables (cvt / fpgm / prep / gasp) --------------
 
-    def _get_hinting_table(self, table_class: type[TTFTable]) -> Any:
+    def _get_hinting_table[T: TTFTable](self, table_class: type[T]) -> T | None:
         """Return the typed hinting table for ``table_class.TAG`` or ``None``.
 
         Mirrors upstream ``getTable(String)`` for the four hinting tables:
@@ -1072,7 +1082,6 @@ class TrueTypeFont:
         if "cmap" not in self._tt:
             self._cmap_subtable = None
             return None
-        cmap_table = self._tt["cmap"]
         preferred = (
             (
                 CmapTable.PLATFORM_UNICODE,
@@ -1099,6 +1108,16 @@ class TrueTypeFont:
                 CmapTable.ENCODING_UNICODE_1_1,
             ),
         )
+        limited = self._read_limited_cmap()
+        if limited is not None:
+            for platform_id, platform_encoding_id in preferred:
+                subtable = limited.get_subtable(platform_id, platform_encoding_id)
+                if subtable is not None:
+                    self._cmap_subtable = subtable
+                    return subtable
+            self._cmap_subtable = None
+            return None
+        cmap_table = self._tt["cmap"]
         chosen = None
         for platform_id, platform_encoding_id in preferred:
             chosen = cmap_table.getcmap(platform_id, platform_encoding_id)
@@ -1130,6 +1149,20 @@ class TrueTypeFont:
         self._cmap_subtable = view
         return view
 
+    def _read_limited_cmap(self) -> CmapTable | None:
+        """PDFBOX-6370: the ``cmap`` table read by the ported readers, which
+        stop at the mapping limit, when one of its subtables has more
+        mappings than there are codes; ``None`` otherwise, then fontTools
+        reads the table. The result is cached."""
+        # getattr: test doubles built with object.__new__ skip __init__
+        if getattr(self, "_limited_cmap_resolved", False):
+            return getattr(self, "_limited_cmap", None)
+        from ._cmap_limits import limited_cmap_table
+
+        self._limited_cmap = limited_cmap_table(self._tt)
+        self._limited_cmap_resolved = True
+        return self._limited_cmap
+
     def get_cmap(self) -> CmapSubtable | None:
         """Alias for :meth:`get_unicode_cmap_subtable`.
 
@@ -1160,8 +1193,11 @@ class TrueTypeFont:
         if cmap is not None and self._enabled_gsub_features:
             gsub_table = self.get_gsub()
             if gsub_table is not None:
-                return _SubstitutingCmapLookup(
-                    cmap, gsub_table, tuple(self._enabled_gsub_features)
+                return cast(
+                    "CmapLookup",
+                    _SubstitutingCmapLookup(
+                        cmap, gsub_table, tuple(self._enabled_gsub_features)
+                    ),
                 )
         return cmap
 
@@ -1190,6 +1226,9 @@ class TrueTypeFont:
             msg = "The TrueType font does not contain a Unicode cmap"
             raise OSError(msg)
         # Non-strict fallback: return the first cmap subtable available.
+        limited = self._read_limited_cmap()
+        if limited is not None:
+            return limited.get_cmaps()[0] if limited.get_cmaps() else None
         cmap_table = self._tt["cmap"]
         subtables = list(getattr(cmap_table, "tables", []) or [])
         if not subtables:  # pragma: no cover - parser rejects fonts w/o cmap
@@ -1233,7 +1272,7 @@ class TrueTypeFont:
         result = get_data()
         if result is None:
             return GsubData.NO_DATA_FOUND
-        return result  # pragma: no cover - corpus fonts lack GSUB tables
+        return cast("GsubData", result)  # pragma: no cover - corpus fonts lack GSUB tables
 
     def name_to_gid(self, name: str) -> int:
         """Return the GID for a PostScript glyph name (0 / ``.notdef`` if unknown).
@@ -1260,7 +1299,7 @@ class TrueTypeFont:
         except AttributeError:
             pass
         else:
-            psn = getattr(self, "_post_script_names", None)
+            psn: dict[str, int] | None = getattr(self, "_post_script_names", None)
             if psn:
                 gid = psn.get(name)
                 if gid is not None and gid > 0:
@@ -1311,7 +1350,9 @@ class TrueTypeFont:
         post = self.get_post_script()
         names = post.get_glyph_names() if post is not None else None
         if names:
-            self._post_script_names = {n: i for i, n in enumerate(names)}
+            self._post_script_names = cast(
+                "dict[str, int]", {n: i for i, n in enumerate(names)}
+            )
         else:
             self._post_script_names = {}
 
@@ -1393,6 +1434,33 @@ class TrueTypeFont:
         self._data.seek(nt.get_offset())
         nt.read(self, self._data)
         return nt
+
+    def _read_naming_headers(self, out_headers: Any) -> None:
+        """Headers-only ``name`` read: upstream ``readTableHeaders`` with
+        ``NamingTable#readHeaders``, which decodes only the records
+        :meth:`NamingTable.is_useful_for_only_headers` keeps. Read errors
+        propagate like upstream's ``IOException``. A reader-less in-memory
+        font falls back to the fontTools projection."""
+        reader = getattr(self._tt, "reader", None)
+        tables = getattr(reader, "tables", None) if reader is not None else None
+        entry = tables.get("name") if tables is not None else None
+        if entry is None or self._data is None:
+            naming = self.get_naming()
+            if naming is not None:
+                out_headers.set_name(naming.get_post_script_name())
+                out_headers.set_font_family(
+                    naming.get_font_family(), naming.get_font_sub_family()
+                )
+            return
+        nt = NamingTable()
+        nt.set_tag(NamingTable.TAG)
+        nt.set_check_sum(int(entry.checkSum))
+        nt.set_offset(int(entry.offset))
+        nt.set_length(int(entry.length))
+        current_position = self._data.get_current_position()
+        self._data.seek(nt.get_offset())
+        nt.read_headers(self, self._data, out_headers)
+        self._data.seek(current_position)
 
     def _project_naming_from_fonttools(self) -> NamingTable:
         """Legacy fallback: rebuild the naming table from fontTools records.

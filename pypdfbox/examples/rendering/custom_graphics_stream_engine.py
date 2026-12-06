@@ -9,7 +9,7 @@ example reads identically to a PDFBox user.
 
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.contentstream.pdf_graphics_stream_engine import (
     PDFGraphicsStreamEngine,
@@ -44,8 +44,8 @@ class CustomGraphicsStreamEngine(PDFGraphicsStreamEngine):
 
     def run(self) -> None:
         """Process the current page and any annotations (line 75)."""
-        self.process_page(self.get_page())
-        for annotation in self.get_page().get_annotations():
+        self.process_page(cast("PDPage", self.get_page()))
+        for annotation in cast("PDPage", self.get_page()).get_annotations():
             self.show_annotation(annotation)
 
     def append_rectangle(
@@ -114,7 +114,7 @@ class CustomGraphicsStreamEngine(PDFGraphicsStreamEngine):
     def show_text_string(self, string: bytes) -> None:
         sys.stdout.write('showTextString "')
         try:
-            super_method = super().show_text_string  # type: ignore[attr-defined]
+            super_method = super().show_text_string
         except AttributeError:
             super_method = None
         if super_method is not None:
@@ -124,7 +124,7 @@ class CustomGraphicsStreamEngine(PDFGraphicsStreamEngine):
     def show_text_strings(self, array: COSArray) -> None:
         sys.stdout.write('showTextStrings "')
         try:
-            super_method = super().show_text_strings  # type: ignore[attr-defined]
+            super_method = super().show_text_strings
         except AttributeError:
             super_method = None
         if super_method is not None:
@@ -140,7 +140,7 @@ class CustomGraphicsStreamEngine(PDFGraphicsStreamEngine):
     ) -> None:
         sys.stdout.write(f"showGlyph {code}")
         try:
-            super_method = super().show_glyph  # type: ignore[attr-defined]
+            super_method = super().show_glyph
         except AttributeError:
             super_method = None
         if super_method is not None:

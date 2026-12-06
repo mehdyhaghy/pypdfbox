@@ -223,7 +223,7 @@ class PDShadingType6(PDMeshBasedShadingType):
             )
         return {"kind": "coons", "points": pts, "color": cols}
 
-    def get_bounds(self, xform: Any = None, matrix: Any = None) -> Any:
+    def get_bounds(self, xform: Any = None, matrix: Any = None) -> Any:  # type: ignore[override]
         """Return the bounding rectangle of this shading's mesh, or ``None``
         when the bounds cannot be computed. Mirrors upstream
         ``PDShadingType6.getBounds(AffineTransform, Matrix)`` (line 62)

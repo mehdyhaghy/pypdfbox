@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -21,7 +21,7 @@ _S: COSName = COSName.get_pdf_name("S")
 _P: COSName = COSName.get_pdf_name("P")
 _ID: COSName = COSName.get_pdf_name("ID")
 _R: COSName = COSName.get_pdf_name("R")
-_T: COSName = COSName.T  # type: ignore[attr-defined]
+_T: COSName = COSName.T
 _LANG: COSName = COSName.get_pdf_name("Lang")
 _ALT: COSName = COSName.get_pdf_name("Alt")
 _E: COSName = COSName.get_pdf_name("E")
@@ -29,7 +29,7 @@ _ACTUAL_TEXT: COSName = COSName.get_pdf_name("ActualText")
 _A: COSName = COSName.get_pdf_name("A")
 _C: COSName = COSName.get_pdf_name("C")
 _PG: COSName = COSName.get_pdf_name("Pg")
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _ROLE_MAP: COSName = COSName.get_pdf_name("RoleMap")
 
 _STRUCT_ELEM_NAME: str = "StructElem"
@@ -1111,7 +1111,7 @@ class PDStructureElement(PDStructureNode):
                         a.set(i + 1, COSInteger.get(self.get_revision_number()))
         else:
             array = COSArray()
-            array.add(a)
+            array.add(cast("COSBase", a))
             array.add(COSInteger.get(self.get_revision_number()))
             self._dictionary.set_item(_A, array)
 
@@ -1181,7 +1181,7 @@ class PDStructureElement(PDStructureNode):
                         c.set(i + 1, COSInteger.get(self.get_revision_number()))
         elif name == c:
             array = COSArray()
-            array.add(c)
+            array.add(cast("COSBase", c))
             array.add(COSInteger.get(self.get_revision_number()))
             self._dictionary.set_item(_C, array)
 

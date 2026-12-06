@@ -43,7 +43,7 @@ class OTFParser(TTFParser):
     # is preserved on the OTFParser class so parity tooling sees the
     # same surface. Mirrors OTFParser.java L48-L57.
 
-    def parse(  # type: ignore[override]
+    def parse(
         self,
         source: bytes
         | bytearray

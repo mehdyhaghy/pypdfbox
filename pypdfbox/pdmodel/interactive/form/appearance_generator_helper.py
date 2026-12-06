@@ -148,7 +148,8 @@ class AppearanceGeneratorHelper:
             return False
         if bbox is None:
             return False
-        return abs(bbox.get_width()) > 0 and abs(bbox.get_height()) > 0
+        non_degenerate: bool = abs(bbox.get_width()) > 0 and abs(bbox.get_height()) > 0
+        return non_degenerate
 
     def prepare_normal_appearance_stream(self, widget: Any) -> Any:
         """Build a fresh ``PDAppearanceStream`` sized to the widget's
@@ -176,7 +177,8 @@ class AppearanceGeneratorHelper:
         lines 341–350."""
         characteristics = widget.get_appearance_characteristics()
         if characteristics is not None:
-            return characteristics.get_rotation()
+            rotation: int = characteristics.get_rotation()
+            return rotation
         return 0
 
     def initialize_appearance_content(
@@ -254,7 +256,8 @@ class AppearanceGeneratorHelper:
             field_q = self._field.get_q()
         except AttributeError:
             field_q = 0
-        return cos.get_int(COSName.Q, field_q)
+        q: int = cos.get_int(COSName.Q, field_q)
+        return q
 
     def calculate_matrix(self, bbox: Any, rotation: int) -> tuple[
         float, float, float, float, float, float

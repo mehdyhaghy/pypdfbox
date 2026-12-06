@@ -48,6 +48,8 @@ class PatternDictionary(Dictionary):
         self.gray_max = 0
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 3-7
         self.sub_input_stream.read_bits(5)  # Dirty read...
 
@@ -67,22 +69,32 @@ class PatternDictionary(Dictionary):
         self._check_input()
 
     def _read_template(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 1-2
         self.hd_template = int(self.sub_input_stream.read_bits(2))
 
     def _read_is_mmr_encoded(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 0
         if self.sub_input_stream.read_bit() == 1:
             self.is_mmr_encoded = True
 
     def _read_pattern_width_and_height(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.hdp_width = self.sub_input_stream.read_byte() & 0xFF
         self.hdp_height = self.sub_input_stream.read_byte() & 0xFF
 
     def _read_gray_max(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.gray_max = int(self.sub_input_stream.read_bits(32) & 0xFFFFFFFF)
 
     def _compute_segment_data_structure(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.data_offset = self.sub_input_stream.get_stream_position()
         self.data_header_length = self.data_offset - self.data_header_offset
         self.data_length = self.sub_input_stream.length() - self.data_header_length
@@ -127,6 +139,8 @@ class PatternDictionary(Dictionary):
             # 4)
             self._extract_patterns(collective_bitmap)
 
+        if TYPE_CHECKING:
+            assert self.patterns is not None
         return self.patterns
 
     def _extract_patterns(self, collective_bitmap: Bitmap) -> None:

@@ -5,6 +5,8 @@ from .pdf_text_stripper import PDFTextStripper
 from .text_position import TextPosition
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from pypdfbox.pdmodel import PDPage, PDRectangle
 
 
@@ -477,10 +479,13 @@ class PDFTextStripperByArea(PDFTextStripper):
         records ``(x, y)`` under the glyph's unicode and returns ``False``.
         """
         text_character = text.get_unicode()
+        if not text_character:
+            # PDFBOX-6353 ``OverlappingTextFilter.accept``: no text to
+            # compare, so it is shown and not recorded.
+            return False
         same_text = self._character_list_mapping.setdefault(text_character, {})
         # Java L932: tolerance = width / textCharacter.length() / 3.0f.
-        char_len = max(len(text_character), 1)
-        tolerance = text.get_width() / char_len / 3.0
+        tolerance = text.get_width() / len(text_character) / 3.0
         # Java L934-944: scan the x-submap within [x-tol, x+tol) for any
         # recorded y within [y-tol, y+tol). subMap/subSet are half-open on
         # the upper bound; we match that with ``< x + tolerance`` etc.
@@ -624,7 +629,7 @@ def _java_hashmap_capacity(count: int) -> int:
     return capacity
 
 
-def _hashmap_order(keys) -> list[str]:  # keys is a str iterable
+def _hashmap_order(keys: Iterable[str]) -> list[str]:
     """Return ``keys`` in ``java.util.HashMap`` iteration order.
 
     HashMap iterates buckets ``0 .. capacity-1``; within a bucket, entries are

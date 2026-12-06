@@ -113,3 +113,22 @@ def test_view() -> None:
         buf.write_bytes(bytes([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))
         with pytest.raises(NotImplementedError):
             buf.create_view(0, 10)
+
+
+def test_mark_pages_as_free() -> None:
+    """PDFBOX-6371: pages freed on ``clear`` are reused (upstream fixed the
+    ``markPagesAsFree`` loop bound to ``off + count``)."""
+    scratch_file = ScratchFile(
+        MemoryUsageSetting.setup_main_memory_only(NUM_ITERATIONS * PAGE_SIZE)
+    )
+    try:
+        scratch_file_buffer = scratch_file.create_buffer()
+        for _ in range(NUM_ITERATIONS):
+            scratch_file_buffer.write_bytes(bytes(PAGE_SIZE))
+        assert scratch_file_buffer.length() == NUM_ITERATIONS * PAGE_SIZE
+        scratch_file_buffer.clear()
+        for _ in range(NUM_ITERATIONS):
+            scratch_file_buffer.write_bytes(bytes(PAGE_SIZE))
+        assert scratch_file_buffer.length() == NUM_ITERATIONS * PAGE_SIZE
+    finally:
+        scratch_file.close()

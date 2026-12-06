@@ -8,14 +8,19 @@ import random
 import pytest
 
 from pypdfbox.pdmodel.graphics.image import pd_image_x_object as mod
+from pypdfbox.util.matrix import f32
 
 
-def _clamp01(value: float) -> float:
-    if value < 0.0:
-        return 0.0
-    if value > 1.0:
-        return 1.0
-    return value
+def _java_byte(sample: int, dmin: float, dmax: float, max_sample: float) -> int:
+    """``SampledImageReader`` in ``float``: ``dMin + value * ((dMax - dMin) /
+    sampleMax)``, then ``Math.round(x * 255f)`` (half up, NaN -> 0)."""
+    dmin = f32(dmin)
+    value = f32(dmin + f32(sample * f32(f32(f32(dmax) - dmin) / max_sample)))
+    if value != value or value <= 0.0:
+        return 0
+    if value >= 1.0:
+        return 255
+    return math.floor(f32(value * 255.0) + 0.5)
 
 
 def _reference_decode(data, pixel_count, components, decode, *, bpc=8):
@@ -34,8 +39,7 @@ def _reference_decode(data, pixel_count, components, decode, *, bpc=8):
         component = i % components
         dmin = decode[component * 2]
         dmax = decode[component * 2 + 1]
-        value = dmin + (data[i] / max_sample) * (dmax - dmin)
-        out[i] = int(round(_clamp01(value) * 255.0))
+        out[i] = _java_byte(data[i], dmin, dmax, max_sample)
     return bytes(out)
 
 
@@ -112,11 +116,20 @@ def test_decode_bytearray_and_memoryview_inputs() -> None:
         ) == _reference_decode(data, 256, 3, [1.0, 0.0] * 3)
 
 
-def test_nan_decode_raises_like_the_loop() -> None:
-    with pytest.raises(ValueError):
-        _reference_decode(b"\x00\x01", 2, 1, [math.nan, 1.0])
-    with pytest.raises(ValueError):
+def test_nan_decode_maps_to_zero_like_java_math_round() -> None:
+    # Math.round(Float.NaN) == 0, so a NaN /Decode yields black, not an error.
+    assert (
         mod._apply_decode_to_8bit_samples(b"\x00\x01", 2, 1, [math.nan, 1.0])
+        == b"\x00\x00"
+    )
+
+
+def test_decode_rounds_half_up_in_float() -> None:
+    # 2-bit sample 1 through [-0.5 1.5] is 1/6: 42.5 in float (rounds to 43),
+    # 42.4999... in double.
+    assert mod._apply_decode_to_8bit_samples(
+        b"\x01", 1, 1, [-0.5, 1.5], bpc=2
+    ) == bytes([43])
 
 
 def test_unused_failing_entry_does_not_raise() -> None:

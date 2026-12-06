@@ -24,7 +24,6 @@ from .group_graphics import GroupGraphics
 
 if TYPE_CHECKING:
     from pypdfbox.cos import COSDictionary, COSName
-    from pypdfbox.pdmodel.common.pd_rectangle import PDRectangle
     from pypdfbox.pdmodel.font.pd_font import PDFont
     from pypdfbox.pdmodel.font.pd_type3_font import PDType3Font
     from pypdfbox.pdmodel.graphics.color.pd_color import PDColor
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.graphics.image.pd_image import PDImage
     from pypdfbox.pdmodel.graphics.state.pd_soft_mask import PDSoftMask
     from pypdfbox.pdmodel.interactive.annotation.pd_annotation import PDAnnotation
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
     from pypdfbox.util.matrix import Matrix
     from pypdfbox.util.vector import Vector
 

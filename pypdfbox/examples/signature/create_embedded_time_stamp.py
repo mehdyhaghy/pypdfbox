@@ -2,10 +2,14 @@
 
 import binascii
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING, cast
 
 from pypdfbox.examples.signature.sig_utils import SigUtils
 from pypdfbox.examples.signature.validation_time_stamp import ValidationTimeStamp
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
+    from pypdfbox.pdmodel.pd_document import PDDocument
 
 
 class CreateEmbeddedTimeStamp:
@@ -13,8 +17,8 @@ class CreateEmbeddedTimeStamp:
 
     def __init__(self, tsa_url: str) -> None:
         self._tsa_url = tsa_url
-        self._document = None
-        self._signature = None
+        self._document: PDDocument | None = None
+        self._signature: PDSignature | None = None
         self._changed_encoded_signature: bytes | None = None
 
     @staticmethod
@@ -70,7 +74,7 @@ class CreateEmbeddedTimeStamp:
 
     def process_relevant_signatures(self, document_bytes: bytes) -> None:
         """Mirrors ``processRelevantSignatures`` (upstream line 141)."""
-        self._signature = SigUtils.get_last_relevant_signature(self._document)
+        self._signature = SigUtils.get_last_relevant_signature(cast("PDDocument", self._document))
         if self._signature is None:
             return
 
@@ -79,7 +83,7 @@ class CreateEmbeddedTimeStamp:
         new_signed = validation.add_signed_time_stamp(sig_block) if validation else sig_block
 
         new_encoded = binascii.hexlify(new_signed).upper()
-        byte_range = self._signature.get_byte_range()
+        byte_range = cast("list[int]", self._signature.get_byte_range())
         max_size = byte_range[2] - byte_range[1]
         if len(new_encoded) > max_size - 2:
             raise OSError(
@@ -91,7 +95,7 @@ class CreateEmbeddedTimeStamp:
     def embed_new_signature_into_document(self, doc_bytes: bytes, output: IO[bytes]) -> None:
         """Mirrors ``embedNewSignatureIntoDocument`` (upstream line 185)."""
         assert self._signature is not None
-        byte_range = self._signature.get_byte_range()
+        byte_range = cast("list[int]", self._signature.get_byte_range())
         output.write(doc_bytes[byte_range[0] : byte_range[0] + byte_range[1] + 1])
         assert self._changed_encoded_signature is not None
         output.write(self._changed_encoded_signature)

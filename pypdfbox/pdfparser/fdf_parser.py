@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos.cos_name import COSName
 from pypdfbox.io.io_utils import close_quietly
@@ -7,6 +7,7 @@ from .cos_parser import COSParser
 from .parse_error import PDFParseError
 
 if TYPE_CHECKING:
+    from pypdfbox.cos.cos_dictionary import COSDictionary
     from pypdfbox.io.random_access_read import RandomAccessRead
     from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
 
@@ -33,7 +34,7 @@ class FDFParser(COSParser):
         Mirrors upstream ``FDFParser.initialParse`` (Java line 48,
         private).
         """
-        trailer = self.retrieve_trailer()
+        trailer = cast("COSDictionary", self.retrieve_trailer())
         root = trailer.get_cos_dictionary(COSName.ROOT)
         if root is None:
             raise PDFParseError("Missing root object specification in trailer.")
@@ -85,14 +86,14 @@ class FDFParser(COSParser):
         finally:
             if exception_occurred and self.document is not None:
                 close_quietly(self.document)
-                self._document = None  # type: ignore[assignment]
+                self._document = None
 
     # ------------------------------------------------------------------
     # Header detection — delegates to COSParser's PDF-header method when
     # the FDF-specific one isn't available.
     # ------------------------------------------------------------------
 
-    def parse_fdf_header(self) -> bool:
+    def parse_fdf_header(self) -> float:
         """Read and validate the FDF version header.
 
         Mirrors upstream ``COSParser.parseFDFHeader``. If the underlying
@@ -101,5 +102,5 @@ class FDFParser(COSParser):
         """
         parse_fdf = getattr(super(), "parse_fdf_header", None)
         if callable(parse_fdf):
-            return parse_fdf()
+            return cast("float", parse_fdf())
         return self.parse_pdf_header()

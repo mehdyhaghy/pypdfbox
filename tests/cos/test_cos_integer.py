@@ -102,3 +102,10 @@ def test_out_of_range_sentinels_built_via_get_invalid() -> None:
     assert COSInteger.OUT_OF_RANGE_MIN.long_value() == -(2**63)  # type: ignore[attr-defined]
     assert not COSInteger.OUT_OF_RANGE_MAX.is_valid()  # type: ignore[attr-defined]
     assert not COSInteger.OUT_OF_RANGE_MIN.is_valid()  # type: ignore[attr-defined]
+
+
+def test_equals_compares_full_64_bit_value() -> None:
+    # PDFBOX-6349: values differing only above bit 31 must not compare equal.
+    assert COSInteger.get(0x1_0000_0001) != COSInteger.get(1)
+    assert COSInteger.get(-(2**32)) != COSInteger.ZERO
+    assert COSInteger.get(2**40) == COSInteger.get(2**40)

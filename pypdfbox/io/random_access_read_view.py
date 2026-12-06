@@ -147,6 +147,12 @@ class RandomAccessReadView(RandomAccessRead):
         # this override skips that indirection so the parent stays in sync.
         self.check_closed()
         self.restore_position()
+        # PDFBOX-6321: never rewind before the start of the view.
+        if self._current_position - bytes_count < 0:
+            raise OSError(
+                f"Invalid rewind parameter {bytes_count} at position "
+                f"{self._current_position} would go before the beginning"
+            )
         assert self._random_access_read is not None
         self._random_access_read.rewind(bytes_count)
         self._current_position -= bytes_count

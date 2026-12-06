@@ -245,3 +245,10 @@ def test_convert_cos_to_pd_alias_matches_convert_cos_to_value() -> None:
     base = COSString("payload")
     assert tree.convert_cos_to_pd(base) == tree.convert_cos_to_value(base)
     assert tree.convert_cos_to_pd(base) == "payload"
+
+
+def test_cycle() -> None:
+    """Port of ``testCycle`` (PDFBOX-6347): kid cycles don't overflow."""
+    tree_node = PDStringNameTreeNode()
+    tree_node.set_kids([tree_node])
+    tree_node.get_tree_as_map()

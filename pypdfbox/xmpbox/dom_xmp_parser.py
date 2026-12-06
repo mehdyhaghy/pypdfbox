@@ -1,4 +1,6 @@
+import os
 import re
+import warnings
 from enum import Enum
 from io import BytesIO
 from typing import IO, cast
@@ -18,9 +20,21 @@ from .type import (
     AbstractStructuredType,
     ArrayProperty,
     Cardinality,
+    ColorantType,
+    FontType,
+    JobType,
     LayerType,
+    ResourceEventType,
     ResourceRefType,
+    ThumbnailType,
+    VersionType,
 )
+from .type.pdfa_field_description_type import PDFAFieldType
+from .type.pdfa_property_type import PDFAPropertyType
+from .type.pdfa_schema_type import PDFASchemaType
+from .type.pdfa_type_type import PDFATypeType
+from .type.type_mapping import DEFINED_TYPE
+from .xml.pdfa_extension_helper import _populate_schema_types
 from .xmp_basic_job_ticket_schema import XMPBasicJobTicketSchema
 from .xmp_basic_schema import XMPBasicSchema
 from .xmp_media_management_schema import XMPMediaManagementSchema
@@ -88,6 +102,8 @@ class XmpParsingException(ValueError):
 
 # XML namespace constants used by the parser.
 _RDF_NS = RDF_NAMESPACE
+# Attribute deprecation warnings to the first caller outside pypdfbox.
+_PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _XML_NS = "http://www.w3.org/XML/1998/namespace"
 
 # Built-in typed-array element registry.
@@ -120,6 +136,55 @@ _TYPED_ARRAY_REGISTRY: dict[
         LayerType,
         "Seq",
     ),
+    (XMPBasicSchema.NAMESPACE, XMPBasicSchema.THUMBNAILS): (
+        ThumbnailType,
+        "Alt",
+    ),
+}
+
+
+# Built-in structured-list registry for schemas that keep array values as a
+# plain Python ``list`` (rather than an :class:`ArrayProperty`). Each entry
+# maps ``(schema namespace URI, property local-name)`` to the structured item
+# class. Mirrors upstream ``manageArray`` + ``parseLiElement`` for the
+# ``@PropertyType(type = <struct>, card = Bag/Seq)`` slots: each
+# ``<rdf:li rdf:parseType="Resource">`` (or nested ``rdf:Description`` /
+# attribute-form ``rdf:li``) becomes a typed instance; a plain-text ``rdf:li``
+# stays a ``str`` (the shape the schema's string accessors store).
+_TYPED_LIST_REGISTRY: dict[tuple[str, str], type[AbstractStructuredType]] = {
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.VERSIONS,
+    ): VersionType,
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.HISTORY,
+    ): ResourceEventType,
+    (
+        XMPMediaManagementSchema.NAMESPACE,
+        XMPMediaManagementSchema.MANIFEST,
+    ): ResourceRefType,
+    (XMPageTextSchema.NAMESPACE, XMPageTextSchema.FONTS): FontType,
+    (XMPageTextSchema.NAMESPACE, XMPageTextSchema.COLORANTS): ColorantType,
+    (XMPBasicJobTicketSchema.NAMESPACE, XMPBasicJobTicketSchema.JOB_REF): JobType,
+    (PDFAExtensionSchema.NAMESPACE, PDFAExtensionSchema.SCHEMAS): PDFASchemaType,
+}
+
+
+# Array-valued fields inside structured types. Mirrors the upstream
+# ``@PropertyType(type = <struct>, card = Seq)`` field declarations on
+# ``PDFASchemaType`` (``property`` / ``valueType``) and ``PDFATypeType``
+# (``field``): when ``parseLiDescription`` meets such a field it builds an
+# ``ArrayProperty`` of typed structures (upstream ``manageArray`` inside a
+# structure). Keys are ``(owning structured class, field local-name)``;
+# values are ``(item structured class, cardinality name)``.
+_NESTED_STRUCT_ARRAY_REGISTRY: dict[
+    tuple[type[AbstractStructuredType], str],
+    tuple[type[AbstractStructuredType], str],
+] = {
+    (PDFASchemaType, PDFASchemaType.PROPERTY): (PDFAPropertyType, "Seq"),
+    (PDFASchemaType, PDFASchemaType.VALUE_TYPE): (PDFATypeType, "Seq"),
+    (PDFATypeType, PDFATypeType.FIELD): (PDFAFieldType, "Seq"),
 }
 
 
@@ -318,6 +383,9 @@ class DomXmpParser:
         # property names on schemas that expose a ``KNOWN_PROPERTIES`` surface.
         self._strict_parsing: bool = True
         self._throw_exception_on_invalid_xmp: bool = False
+        # namespace URI -> property names declared for it by the packet's
+        # ``pdfaExtension:schemas`` (rebuilt on every ``parse``).
+        self._extension_properties: dict[str, set[str]] = {}
 
     # ------------------------------------------------------------------
     # public API (upstream-named entry points)
@@ -390,6 +458,15 @@ class DomXmpParser:
             xpacket_bytes=xpacket_bytes,
             xpacket_encoding=xpacket_encoding,
             xpacket_end=xpacket_end if xpacket_end is not None else "w",
+        )
+
+        # Upstream parses the ``pdfaExtension:schemas`` declarations before
+        # any other property (``parseSchemaExtensions`` +
+        # ``PdfaExtensionHelper.populateSchemaMapping``) so properties the
+        # packet declares there are known in strict mode, wherever the
+        # extension block sits in the packet.
+        self._extension_properties = self._collect_extension_properties(
+            rdf, metadata
         )
 
         # Group rdf:Description elements by namespace so a packet that splits a
@@ -639,6 +716,11 @@ class DomXmpParser:
                 # array under the upstream local name.
                 schema._properties[local] = typed_array
                 continue
+            typed_list = self._try_parse_typed_list(child, ns, local, schema)
+            if typed_list is not None:
+                schema._properties[local] = typed_list
+                self._record_parsed_cardinality(schema, child, local)
+                continue
             # Single structured-type path: a ``Cardinality.Simple`` property
             # whose declared type is structured (e.g. ``xmpMM:DerivedFrom``)
             # is serialized as ``parseType="Resource"`` with the struct's
@@ -649,6 +731,9 @@ class DomXmpParser:
                 typed_struct.set_property_name(local)
                 schema._properties[local] = typed_struct
                 continue
+            self._validate_defined_type_fields(
+                child, ns, local, metadata, namespace_prefixes
+            )
             parsed_value = self._parse_property_value(child)
             self._validate_element_form_cardinality(child, ns, local, parsed_value)
             self._assign(schema, local, parsed_value)
@@ -823,10 +908,121 @@ class DomXmpParser:
             f"found {actual_shape} [namespace={ns}; name={local}]",
         )
 
+    def _collect_extension_properties(
+        self, rdf: ET.Element, metadata: XMPMetadata
+    ) -> dict[str, set[str]]:
+        """Map each namespace URI declared in the packet's
+        ``pdfaExtension:schemas`` to the property names declared for it
+        (the part of upstream ``populatePDFASchemaType`` /
+        ``populatePDFAPropertyType`` that registers custom properties)."""
+        declared: dict[str, set[str]] = {}
+        scratch = PDFAExtensionSchema(metadata)
+        for desc in rdf.findall(f"{{{_RDF_NS}}}Description"):
+            for child in desc:
+                ns, local = _strip_qname(child.tag)
+                if ns != PDFAExtensionSchema.NAMESPACE or local != scratch.SCHEMAS:
+                    continue
+                items = self._try_parse_typed_list(child, ns, local, scratch) or []
+                for item in items:
+                    if not isinstance(item, PDFASchemaType):
+                        continue
+                    namespace_uri = item.get_namespace_uri()
+                    if not namespace_uri:
+                        continue
+                    names = declared.setdefault(namespace_uri.strip(), set())
+                    for prop in item.get_property_descriptions():
+                        name = prop.get_name()
+                        if name:
+                            names.add(name)
+                # Upstream ``PdfaExtensionHelper.populateSchemaMapping``:
+                # validate the declarations and register the custom
+                # namespaces, properties and value types in the TypeMapping.
+                _populate_schema_types(
+                    metadata,
+                    cast("list[PDFASchemaType]", items),
+                    self._strict_parsing,
+                    self._on_extension_error,
+                    _warn_missing_extension_properties,
+                )
+        return declared
+
+    def _on_extension_error(self, exc: XmpParsingException) -> None:
+        """Strict mode raises, as upstream does in both modes. Lenient mode
+        keeps the 2.x behavior (accept the packet) but warns, because
+        pypdfbox 3.0 will raise there too."""
+        if self._strict_parsing:
+            raise exc
+        warnings.warn(
+            f"Invalid PDF/A extension schema declaration ({exc}); PDFBox "
+            "rejects this packet even in lenient mode, and pypdfbox 3.0 "
+            "will raise XmpParsingException "
+            f"({exc.get_error_type().value}) here too.",
+            DeprecationWarning,
+            skip_file_prefixes=(_PACKAGE_DIR,),
+        )
+
+    def _validate_defined_type_fields(
+        self,
+        element: ET.Element,
+        ns: str,
+        local: str,
+        metadata: XMPMetadata,
+        namespace_prefixes: dict[str, str],
+    ) -> None:
+        """Strict-mode field check for a property whose declared PDF/A
+        extension value type is a defined structured type.
+
+        Mirrors upstream ``manageDefinedType`` + ``parseLiDescription``: the
+        struct's first field picks the defined type by namespace, and each
+        field must be declared by that type (``NoType`` otherwise).
+        """
+        if not self._strict_parsing:
+            return
+        type_mapping = metadata.get_type_mapping()
+        factory = type_mapping.get_schema_factory(ns)
+        if factory is None:
+            return
+        prop_type = factory.get_property_type(local)
+        if (
+            prop_type is None
+            or prop_type.type != DEFINED_TYPE
+            or prop_type.card is not Cardinality.Simple
+        ):
+            return
+        if element.get(f"{{{_RDF_NS}}}parseType") == "Resource":
+            container: ET.Element | None = element
+        else:
+            container = next(iter(element), None)
+        if container is None:
+            return
+        fields = list(container)
+        if not fields:
+            return
+        first_ns, first_local = _strip_qname(fields[0].tag)
+        description = type_mapping.get_defined_description_by_namespace(
+            first_ns, first_local
+        )
+        if description is None:
+            raise XmpParsingException(
+                XmpParsingException.ErrorType.NO_TYPE,
+                f"Property '{namespace_prefixes.get(first_ns, '')}:{first_local}' "
+                f"not defined in {first_ns}",
+            )
+        for field in fields:
+            field_ns, field_local = _strip_qname(field.tag)
+            if description.get_property_type(field_local) is None:
+                raise XmpParsingException(
+                    XmpParsingException.ErrorType.NO_TYPE,
+                    f"Type '{namespace_prefixes.get(field_ns, '')}:{field_local}' "
+                    f"not defined in {field_ns}",
+                )
+
     def _validate_strict_property(
         self, schema: XMPSchema, ns: str, local: str
     ) -> None:
         if not self._strict_parsing:
+            return
+        if local in self._extension_properties.get(ns, ()):
             return
         known = getattr(schema, "KNOWN_PROPERTIES", None)
         if known is not None and local not in known:
@@ -978,6 +1174,73 @@ class DomXmpParser:
                 array.add_property(instance)
         return array
 
+    def _try_parse_typed_list(
+        self,
+        element: ET.Element,
+        ns: str,
+        local: str,
+        schema: XMPSchema,
+    ) -> list[object] | None:
+        """Parse a registered structured Bag/Seq into a plain ``list``.
+
+        See :data:`_TYPED_LIST_REGISTRY`. Structured ``rdf:li`` items become
+        typed instances; plain-text items stay ``str``. The job ticket
+        ``JobRef`` Bag stores each job as a ``dict`` (the shape its accessors
+        read), so typed jobs are flattened to ``{field: value}``. Returns
+        ``None`` when the slot is not registered, there is no ``Bag`` /
+        ``Seq`` container, or no item is structured (the legacy plain-list
+        path then handles the element).
+        """
+        element_cls = _TYPED_LIST_REGISTRY.get((ns, local))
+        if element_cls is None:
+            return None
+        container = self._find_rdf_container(element)
+        if container is None:
+            return None
+        _container_ns, container_local = _strip_qname(container.tag)
+        if container_local not in ("Bag", "Seq"):
+            return None
+        items: list[object] = []
+        structured_seen = False
+        for li in container.findall(f"{{{_RDF_NS}}}li"):
+            if self._is_structured_li(li):
+                structured_seen = True
+                instance = self._build_structured_from_li(li, element_cls, schema)
+                if element_cls is JobType:
+                    items.append(
+                        {
+                            name: value
+                            for name in JobType._FIELD_TYPES
+                            if (
+                                value := cast(
+                                    "AbstractStructuredType", instance
+                                ).get_property_value_as_string(name)
+                            )
+                            is not None
+                        }
+                    )
+                else:
+                    items.append(instance)
+            else:
+                items.append((li.text or "").strip())
+        if not structured_seen:
+            return None
+        return items
+
+    @staticmethod
+    def _is_structured_li(li: ET.Element) -> bool:
+        """True when ``li`` carries struct fields: child elements, an
+        ``rdf:parseType="Resource"`` marker, or non-RDF attribute fields."""
+        if len(li):
+            return True
+        for qname in li.attrib:
+            attr_ns, attr_local = _strip_qname(qname)
+            if attr_ns == _RDF_NS and attr_local == "parseType":
+                return True
+            if attr_ns not in (_RDF_NS, _XML_NS):
+                return True
+        return False
+
     def _try_parse_typed_struct(
         self,
         element: ET.Element,
@@ -1005,8 +1268,16 @@ class DomXmpParser:
         # ``_build_structured_from_li`` already unwraps a single nested
         # rdf:Description (PDFBOX-6126), so the property element is the
         # correct entry point either way.
-        if not list(element):
+        children = list(element)
+        if not children:
             return None
+        # ``XmpSerializer`` writes a single struct as
+        # ``<prop><rdf:li rdf:parseType="Resource">fields</rdf:li></prop>``;
+        # upstream reads the first child element as the struct container.
+        if len(children) == 1:
+            inner_ns, inner_local = _strip_qname(children[0].tag)
+            if inner_ns == _RDF_NS and inner_local == "li":
+                element = children[0]
         return self._build_structured_from_li(element, element_cls, schema)
 
     def _build_structured_from_li(
@@ -1060,11 +1331,48 @@ class DomXmpParser:
             child_ns, child_local = _strip_qname(child.tag)
             if child_ns == _RDF_NS:
                 continue
+            nested = _NESTED_STRUCT_ARRAY_REGISTRY.get((element_cls, child_local))
+            if nested is not None:
+                array = self._build_nested_struct_array(
+                    child, child_local, nested, instance, schema
+                )
+                if array is not None:
+                    instance.add_property(array)
+                continue
             if child_local in field_types:
                 text = (child.text or "").strip()
                 instance.add_simple_property(child_local, text)
 
         return instance
+
+    def _build_nested_struct_array(
+        self,
+        element: ET.Element,
+        local: str,
+        nested: tuple[type[AbstractStructuredType], str],
+        owner: AbstractStructuredType,
+        schema: XMPSchema,
+    ) -> ArrayProperty | None:
+        """Build the ``ArrayProperty`` of an array-valued structure field
+        (e.g. ``pdfaSchema:property``), port of upstream ``manageArray``
+        applied inside ``parseLiDescription``. Each structured ``rdf:li``
+        becomes a typed item; the array takes the container kind that was
+        actually parsed. Returns ``None`` when ``element`` holds no
+        ``rdf:Bag`` / ``rdf:Seq`` / ``rdf:Alt`` container."""
+        item_cls, _cardinality_name = nested
+        container = self._find_rdf_container(element)
+        if container is None:
+            return None
+        _container_ns, container_local = _strip_qname(container.tag)
+        array = owner.create_array_property(
+            local, getattr(Cardinality, container_local)
+        )
+        for li in container.findall(f"{{{_RDF_NS}}}li"):
+            if self._is_structured_li(li):
+                item = self._build_structured_from_li(li, item_cls, schema)
+                if item is not None:  # pragma: no branch
+                    array.add_property(item)
+        return array
 
     @staticmethod
     def _find_rdf_container(element: ET.Element) -> ET.Element | None:
@@ -1433,8 +1741,8 @@ class DomXmpParser:
         """Mirror of upstream ``parseSchemaExtensions`` (line 266).
 
         Returns the list of ``pdfaExtension:*`` child elements so callers
-        can inspect them. Full extension-schema construction depends on
-        ``PdfaExtensionHelper`` which is out of scope for this cluster.
+        can inspect them. :meth:`parse` validates and registers the
+        declared extension schemas through ``PdfaExtensionHelper``.
         """
         return [
             child
@@ -1532,6 +1840,22 @@ class DomXmpParser:
 
 
 # Convenience module-level wrapper to mirror upstream usage patterns.
+def _warn_missing_extension_properties(exc: XmpParsingException) -> None:
+    """Strict-mode "Missing pdfaSchema:property" handler.
+
+    PDFBox raises ``RequiredProperty`` here in strict mode, but
+    :meth:`PDFAExtensionSchema.add_extension_schema` writes exactly that
+    shape, so 2.x keeps accepting it with a warning.
+    """
+    warnings.warn(
+        f"{exc}: PDFBox rejects this PDF/A extension schema in strict mode, "
+        "and pypdfbox 3.0 will raise XmpParsingException "
+        f"({exc.get_error_type().value}) here too.",
+        DeprecationWarning,
+        skip_file_prefixes=(_PACKAGE_DIR,),
+    )
+
+
 def parse(source: bytes | bytearray | memoryview | str | IO[bytes]) -> XMPMetadata:
     return DomXmpParser().parse(source)
 

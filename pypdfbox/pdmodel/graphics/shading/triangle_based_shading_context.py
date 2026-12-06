@@ -147,7 +147,7 @@ class TriangleBasedShadingContext(ShadingContext):
         out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         if self.is_data_empty() and self.get_background() is None:
             return out
-        pixels = out.load()
+        pixels: Any = out.load()
         for row in range(h):
             for col in range(w):
                 value = self.get_value_from_array(x + col, row + y)

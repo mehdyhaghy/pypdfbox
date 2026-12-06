@@ -35,7 +35,7 @@ swap mappers when they want different substitution behaviour.
 """
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .cid_font_mapping import CIDFontMapping
 from .font_box_font import FontBoxFont
@@ -309,12 +309,12 @@ class DefaultFontMapper(FontMapper):
         canonical = self._resolve_standard14(base_font)
         if canonical is not None:
             wrapper = self._wrapper_for(canonical)
-            return FontMapping(wrapper, is_fallback=False)
+            return FontMapping(cast("FontBoxFont", wrapper), is_fallback=False)
         # Style-driven fallback. We always succeed — the universal
         # fallback contract is what upstream callers depend on.
         fallback_canonical = self._fallback_canonical(font_descriptor)
         wrapper = self._wrapper_for(fallback_canonical)
-        return FontMapping(wrapper, is_fallback=True)
+        return FontMapping(cast("FontBoxFont", wrapper), is_fallback=True)
 
 
 __all__ = [

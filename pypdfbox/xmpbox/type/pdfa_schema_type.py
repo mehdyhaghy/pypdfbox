@@ -59,6 +59,12 @@ class PDFASchemaType(AbstractStructuredType):
         # field-name lookup, so the no-arg variant is renamed.
         return self.get_array_property(self.PROPERTY)
 
+    def _ensure_required_arrays(self) -> None:
+        """Create the ``pdfaSchema:property`` Seq if missing. PDF/A requires
+        it even when empty, and xmpbox rejects a schema without it
+        (``RequiredProperty``)."""
+        self._get_or_create_seq(self.PROPERTY)
+
     def add_property_description(self, prop: PDFAPropertyType) -> None:
         array = self._get_or_create_seq(self.PROPERTY)
         array.add_property(prop)

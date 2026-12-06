@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSBase, COSName, COSNumber
 from pypdfbox.pdmodel.graphics.color import (
@@ -118,7 +118,7 @@ def set_device_color(
             _apply_color(engine, graphics_state, PDColor([], None), stroking)  # type: ignore[arg-type]
             return
     components: list[float] = [
-        operand.float_value() for operand in operands[:component_count]
+        cast("COSNumber", operand).float_value() for operand in operands[:component_count]
     ]
     _apply_color(engine, graphics_state, PDColor(components, resolved_cs), stroking)
 

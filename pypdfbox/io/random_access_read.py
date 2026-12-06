@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import overload
+from typing import Self, overload
 
 
 class RandomAccessRead(ABC):
@@ -152,7 +152,7 @@ class RandomAccessRead(ABC):
 
         return RandomAccessReadView(self, start_position, length)
 
-    def __enter__(self) -> RandomAccessRead:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:

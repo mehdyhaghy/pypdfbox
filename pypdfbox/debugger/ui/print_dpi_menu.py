@@ -25,7 +25,7 @@ class PrintDpiMenu(MenuBase):
 
     _instance: ClassVar[PrintDpiMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -42,7 +42,7 @@ class PrintDpiMenu(MenuBase):
     # --- singleton --------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> PrintDpiMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> PrintDpiMenu:
         if cls._instance is None:
             cls._instance = cls(master=master)
         return cls._instance

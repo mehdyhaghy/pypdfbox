@@ -4,6 +4,7 @@ Mirrors ``org.apache.xmpbox.xml.DomHelper`` (PDFBox 3.0,
 ``xmpbox/src/main/java/org/apache/xmpbox/xml/DomHelper.java``).
 """
 
+from typing import cast
 from xml.dom.minidom import Element, Node
 
 from pypdfbox.xmpbox.xmp_metadata import (
@@ -36,7 +37,7 @@ class DomHelper:
                 pos = i
         if pos < 0:
             return None
-        return children[pos]
+        return cast("Element", children[pos])
 
     @staticmethod
     def get_first_child_element(description: Element) -> Element | None:

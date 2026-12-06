@@ -127,11 +127,14 @@ def test_wave526_nested_inline_image_resets_depth_on_error() -> None:
 
 
 def test_wave526_id_at_eof_returns_empty_payload() -> None:
+    # PDFBOX-6351: upstream writes the two look-behind bytes on a premature
+    # EOF; both are EOF (-1) here and ``ByteArrayOutputStream.write`` keeps
+    # their low 8 bits.
     token = _parser(b"ID").parse_next_token()
 
     assert isinstance(token, Operator)
     assert token.get_name() == "ID"
-    assert token.get_image_data() == b""
+    assert token.get_image_data() == b"\xff\xff"
 
 
 def test_wave526_following_binary_data_rejects_candidate_ei() -> None:

@@ -15,7 +15,6 @@ Pre-wave the module sat at 62%. The uncovered surface was:
 
 import io
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -333,51 +332,47 @@ def test_init_with_document_kwarg_delegates_to_calculate_page_size() -> None:
     assert designer.get_page_height() == 200.0
 
 
-def test_init_with_path_kwarg_uses_file_route(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-) -> None:
-    """``__init__`` with a path delegates to ``calculate_page_size_from_file``
-    which itself tries ``pypdfbox.loader.load_pdf``. We stub the loader to
-    return our fake doc so the file route is exercised end-to-end without
-    needing a real PDF."""
-    fake_doc = _FakeDocument([_FakePage(72.0, 144.0)])
-    import sys
-    import types
+def _pdf_bytes(width: float, height: float) -> bytes:
+    import io
 
-    fake_loader = types.ModuleType("pypdfbox.loader")
+    from pypdfbox.pdmodel.common import PDRectangle
+    from pypdfbox.pdmodel.pd_document import PDDocument
+    from pypdfbox.pdmodel.pd_page import PDPage
 
-    def _load_pdf(_source: Any, _password: Any = None) -> _FakeDocument:
-        return fake_doc
+    buf = io.BytesIO()
+    with PDDocument() as doc:
+        doc.add_page(PDPage(PDRectangle(0, 0, width, height)))
+        doc.save(buf)
+    return buf.getvalue()
 
-    fake_loader.load_pdf = _load_pdf  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "pypdfbox.loader", fake_loader)
 
-    pdf_path = tmp_path / "fake.pdf"
-    pdf_path.write_bytes(b"%PDF-1.4\n%%EOF\n")
+def test_init_with_path_reads_page_size_from_file(tmp_path: Path) -> None:
+    """``__init__`` with a path loads the PDF (upstream
+    ``calculatePageSizeFromFile``); it used to import a loader function that
+    does not exist and silently left the size at 0."""
+    pdf_path = tmp_path / "page.pdf"
+    pdf_path.write_bytes(_pdf_bytes(72.0, 144.0))
     designer = PDVisibleSignDesigner(document=pdf_path)
     assert designer.get_page_width() == 72.0
     assert designer.get_page_height() == 144.0
 
 
-def test_calculate_page_size_from_random_access_read_uses_loader(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake_doc = _FakeDocument([_FakePage(10.0, 20.0)])
-    import sys
-    import types
-
-    fake_loader = types.ModuleType("pypdfbox.loader")
-
-    def _load_pdf(_source: Any, _password: Any = None) -> _FakeDocument:
-        return fake_doc
-
-    fake_loader.load_pdf = _load_pdf  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "pypdfbox.loader", fake_loader)
+def test_calculate_page_size_from_random_access_read() -> None:
+    from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
 
     designer = PDVisibleSignDesigner()
-    designer.calculate_page_size_from_random_access_read(object(), 1)
+    designer.calculate_page_size_from_random_access_read(
+        RandomAccessReadBuffer(_pdf_bytes(10.0, 20.0)), 1
+    )
     assert designer.get_page_width() == 10.0
     assert designer.get_page_height() == 20.0
+
+
+def test_calculate_page_size_from_file_propagates_load_errors(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf")
+    with pytest.raises(OSError):
+        PDVisibleSignDesigner().calculate_page_size_from_file(str(bad), 1)
 
 
 def test_signature_image_reads_from_path(tmp_path: Path) -> None:

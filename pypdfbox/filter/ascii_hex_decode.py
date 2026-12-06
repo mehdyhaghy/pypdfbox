@@ -13,10 +13,9 @@ _WHITESPACE: frozenset[int] = frozenset(b"\x00\t\n\x0c\r ")
 _EOD: int = ord(">")
 
 # REVERSE_HEX lookup matching upstream's ``ASCIIHexFilter`` table: a hex
-# digit byte maps to its 0..15 nibble value; everything else (including
-# whitespace bytes — which the per-nibble path does NOT pre-skip) maps to
-# -1 exactly as PDFBox does, so the same byte arithmetic and overflow wrap
-# reproduce on malformed input.
+# digit byte maps to its 0..15 nibble value; everything else maps to -1
+# exactly as PDFBox does. Since PDFBOX-6321 the decoder treats a -1 nibble
+# as 0.
 _REVERSE_HEX: Final[list[int]] = [-1] * 256
 for _c in range(ord("0"), ord("9") + 1):
     _REVERSE_HEX[_c] = _c - ord("0")
@@ -39,8 +38,8 @@ class ASCIIHexDecode(Filter):
       byte pair, so whitespace that splits a pair is ignored (PDFBOX-6330,
       PDFBox 3.0.9; 3.0.8 skipped it only before the first nibble).
     * An invalid (non-hex) character does NOT raise; PDFBox logs an error and
-      feeds the lookup's ``-1`` into ``value = REVERSE_HEX[hi]*16 +
-      REVERSE_HEX[lo]``, writing the low 8 bits. We mirror that (logging is a
+      treats that nibble as 0 (PDFBOX-6321; before that the lookup's ``-1``
+      was fed into the arithmetic). We mirror that (logging is a
       Java-plumbing detail we skip per the porting conventions).
     * The ``>`` end-of-data marker stops decoding; an odd trailing nibble
       before EOD/EOF is written with a low nibble of 0.
@@ -71,7 +70,8 @@ class ASCIIHexDecode(Filter):
                 i += 1
             if first == -1 or first == _EOD:
                 break
-            value = _REVERSE_HEX[first] * 16
+            # PDFBOX-6321: an invalid nibble counts as 0, not -1.
+            value = max(_REVERSE_HEX[first], 0) * 16
             # PDFBOX-6330: skip whitespace between the two nibbles too.
             # EOF/EOD here writes the high nibble with a 0 low.
             while i < n and raw[i] in _WHITESPACE:
@@ -84,7 +84,7 @@ class ASCIIHexDecode(Filter):
             if second == _EOD:
                 out.append(value & 0xFF)
                 break
-            value += _REVERSE_HEX[second]
+            value += max(_REVERSE_HEX[second], 0)
             out.append(value & 0xFF)
 
         bytes_written = decoded.write(bytes(out))

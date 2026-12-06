@@ -15,6 +15,7 @@ implementation detail of :class:`pypdfbox.filter.predictor.Predictor`.
 import contextlib
 import io
 import os
+from collections.abc import Buffer
 from typing import BinaryIO
 
 from ._predictor import calculate_row_length, decode_predictor_row
@@ -114,7 +115,7 @@ class PredictorOutputStream(io.RawIOBase):
     def writable(self) -> bool:
         return True
 
-    def write(self, b) -> int:  # type: ignore[override]
+    def write(self, b: int | Buffer) -> int:
         if isinstance(b, int):
             # Upstream's single-byte write() throws — mirror that.
             raise NotImplementedError("Not supported")

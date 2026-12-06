@@ -13,9 +13,9 @@ if TYPE_CHECKING:
     from .pd_document import PDDocument
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_CATALOG: COSName = COSName.CATALOG  # type: ignore[attr-defined]
-_PAGES: COSName = COSName.PAGES  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_CATALOG: COSName = COSName.CATALOG
+_PAGES: COSName = COSName.PAGES
 _VERSION: COSName = COSName.get_pdf_name("Version")
 _LANG: COSName = COSName.get_pdf_name("Lang")
 _PAGE_LAYOUT: COSName = COSName.get_pdf_name("PageLayout")
@@ -80,7 +80,7 @@ class PDDocumentCatalog:
                 if trailer is None:
                     trailer = COSDictionary()
                     cos_doc.set_trailer(trailer)
-                trailer.set_item(COSName.ROOT, catalog)  # type: ignore[attr-defined]
+                trailer.set_item(COSName.ROOT, catalog)
         # Make sure /Type is set even on hand-built catalogs.
         if catalog.get_dictionary_object(_TYPE) is None:
             catalog.set_item(_TYPE, _CATALOG)

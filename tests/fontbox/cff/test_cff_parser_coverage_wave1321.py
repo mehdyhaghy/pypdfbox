@@ -126,6 +126,8 @@ def test_parse_rejects_synthetic_base_font() -> None:
 
     with patch(
         "fontTools.cffLib.CFFFontSet", return_value=_StubFontSet()
+    ), patch.object(
+        CFFParser, "_validate_index_structure"
     ), pytest.raises(OSError, match="Synthetic Fonts are not supported"):
         parser.parse(b"\x00" * 4)
 
@@ -143,6 +145,8 @@ def test_parse_rejects_empty_name_index() -> None:
 
     with patch(
         "fontTools.cffLib.CFFFontSet", return_value=_StubFontSet()
+    ), patch.object(
+        CFFParser, "_validate_index_structure"
     ), pytest.raises(OSError, match="Name index missing"):
         parser.parse(b"\x00" * 4)
 
@@ -774,3 +778,33 @@ def test_parse_type1_dicts_handles_short_private_entry() -> None:
     inp = DataInputByteArray(b"\x00" * 16)
     with pytest.raises(OSError, match="Private dictionary entry missing"):
         parser.parse_type1_dicts(inp, top, font, None)
+
+
+def _subr_path_cff() -> bytes:
+    from pathlib import Path
+
+    fixture = Path(__file__).parents[2] / "fixtures" / "fontbox" / "cff" / "subr_path.cff"
+    return fixture.read_bytes()
+
+
+def test_parse_rejects_bad_index_off_size_like_upstream() -> None:
+    """A Name INDEX end offset of 200 shifts the Top DICT INDEX onto an
+    offSize byte of 0. fontTools parses on; upstream's INDEX walk throws
+    ``Illegal (< 1 or > 4) offSize value 0`` (checked against PDFBox 3.0.8)."""
+    data = bytearray(_subr_path_cff())
+    data[8] = 200
+    with pytest.raises(OSError, match="offSize value 0"):
+        CFFParser().parse(bytes(data))
+
+
+def test_parse_rejects_bad_header_off_size_like_upstream() -> None:
+    """Upstream ``readHeader`` validates the header offSize byte."""
+    data = bytearray(_subr_path_cff())
+    data[3] = 0
+    with pytest.raises(OSError, match="offSize value 0"):
+        CFFParser().parse(bytes(data))
+
+
+def test_parse_clean_font_passes_index_walk() -> None:
+    fonts = CFFParser().parse(_subr_path_cff())
+    assert len(fonts) == 1

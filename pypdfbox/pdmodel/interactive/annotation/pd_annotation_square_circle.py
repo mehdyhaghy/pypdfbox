@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
@@ -6,6 +6,7 @@ from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 from .pd_annotation_markup import PDAnnotationMarkup
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.pd_document import PDDocument
 
     from .handlers.pd_appearance_handler import PDAppearanceHandler
@@ -73,12 +74,15 @@ class PDAnnotationSquareCircle(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     # ---------- /IC (interior color) ----------
 
-    def get_interior_color(self) -> COSArray | None:
+    def get_interior_color(self) -> COSArray | None:  # type: ignore[override]
         """Raw color components. Typed ``PDColor`` lands with rendering
         cluster (PRD §6.12)."""
         value = self._dict.get_dictionary_object(_IC)
@@ -125,7 +129,10 @@ class PDAnnotationSquareCircle(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BE,
-            be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            cast(
+                "COSBase | None",
+                be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            ),
         )
 
     # ---------- /RD (rectangle difference) ----------

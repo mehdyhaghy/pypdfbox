@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .type.abstract_simple_property import AbstractSimpleProperty
 from .type.array_property import ArrayProperty
@@ -451,6 +451,16 @@ class XMPSchema:
     # --- Seq (ordered) — same storage as bag, kept distinct for API parity --
 
     def add_unqualified_sequence_value(self, local_name: str, value: str) -> None:
+        # Upstream creates a new array with ``Cardinality.Seq``; record that
+        # so the serializer emits ``rdf:Seq`` rather than the list default
+        # ``rdf:Bag``. An existing array keeps its container kind.
+        if (
+            local_name not in self._properties
+            and local_name not in self._parsed_array_cardinalities
+        ):
+            from .type.array_property import Cardinality
+
+            self._parsed_array_cardinalities[local_name] = Cardinality.Seq
         self.add_qualified_bag_value(local_name, value)
 
     def remove_unqualified_sequence_value(self, local_name: str, value: str) -> None:
@@ -748,7 +758,7 @@ class XMPSchema:
         string-form accessors keep working; the typed wrapper is cached so the
         typed getter returns the same instance.
         """
-        name = prop.get_property_name()
+        name = cast("str", prop.get_property_name())
         self._properties[name] = prop.get_value()
         self._typed_properties[name] = prop
 
@@ -837,7 +847,7 @@ class XMPSchema:
             raise BadFieldValueException(
                 f"Property asked is not a {type_label} Property"
             )
-        wrapper = actual_cls(
+        wrapper: AbstractSimpleProperty = actual_cls(
             self._metadata, self._namespace, self._prefix, qualified_name, raw
         )
         self._typed_properties[qualified_name] = wrapper
@@ -985,8 +995,8 @@ class XMPSchema:
 
           * Bag / Seq / Alt array properties union their contents (existing
             entries are preserved; entries already present in this schema are
-            not duplicated, matching upstream's ``mergeComplexProperty`` short
-            -circuit on the first match).
+            skipped and the merge goes on, as upstream's
+            ``mergeComplexProperty`` does since PDFBOX-6378).
           * LangAlt (dict-backed) properties merge entry-by-entry; entries
             already present in this schema's value win, matching the upstream
             "first match wins" semantics.
@@ -1025,19 +1035,12 @@ class XMPSchema:
     ) -> bool:
         """
         Port of upstream ``mergeComplexProperty(Iterator, ArrayProperty)``
-        (XMPSchema.java line 1176) — iterate ``new_values`` and append each one
-        that doesn't already appear in ``existing``; return ``True`` as soon as
-        a duplicate is encountered (upstream's ``return true`` short-circuits
-        the iteration so any remaining entries in ``new_values`` are dropped).
-        Returns ``False`` when every new entry was appended cleanly.
-
-        ``XMPSchema.merge`` does not call this helper directly because cluster
-        #1 prefers a full union (no early short-circuit on duplicates) — see
-        ``CHANGES.md``. The helper is provided so callers wanting strict
-        upstream behavior can opt in.
+        (XMPSchema.java) — append each entry of ``new_values`` that doesn't
+        already appear in ``existing``. Since PDFBOX-6378 an entry both
+        sides already hold is skipped instead of ending the merge, so the
+        result is always ``False``.
         """
         for item in new_values:
-            if item in existing:
-                return True
-            existing.append(item)
+            if item not in existing:
+                existing.append(item)
         return False

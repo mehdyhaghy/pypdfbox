@@ -103,33 +103,17 @@ def test_parse_table_headers_new_font_error_caught() -> None:
     assert "could not load font" in (headers.get_error() or "")
 
 
-def test_parse_table_headers_naming_raises_handled(ttf_bytes: bytes) -> None:
-    """Lines 368-369 / 374-375 — when ``naming.get_post_script_name`` or
-    ``get_font_family`` raise, the error is swallowed and the field
-    stays None."""
-
-    class _FlakyNaming:
-        def get_post_script_name(self) -> str:
-            raise ValueError("flaky font name")
-
-        def get_font_family(self) -> str:
-            raise OSError("flaky family")
-
-        def get_font_sub_family(self) -> str:
-            return "subfam"
+def test_parse_table_headers_naming_error_propagates() -> None:
+    """A ``name`` read error in the headers fast path propagates, like
+    upstream ``NamingTable#readHeaders`` throwing out of
+    ``parseTableHeaders``."""
 
     class _FlakyFont:
         def set_version(self, version_value: float) -> None:
             """Accept the SFNT scaler version the parser seeds (PDFBOX-6216)."""
 
-        def get_naming(self) -> _FlakyNaming:
-            return _FlakyNaming()
-
-        def get_header(self):
-            return None
-
-        def has_table(self, _tag: str) -> bool:
-            return True
+        def read_table_headers(self, tag: str, out: Any) -> None:
+            raise OSError("flaky name table")
 
     class _Parser(TTFParser):
         def new_font(self, data: Any) -> Any:
@@ -137,10 +121,8 @@ def test_parse_table_headers_naming_raises_handled(ttf_bytes: bytes) -> None:
 
     parser = _Parser()
     stream = MemoryTTFDataStream(b"\x00\x01\x00\x00" + b"\x00" * 12)
-    headers = parser._parse_table_headers_from_stream(stream)
-    # No error raised, but the name is None because get_post_script_name
-    # raised and the except arm set it back to None.
-    assert headers.get_name() is None
+    with pytest.raises(OSError, match="flaky name table"):
+        parser._parse_table_headers_from_stream(stream)
 
 
 def test_parse_table_headers_otf_is_post_script_attribute_error() -> None:
@@ -152,8 +134,8 @@ def test_parse_table_headers_otf_is_post_script_attribute_error() -> None:
         def __init__(self) -> None:  # minimal
             pass
 
-        def get_naming(self):
-            return None
+        def read_table_headers(self, tag: str, out: Any) -> None:
+            pass
 
         def get_header(self):
             return None
@@ -182,8 +164,8 @@ def test_parse_table_headers_non_otf_with_cff_table_errors() -> None:
         def set_version(self, version_value: float) -> None:
             """Accept the SFNT scaler version the parser seeds (PDFBOX-6216)."""
 
-        def get_naming(self):
-            return None
+        def read_table_headers(self, tag: str, out: Any) -> None:
+            pass
 
         def get_header(self):
             return None
@@ -209,8 +191,8 @@ def test_parse_table_headers_missing_mandatory_table_errors() -> None:
         def set_version(self, version_value: float) -> None:
             """Accept the SFNT scaler version the parser seeds (PDFBOX-6216)."""
 
-        def get_naming(self):
-            return None
+        def read_table_headers(self, tag: str, out: Any) -> None:
+            pass
 
         def get_header(self):
             return None

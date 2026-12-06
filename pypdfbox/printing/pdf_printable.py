@@ -10,7 +10,7 @@ Python analogue for sending a page to a Pillow-based printer backend.
 """
 
 from enum import Enum, unique
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from PIL.Image import Image
@@ -46,12 +46,12 @@ class PDFPrintable:
         self._page_index = 0
         self._subsampling_allowed = False
         self._hinting_enabled = False
-        self._rendering_hints: dict | None = None
+        self._rendering_hints: dict[Any, Any] | None = None
 
-    def get_rendering_hints(self) -> dict | None:
+    def get_rendering_hints(self) -> dict[Any, Any] | None:
         return self._rendering_hints
 
-    def set_rendering_hints(self, rendering_hints: dict | None) -> None:
+    def set_rendering_hints(self, rendering_hints: dict[Any, Any] | None) -> None:
         self._rendering_hints = rendering_hints
 
     def is_subsampling_allowed(self) -> bool:

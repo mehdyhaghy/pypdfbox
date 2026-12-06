@@ -8,7 +8,7 @@ from collections.abc import (
     KeysView,
     ValuesView,
 )
-from typing import Any
+from typing import Any, NoReturn
 
 from .cos_array import COSArray
 from .cos_base import COSBase
@@ -651,7 +651,7 @@ class COSDictionary(COSBase):
             return v
         return default
 
-    def get_cos_object(
+    def get_cos_object(  # type: ignore[override]
         self, key: COSName | str | None = None
     ) -> COSObject | COSDictionary | None:
         """Two-mode accessor (Java overload collapse).
@@ -944,7 +944,7 @@ class UnmodifiableCOSDictionary(COSDictionary):
         self._items = source._items
 
     @staticmethod
-    def _raise_read_only() -> None:
+    def _raise_read_only() -> NoReturn:
         raise TypeError("COSDictionary is unmodifiable")
 
     def set_item(self, key: COSName | str, value: COSBase | None) -> None:

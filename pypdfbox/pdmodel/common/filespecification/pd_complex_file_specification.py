@@ -7,7 +7,7 @@ from .pd_file_specification import PDFileSpecification
 if TYPE_CHECKING:
     from .pd_embedded_file import PDEmbeddedFile
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _FILESPEC: COSName = COSName.get_pdf_name("Filespec")
 _F: COSName = COSName.get_pdf_name("F")
 _UF: COSName = COSName.get_pdf_name("UF")

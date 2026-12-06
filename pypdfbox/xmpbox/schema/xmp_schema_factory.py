@@ -6,7 +6,7 @@ Mirrors ``org.apache.xmpbox.schema.XMPSchemaFactory`` (PDFBox 3.0,
 
 import annotationlib
 import inspect
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.xmpbox.type.type_mapping import PropertiesDescription, PropertyType
 from pypdfbox.xmpbox.xmp_schema import XMPSchema
@@ -56,7 +56,7 @@ class XMPSchemaFactory:
                 annotation_format=annotationlib.Format.FORWARDREF,
             )
             params = [p for p in sig.parameters.values() if p.name != "self"]
-            args: list = [metadata]
+            args: list[Any] = [metadata]
             if self._schema_class is XMPSchema:
                 args = [metadata, self._namespace, prefix]
             elif prefix and len(params) >= 2:

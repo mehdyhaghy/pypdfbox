@@ -39,9 +39,11 @@ import logging
 import os
 import sys
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Any, cast
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
@@ -146,7 +148,7 @@ def language_for_ordering(ordering: str) -> str | None:
 def ensure_language(
     ordering: str,
     *,
-    opener=urlopen,  # injected in tests
+    opener: Callable[..., Any] = urlopen,  # injected in tests
 ) -> Path | None:
     """Return path to a cached Noto Sans CJK Regular font for *ordering*.
 
@@ -220,11 +222,11 @@ def ensure_language(
     return target
 
 
-def _fetch(url: str, *, opener) -> bytes:
+def _fetch(url: str, *, opener: Callable[..., Any]) -> bytes:
     """Download *url* and return its body. Honours redirects via urllib."""
     req = Request(url, headers={"User-Agent": "pypdfbox-cjk-loader"})
     with opener(req, timeout=60) as resp:  # URL is the pinned manifest
-        return resp.read()
+        return cast("bytes", resp.read())
 
 
 def _extract_regular(payload: bytes, font_filename: str, target: Path) -> None:

@@ -19,9 +19,8 @@ lite stripper applies in ``_drop_overlapping_duplicates``:
   * glyphs emitted inside an ``/ActualText`` span bypass the filter
     entirely (upstream guards the block with ``this.actualText == null``)
     and are never recorded;
-  * empty decoded text mirrors Java float arithmetic — ``width / 0`` is
-    ``+Infinity`` (any earlier empty-text run suppresses) and ``0 / 0``
-    is ``NaN`` (nothing ever matches).
+  * empty decoded text is always shown and never recorded
+    (PDFBOX-6353 ``OverlappingTextFilter``).
 
 The live-oracle section diffs full ``getText`` output against Apache
 PDFBox 3.0.7 over probe-built fixtures (DuplicateSuppressWindowProbe).
@@ -265,16 +264,21 @@ def test_actual_text_runs_are_not_recorded_in_the_map() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_text_with_positive_width_has_infinite_tolerance() -> None:
-    # Java: width / 0 (float) = +Infinity -> the whole page is one window;
-    # any earlier empty-text run suppresses, no matter how far away.
-    out = _dedup([_tp("", 0.0, 0.0, width=5.0), _tp("", 400.0, 700.0, width=5.0)])
-    assert out == ["@0,0"]
+def test_empty_text_with_positive_width_never_suppressed() -> None:
+    # PDFBOX-6353: ``OverlappingTextFilter.accept`` shows empty text without
+    # comparing (3.0.8 divided by zero and suppressed every later one).
+    out = _dedup(
+        [
+            _tp("", 0.0, 0.0, width=5.0),
+            _tp("", 400.0, 700.0, width=5.0),
+            _tp("", 0.0, 0.0, width=5.0),
+        ]
+    )
+    assert out == ["@0,0", "@400,700", "@0,0"]
 
 
 def test_empty_text_with_zero_width_never_suppressed() -> None:
-    # Java: 0f / 0 = NaN -> subMap(NaN, NaN) is empty; every occurrence is
-    # shown, even exact re-paints.
+    # Empty text is always shown, even exact re-paints.
     out = _dedup([_tp("", 10.0, 10.0), _tp("", 10.0, 10.0), _tp("", 10.0, 10.0)])
     assert out == ["@10,10", "@10,10", "@10,10"]
 

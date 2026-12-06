@@ -26,7 +26,7 @@ to mirror the upstream ``(short)`` casts.
 """
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_decoder import ArithmeticDecoder
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_integer_decoder import (
@@ -54,6 +54,8 @@ if TYPE_CHECKING:
     from pypdfbox.jbig2.decoder.huffman.huffman_table import HuffmanTable
     from pypdfbox.jbig2.io.sub_input_stream import SubInputStream
     from pypdfbox.jbig2.segment_header import SegmentHeader
+    from pypdfbox.jbig2.segments.symbol_dictionary import SymbolDictionary
+    from pypdfbox.jbig2.segments.table import Table
 
 
 class TextRegion(Region):
@@ -138,6 +140,8 @@ class TextRegion(Region):
         self.r_size_table: HuffmanTable | None = None
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         self.region_info.parse_header()
 
         self._read_region_flags()
@@ -157,6 +161,8 @@ class TextRegion(Region):
         self._check_input()
 
     def _read_region_flags(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 15
         self.sbr_template = self.sub_input_stream.read_bit()
 
@@ -192,6 +198,8 @@ class TextRegion(Region):
             self.is_huffman_encoded = True
 
     def _read_huffman_flags(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 15
         self.sub_input_stream.read_bit()  # Dirty read...
 
@@ -220,6 +228,8 @@ class TextRegion(Region):
         self.sb_huff_fs = self.sub_input_stream.read_bits(2) & 0xF
 
     def _read_use_refinement(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.use_refinement and self.sbr_template == 0:
             self.sbr_at_x = [0, 0]
             self.sbr_at_y = [0, 0]
@@ -234,6 +244,9 @@ class TextRegion(Region):
             self.sbr_at_y[1] = self.sub_input_stream.read_byte()
 
     def _read_amount_of_symbol_instances(self) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         self.amount_of_symbol_instances = (
             self.sub_input_stream.read_bits(32) & 0xFFFFFFFF
         )
@@ -244,6 +257,8 @@ class TextRegion(Region):
             self.amount_of_symbol_instances = pixels
 
     def _get_symbols(self) -> None:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         if self.segment_header.get_rt_segments() is not None:
             self._init_symbols()
 
@@ -283,6 +298,8 @@ class TextRegion(Region):
                 self.sb_huff_rd_height = 0
 
     def get_region_bitmap(self) -> Bitmap:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         if not self.is_huffman_encoded:
             self._set_coding_statistics()
 
@@ -293,6 +310,8 @@ class TextRegion(Region):
         return self.region_bitmap
 
     def _set_coding_statistics(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.cx_iadt is None:
             self.cx_iadt = CX(512, 1)
 
@@ -330,6 +349,8 @@ class TextRegion(Region):
             self.integer_decoder = ArithmeticIntegerDecoder(self.arithmetic_decoder)
 
     def _create_region_bitmap(self) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         # 6.4.5
         width = self.region_info.get_bitmap_width()
         height = self.region_info.get_bitmap_height()
@@ -342,6 +363,9 @@ class TextRegion(Region):
             self.region_bitmap.fill_bitmap(0xFF)
 
     def _decode_strip_t(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         strip_t = 0
         # 2)
         if self.is_huffman_encoded:
@@ -357,6 +381,8 @@ class TextRegion(Region):
                         dt_nr += 1
 
                     self.table = self._get_user_table(dt_nr)
+                if TYPE_CHECKING:
+                    assert self.table is not None
                 strip_t = self.table.decode(self.sub_input_stream)
             else:
                 strip_t = StandardTables.get_table(11 + self.sb_huff_dt).decode(
@@ -433,6 +459,10 @@ class TextRegion(Region):
                 instance_counter += 1
 
     def _decode_dt(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
+            assert self.table is not None
         # 3) b)
         # 6.4.6
         if self.is_huffman_encoded:
@@ -448,10 +478,15 @@ class TextRegion(Region):
         return d_t * self.sb_strips
 
     def _decode_dfs(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_fs == 3:
                 if self.fs_table is None:
                     self.fs_table = self._get_user_table(0)
+                if TYPE_CHECKING:
+                    assert self.fs_table is not None
                 return self.fs_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(6 + self.sb_huff_fs).decode(
@@ -461,6 +496,9 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iafs)
 
     def _decode_id_s(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_ds == 3:
                 if self.ds_table is None:
@@ -469,6 +507,8 @@ class TextRegion(Region):
                         ds_nr += 1
 
                     self.ds_table = self._get_user_table(ds_nr)
+                if TYPE_CHECKING:
+                    assert self.ds_table is not None
                 return self.ds_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(8 + self.sb_huff_ds).decode(
@@ -478,6 +518,9 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iads)
 
     def _decode_current_t(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.sb_strips != 1:
             if self.is_huffman_encoded:
                 return self.sub_input_stream.read_bits(self.log_sb_strips)
@@ -487,6 +530,10 @@ class TextRegion(Region):
         return 0
 
     def _decode_id(self) -> int:
+        if TYPE_CHECKING:
+            assert self.cx_iaid is not None
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.symbol_code_table is None:
                 return self.sub_input_stream.read_bits(self.symbol_code_length)
@@ -498,6 +545,9 @@ class TextRegion(Region):
             )
 
     def _decode_ri(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.use_refinement:
             if self.is_huffman_encoded:
                 return self.sub_input_stream.read_bit()
@@ -506,6 +556,8 @@ class TextRegion(Region):
         return 0
 
     def _decode_ib(self, r: int, id_: int) -> Bitmap:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if r == 0:
             ib = self.symbols[id_]
         else:
@@ -568,6 +620,9 @@ class TextRegion(Region):
         return ib
 
     def _decode_rdw(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_rd_width == 3:
                 if self.rdw_table is None:
@@ -582,6 +637,8 @@ class TextRegion(Region):
                         rdw_nr += 1
 
                     self.rdw_table = self._get_user_table(rdw_nr)
+                if TYPE_CHECKING:
+                    assert self.rdw_table is not None
                 return self.rdw_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(14 + self.sb_huff_rd_width).decode(
@@ -591,6 +648,9 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iardw)
 
     def _decode_rdh(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_rd_height == 3:
                 if self.rdh_table is None:
@@ -609,6 +669,8 @@ class TextRegion(Region):
                         rdh_nr += 1
 
                     self.rdh_table = self._get_user_table(rdh_nr)
+                if TYPE_CHECKING:
+                    assert self.rdh_table is not None
                 return self.rdh_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(14 + self.sb_huff_rd_height).decode(
@@ -618,6 +680,9 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iardh)
 
     def _decode_rdx(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_rdx == 3:
                 if self.rdx_table is None:
@@ -638,6 +703,8 @@ class TextRegion(Region):
                         rdx_nr += 1
 
                     self.rdx_table = self._get_user_table(rdx_nr)
+                if TYPE_CHECKING:
+                    assert self.rdx_table is not None
                 return self.rdx_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(14 + self.sb_huff_rdx).decode(
@@ -647,6 +714,9 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iardx)
 
     def _decode_rdy(self) -> int:
+        if TYPE_CHECKING:
+            assert self.integer_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sb_huff_rdy == 3:
                 if self.rdy_table is None:
@@ -670,6 +740,8 @@ class TextRegion(Region):
                         rdy_nr += 1
 
                     self.rdy_table = self._get_user_table(rdy_nr)
+                if TYPE_CHECKING:
+                    assert self.rdy_table is not None
                 return self.rdy_table.decode(self.sub_input_stream)
             else:
                 return StandardTables.get_table(14 + self.sb_huff_rdy).decode(
@@ -679,6 +751,8 @@ class TextRegion(Region):
             return self.integer_decoder.decode(self.cx_iardy)
 
     def _decode_sym_in_ref_size(self) -> int:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.sb_huff_r_size == 0:
             return StandardTables.get_table(1).decode(self.sub_input_stream)
         else:
@@ -707,9 +781,14 @@ class TextRegion(Region):
                     r_size_nr += 1
 
                 self.r_size_table = self._get_user_table(r_size_nr)
+            if TYPE_CHECKING:
+                assert self.r_size_table is not None
             return self.r_size_table.decode(self.sub_input_stream)
 
     def _blit(self, ib: Bitmap, t: int) -> None:
+        if TYPE_CHECKING:
+            assert self.combination_operator is not None
+            assert self.region_bitmap is not None
         if self.is_transposed == 0 and self.reference_corner in (2, 3):
             self.current_s += ib.get_width() - 1
         elif self.is_transposed == 1 and self.reference_corner in (0, 2):
@@ -744,27 +823,35 @@ class TextRegion(Region):
             self.current_s += ib.get_height() - 1
 
     def _init_symbols(self) -> None:
-        for segment in self.segment_header.get_rt_segments():
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
+        for segment in cast("list[SegmentHeader]", self.segment_header.get_rt_segments()):
             if segment.get_segment_type() == 0:
-                sd = segment.get_segment_data()
+                sd = cast("SymbolDictionary", segment.get_segment_data())
 
                 sd.cx_iaid = self.cx_iaid
                 self.symbols.extend(sd.get_dictionary())
         self.amount_of_symbols = len(self.symbols)
 
     def _get_user_table(self, table_position: int) -> HuffmanTable | None:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         table_counter = 0
 
-        for referred_to_segment_header in self.segment_header.get_rt_segments():
+        for referred_to_segment_header in cast(
+            "list[SegmentHeader]", self.segment_header.get_rt_segments()
+        ):
             if referred_to_segment_header.get_segment_type() == 53:
                 if table_counter == table_position:
-                    t = referred_to_segment_header.get_segment_data()
+                    t = cast("Table", referred_to_segment_header.get_segment_data())
                     return EncodedTable(t)
                 else:
                     table_counter += 1
         return None
 
     def _symbol_id_code_lengths(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # 1) - 2)
         run_code_table: list[Code] = []
 
@@ -874,6 +961,8 @@ class TextRegion(Region):
         sb_syms: list[Bitmap],
         sb_sym_code_len: int,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         self.arithmetic_decoder = arithmetic_decoder
 
         self.integer_decoder = i_decoder
@@ -912,4 +1001,6 @@ class TextRegion(Region):
         self.symbol_code_length = sb_sym_code_len
 
     def get_region_info(self) -> RegionSegmentInformation:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         return self.region_info

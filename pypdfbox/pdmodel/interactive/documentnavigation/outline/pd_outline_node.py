@@ -8,13 +8,13 @@ if TYPE_CHECKING:
     from .pd_outline_item import PDOutlineItem
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_PARENT: COSName = COSName.PARENT  # type: ignore[attr-defined]
-_COUNT: COSName = COSName.COUNT  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_PARENT: COSName = COSName.PARENT
+_COUNT: COSName = COSName.COUNT
 _FIRST: COSName = COSName.get_pdf_name("First")
 _LAST: COSName = COSName.get_pdf_name("Last")
 _NEXT: COSName = COSName.get_pdf_name("Next")
-_PREV: COSName = COSName.PREV  # type: ignore[attr-defined]
+_PREV: COSName = COSName.PREV
 _OUTLINES: COSName = COSName.get_pdf_name("Outlines")
 
 _LOG = logging.getLogger(__name__)

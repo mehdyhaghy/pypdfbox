@@ -182,7 +182,7 @@ class PDSeparation(PDSpecialColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(
+    def to_rgb(  # type: ignore[override]
         self, components: list[float]
     ) -> tuple[float, float, float] | None:
         """Evaluate the tint transform and forward to the alternate CS.

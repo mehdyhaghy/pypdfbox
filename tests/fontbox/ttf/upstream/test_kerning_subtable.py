@@ -68,12 +68,16 @@ def test_get_kerning_int_array_per_glyph_pairs_with_next_non_negative() -> None:
 
 
 def test_read_dispatches_on_version() -> None:
-    """``read(data, version)`` dispatches: 0 = OpenType, 1 = Apple,
-    anything else raises (upstream throws ``IllegalStateException``)."""
+    """``read(data, version)`` dispatches: 0 = OpenType, 0x00010000 =
+    Apple (PDFBOX-6380), anything else raises (upstream throws
+    ``IllegalStateException``)."""
     sub = KerningSubtable()
-    # version=1 (Apple) is logged and skipped — pair data stays unset.
-    sub.read(MemoryTTFDataStream(b""), 1)
+    # The Apple subtable is consumed and skipped — pair data stays unset.
+    sub.read(MemoryTTFDataStream(struct.pack(">IHH", 8, 0, 0)), 0x00010000)
     assert sub.get_kerning(0, 0) == 0
+    # version 1 isn't the Apple version (1.0 is 0x00010000)
+    with pytest.raises(ValueError):
+        sub.read(MemoryTTFDataStream(b""), 1)
     # Unknown version → ValueError (Pythonic equivalent of
     # IllegalStateException).
     with pytest.raises(ValueError):
@@ -139,10 +143,10 @@ def test_read_subtable0_dispatches_to_format_0_body() -> None:
 
 
 def test_read_subtable1_is_unsupported_no_pair_data() -> None:
-    """Upstream ``readSubtable1`` logs "not yet supported" and leaves
-    pair data unset; subsequent ``getKerning`` returns 0."""
+    """Upstream ``readSubtable1`` consumes the subtable without storing it
+    (PDFBOX-6380) and leaves pair data unset; ``getKerning`` returns 0."""
     sub = KerningSubtable()
-    sub.read_subtable1(MemoryTTFDataStream(b""))
+    sub.read_subtable1(MemoryTTFDataStream(struct.pack(">IHH", 8, 0, 0)))
     assert sub.get_kerning(1, 2) == 0
 
 

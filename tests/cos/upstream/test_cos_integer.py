@@ -156,3 +156,14 @@ def test_is_set_direct() -> None:
     assert test_cos_base.is_direct()
     test_cos_base.set_direct(False)
     assert not test_cos_base.is_direct()
+
+
+# ---------- PDFBOX-6349 ----------
+
+
+def test_integer_equals_does_not_truncate() -> None:
+    value = 0x1_0000_0000
+    really_long = COSInteger.get(value)
+    zero = COSInteger.ZERO
+    assert zero != really_long
+    assert really_long.long_value() == value

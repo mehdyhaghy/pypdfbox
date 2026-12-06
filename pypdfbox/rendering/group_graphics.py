@@ -14,6 +14,7 @@ the group records visible side effects on a parallel ``PIL.Image`` and
 can be composited back onto the parent canvas when the group ends.
 """
 
+import math
 from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw
@@ -429,7 +430,8 @@ class GroupGraphics:
         rx, ry, rw, rh = rect
         cx, cy = rx + rw / 2.0, ry + rh / 2.0
         sl, st, sr, sb = s
-        return sl <= cx <= sr and st <= cy <= sb
+        inside: bool = sl <= cx <= sr and st <= cy <= sb
+        return inside
 
     def rotate(self, *args: Any) -> None:
         """Rotate the transform. ``rotate(theta)`` or ``rotate(theta, x, y)``."""
@@ -513,7 +515,7 @@ class GroupGraphics:
         composites onto the backdrop as a single object at this opacity;
         the per-channel colour is left untouched (straight alpha)."""
         bands = source.split()
-        scaled = bands[3].point(lambda v, _a=constant_alpha: round(v * _a))
+        scaled = bands[3].point(lambda v, _a=constant_alpha: math.floor(v * _a + 0.5))
         return Image.merge("RGBA", (bands[0], bands[1], bands[2], scaled))
 
     def composite_onto(

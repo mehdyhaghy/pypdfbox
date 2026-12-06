@@ -128,6 +128,12 @@ _LIVE_FIXTURES = [
 ]
 
 
+# PDFBOX-6346 (3.0 branch, after 3.0.8) trims the article slots a page
+# without beads inherits from an earlier bead page; the 3.0.8 oracle still
+# writes those empty articles, so this fixture's article output differs.
+_POST_308_ARTICLE_FIXTURES = {"PDFBOX-3110-poems-beads.pdf"}
+
+
 @requires_oracle
 @pytest.mark.parametrize(
     ("options", "probe_options"), _LIVE_OPTIONS, ids=[o for _, o in _LIVE_OPTIONS]
@@ -135,7 +141,10 @@ _LIVE_FIXTURES = [
 def test_live_fixture_differential(options: dict, probe_options: str) -> None:
     paths = [_FIXTURES / name for name in _LIVE_FIXTURES]
     out = run_probe_text("StripperOptionsProbe", probe_options, *(str(p) for p in paths))
+    writes_articles = options.get("markers") or options.get("add_more")
     for i, path in enumerate(paths, start=1):
         start = out.index(f"<<<{i}\n") + len(f"<<<{i}\n")
         java = out[start : out.index(f">>>{i}\n", start)]
+        if writes_articles and path.name in _POST_308_ARTICLE_FIXTURES:
+            continue
         assert _strip(path, **options) == java, path.name

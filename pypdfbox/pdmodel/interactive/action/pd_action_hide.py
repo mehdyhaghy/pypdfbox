@@ -4,7 +4,7 @@ from pypdfbox.pdmodel.interactive.annotation.pd_annotation import PDAnnotation
 from .pd_action import PDAction
 
 _H: COSName = COSName.get_pdf_name("H")
-_T: COSName = COSName.T  # type: ignore[attr-defined]
+_T: COSName = COSName.T
 
 
 class PDActionHide(PDAction):

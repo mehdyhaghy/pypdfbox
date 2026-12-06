@@ -4,7 +4,7 @@ from .pd_seed_value_certificate import PDSeedValueCertificate
 from .pd_seed_value_mdp import PDSeedValueMDP
 from .pd_seed_value_time_stamp import PDSeedValueTimeStamp
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SV: COSName = COSName.get_pdf_name("SV")
 _FILTER: COSName = COSName.get_pdf_name("Filter")
 _SUB_FILTER: COSName = COSName.get_pdf_name("SubFilter")
@@ -118,10 +118,8 @@ class PDSeedValue:
         v = self._dict.get_dictionary_object(_SUB_FILTER)
         if not isinstance(v, COSArray):
             return None
-        names = v.to_cos_name_string_list()
-        if any(n is None for n in names):
-            return None
-        return [str(n) for n in names]
+        # Non-name entries are skipped (PDFBOX-6321).
+        return v.to_cos_name_string_list()
 
     def set_sub_filter(self, names: list[str] | None) -> None:
         if names is None:
@@ -153,10 +151,8 @@ class PDSeedValue:
         v = self._dict.get_dictionary_object(_REASONS)
         if not isinstance(v, COSArray):
             return None
-        out = v.to_cos_string_string_list()
-        if any(s is None for s in out):
-            return None
-        return [str(s) for s in out]
+        # Non-string entries are skipped (PDFBOX-6321).
+        return v.to_cos_string_string_list()
 
     def set_reasons(self, reasons: list[str] | None) -> None:
         if reasons is None:
@@ -223,8 +219,7 @@ class PDSeedValue:
         v = self._dict.get_dictionary_object(_DIGEST_METHOD)
         if not isinstance(v, COSArray):
             return []
-        names = v.to_cos_name_string_list()
-        return [str(n) for n in names if n is not None]
+        return v.to_cos_name_string_list()
 
     def set_digest_method(self, names: list[str] | None) -> None:
         if names is None:
@@ -242,8 +237,7 @@ class PDSeedValue:
         v = self._dict.get_dictionary_object(_LEGAL_ATTESTATION)
         if not isinstance(v, COSArray):
             return []
-        out = v.to_cos_string_string_list()
-        return [str(s) for s in out if s is not None]
+        return v.to_cos_string_string_list()
 
     def set_legal_attestation(self, values: list[str] | None) -> None:
         if values is None:

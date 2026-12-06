@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.image.bitmaps import Bitmaps
@@ -91,14 +91,17 @@ class JBIG2Page:
         """
         if self.page_bitmap is None:
             self._compose_page_bitmap()
+        if TYPE_CHECKING:
+            assert self.page_bitmap is not None
         return self.page_bitmap
 
     def _compose_page_bitmap(self) -> None:
         """Compose the segments' bitmaps to a page and store it as a Bitmap."""
         if self.page_number > 0:
             # Page 79, 1) Decoding the page information segment.
-            page_information: PageInformation = (
-                self.get_page_information_segment().get_segment_data()
+            page_information = cast(
+                "PageInformation",
+                cast("SegmentHeader", self.get_page_information_segment()).get_segment_data(),
             )
             self._create_page(page_information)
             self._clear_segment_data()
@@ -131,7 +134,7 @@ class JBIG2Page:
         for s in self.segments.values():
             # Page 79, 5).
             if s.get_segment_type() in _REGION_SEGMENT_TYPES:
-                r: Region = s.get_segment_data()
+                r = cast("Region", s.get_segment_data())
 
                 if isinstance(r, GenericRefinementRegion):
                     r.set_page_bitmap(self.page_bitmap)
@@ -143,7 +146,8 @@ class JBIG2Page:
                 else:
                     region_info = r.get_region_info()
                     op = self._get_combination_operator(
-                        page_information, region_info.get_combination_operator()
+                        page_information,
+                        cast("CombinationOperator", region_info.get_combination_operator()),
                     )
                     Bitmaps.blit(
                         region_bitmap,
@@ -180,10 +184,11 @@ class JBIG2Page:
             if isinstance(sd, EndOfStripe):
                 start_line = sd.get_line_number() + 1
             else:
-                r: Region = sd
+                r = cast("Region", sd)
                 region_info = r.get_region_info()
                 op = self._get_combination_operator(
-                    page_information, region_info.get_combination_operator()
+                    page_information,
+                    cast("CombinationOperator", region_info.get_combination_operator()),
                 )
                 Bitmaps.blit(
                     r.get_region_bitmap(),
@@ -201,10 +206,10 @@ class JBIG2Page:
             # Page 79, 5).
             segment_type = s.get_segment_type()
             if segment_type in _REGION_SEGMENT_TYPES:
-                r: Region = s.get_segment_data()
+                r = cast("Region", s.get_segment_data())
                 page_stripes.append(r)
             elif segment_type == 50:  # End of stripe
-                eos: EndOfStripe = s.get_segment_data()
+                eos = cast("EndOfStripe", s.get_segment_data())
                 page_stripes.append(eos)
                 self.final_height = eos.get_line_number() + 1
 
@@ -228,7 +233,7 @@ class JBIG2Page:
         """Decide which combination operator to use."""
         if pi.is_combination_operator_override_allowed():
             return new_operator
-        return pi.get_combination_operator()
+        return cast("CombinationOperator", pi.get_combination_operator())
 
     def add(self, segment: SegmentHeader) -> None:
         """Add a :class:`SegmentHeader` into the page's segments map."""
@@ -246,8 +251,9 @@ class JBIG2Page:
     def get_height(self) -> int:
         """Return the final height of the page."""
         if self.final_height == 0:
-            pi: PageInformation = (
-                self.get_page_information_segment().get_segment_data()
+            pi = cast(
+                "PageInformation",
+                cast("SegmentHeader", self.get_page_information_segment()).get_segment_data(),
             )
             if pi.get_height() == 0xFFFFFFFF:
                 self.get_bitmap()
@@ -257,24 +263,27 @@ class JBIG2Page:
 
     def get_width(self) -> int:
         if self.final_width == 0:
-            pi: PageInformation = (
-                self.get_page_information_segment().get_segment_data()
+            pi = cast(
+                "PageInformation",
+                cast("SegmentHeader", self.get_page_information_segment()).get_segment_data(),
             )
             self.final_width = pi.get_width()
         return self.final_width
 
     def get_resolution_x(self) -> int:
         if self.resolution_x == 0:
-            pi: PageInformation = (
-                self.get_page_information_segment().get_segment_data()
+            pi = cast(
+                "PageInformation",
+                cast("SegmentHeader", self.get_page_information_segment()).get_segment_data(),
             )
             self.resolution_x = pi.get_resolution_x()
         return self.resolution_x
 
     def get_resolution_y(self) -> int:
         if self.resolution_y == 0:
-            pi: PageInformation = (
-                self.get_page_information_segment().get_segment_data()
+            pi = cast(
+                "PageInformation",
+                cast("SegmentHeader", self.get_page_information_segment()).get_segment_data(),
             )
             self.resolution_y = pi.get_resolution_y()
         return self.resolution_y

@@ -99,7 +99,7 @@ class AbstractNumberComparisonOperator(Operator):
             raise TypeError(
                 "type 4 numeric comparison requires numeric operands"
             )
-        stack.append(self.compare(float(op1), float(op2)))  # type: ignore[arg-type]
+        stack.append(self.compare(float(op1), float(op2)))
 
     def compare(self, num1: float, num2: float) -> bool:
         raise NotImplementedError

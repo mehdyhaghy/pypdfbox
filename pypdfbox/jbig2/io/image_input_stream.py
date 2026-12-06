@@ -1,5 +1,5 @@
 import struct
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 # End-of-stream sentinel returned by the byte-level ``read`` methods, mirroring
 # the ``-1`` that ``java.io.InputStream.read()`` / ``ImageInputStream.read()``
@@ -151,22 +151,22 @@ class ImageInputStream:
         Mirrors ``readUnsignedInt()``; used for the page-count field.
         """
         buf = self._read_n_bytes(4)
-        return struct.unpack(">I", buf)[0]
+        return cast("int", struct.unpack(">I", buf)[0])
 
     def read_short(self) -> int:
         """Read a big-endian signed 16-bit integer. Mirrors ``readShort()``."""
         buf = self._read_n_bytes(2)
-        return struct.unpack(">h", buf)[0]
+        return cast("int", struct.unpack(">h", buf)[0])
 
     def read_unsigned_short(self) -> int:
         """Read a big-endian unsigned 16-bit integer. ``readUnsignedShort()``."""
         buf = self._read_n_bytes(2)
-        return struct.unpack(">H", buf)[0]
+        return cast("int", struct.unpack(">H", buf)[0])
 
     def read_int(self) -> int:
         """Read a big-endian signed 32-bit integer. Mirrors ``readInt()``."""
         buf = self._read_n_bytes(4)
-        return struct.unpack(">i", buf)[0]
+        return cast("int", struct.unpack(">i", buf)[0])
 
     def _read_n_bytes(self, n: int) -> bytes:
         """Read exactly ``n`` bytes (bit offset reset to 0) or raise EOFError."""

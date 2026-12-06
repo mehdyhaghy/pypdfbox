@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from pypdfbox.cos import COSDictionary, COSFloat, COSName
@@ -37,7 +38,7 @@ def _finish(renderer: PDFRenderer) -> None:
         draw.flush()
 
 
-def test_dispatch_logs_and_drops_malformed_operator(monkeypatch: Any, caplog: Any) -> None:
+def test_dispatch_propagates_non_io_handler_error(monkeypatch: Any) -> None:
     doc, renderer = _prepared_renderer()
 
     def _raising_handler(
@@ -49,11 +50,8 @@ def test_dispatch_logs_and_drops_malformed_operator(monkeypatch: Any, caplog: An
 
     monkeypatch.setitem(pdf_renderer._DISPATCH, "rg", _raising_handler)
     try:
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
-
-        renderer.process_operator("rg", [COSFloat(1.0)])
-
-        assert "rendering: dropping operator rg: bad operands" in caplog.text
+        with pytest.raises(ValueError, match="bad operands"):
+            renderer.process_operator("rg", [COSFloat(1.0)])
     finally:
         _finish(renderer)
         doc.close()

@@ -12,7 +12,7 @@ caIssuers extension handling all come from the ``cryptography`` library.
 import datetime as _dt
 import logging
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -22,6 +22,11 @@ from cryptography.hazmat.primitives.asymmetric.ec import (
     EllipticCurvePublicKey,
 )
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives import hashes
+
+    from pypdfbox.examples.signature.cert.ocsp_helper import OcspHelper
 from cryptography.x509.oid import (
     AuthorityInformationAccessOID,
     ExtensionOID,
@@ -142,7 +147,7 @@ class CertificateVerifier:
                     ECDSA(algorithm),
                 )
             else:
-                public_key.verify(  # type: ignore[call-arg]
+                public_key.verify(  # type: ignore[call-arg,union-attr]
                     cert.signature,
                     cert.tbs_certificate_bytes,
                 )
@@ -253,10 +258,10 @@ class CertificateVerifier:
                 LOG.warning(
                     "Certificate# to check: %x", cert.serial_number,
                 )
-                CRLVerifier.verify_certificate_crls(cert, sign_date, pool)
+                CRLVerifier.verify_certificate_crls(cert, cast("_dt.datetime", sign_date), pool)
         else:
             LOG.info("OCSP not available, will try CRL")
-            CRLVerifier.verify_certificate_crls(cert, sign_date, pool)
+            CRLVerifier.verify_certificate_crls(cert, cast("_dt.datetime", sign_date), pool)
 
         # Walk up the chain.
         if not CertificateVerifier.is_self_signed(issuer_cert):
@@ -264,7 +269,7 @@ class CertificateVerifier:
 
     @staticmethod
     def verify_ocsp(
-        ocsp_helper,
+        ocsp_helper: OcspHelper,
         additional_certs: Iterable[x509.Certificate],
     ) -> None:
         """Verify the OCSP status at signing date, then the responder
@@ -343,7 +348,7 @@ class CertificateVerifier:
     @staticmethod
     def _first_aia(
         cert: x509.Certificate,
-        method_oid,
+        method_oid: x509.ObjectIdentifier,
     ) -> str | None:
         try:
             ext = cert.extensions.get_extension_for_oid(
@@ -359,7 +364,7 @@ class CertificateVerifier:
         return None
 
 
-def _sha1():
+def _sha1() -> hashes.SHA1:
     from cryptography.hazmat.primitives import hashes
 
     return hashes.SHA1()  # SHA1 used only as an issuer fingerprint id

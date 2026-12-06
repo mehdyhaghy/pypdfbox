@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pypdfbox.pdmodel.interactive.action.pd_action_javascript import (
+    from pypdfbox.pdmodel.interactive.action.pd_action_java_script import (
         PDActionJavaScript,
     )
 

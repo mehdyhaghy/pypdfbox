@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _OUTPUT_INTENT: COSName = COSName.get_pdf_name("OutputIntent")
 _S: COSName = COSName.get_pdf_name("S")
 _INFO: COSName = COSName.get_pdf_name("Info")
@@ -20,7 +20,7 @@ _REGISTRY_NAME: COSName = COSName.get_pdf_name("RegistryName")
 _DEST_OUTPUT_PROFILE: COSName = COSName.get_pdf_name("DestOutputProfile")
 _DEST_OUTPUT_PROFILE_REF: COSName = COSName.get_pdf_name("DestOutputProfileRef")
 _N: COSName = COSName.get_pdf_name("N")
-_FLATE_DECODE: COSName = COSName.FLATE_DECODE  # type: ignore[attr-defined]
+_FLATE_DECODE: COSName = COSName.FLATE_DECODE
 
 # Upstream uses the literal subtype "GTS_PDFA1" by default in the
 # (PDDocument, InputStream) constructor. Other PDF/X / PDF/E flavours

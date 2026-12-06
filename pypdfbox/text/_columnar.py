@@ -23,13 +23,17 @@ glyphs are only built when something asks for them
 from __future__ import annotations
 
 from array import array
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
 from .text_position import _IS_DIACRITIC, TextPosition
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from pypdfbox.pdmodel.font import PDFont
+
     from .pdf_text_stripper import PDFTextStripper
 
 _FLT_MAX = 3.4028234663852886e38
@@ -69,11 +73,18 @@ class PageColumns:
         self.e: list[float] = []
         self.p: list[str] = []
         self.segs: list[tuple[int, int, int, float, int]] = []
-        self.recs: list[tuple] = []
-        self._last: tuple | None = None
-        self._geometry: tuple | None = None
+        self.recs: list[tuple[Any, ...]] = []
+        self._last: tuple[Any, ...] | None = None
+        self._geometry: tuple[Any, ...] | None = None
 
-    def record(self, ctx: tuple, font_name, font, resolved_font_name, page_width_raw) -> int:
+    def record(
+        self,
+        ctx: tuple[Any, ...],
+        font_name: str | None,
+        font: PDFont | None,
+        resolved_font_name: str | None,
+        page_width_raw: float,
+    ) -> int:
         """The index of the run record for these values (the last one when
         they are the very same objects)."""
         last = self._last
@@ -92,7 +103,7 @@ class PageColumns:
 
     # ------------------------------------------------------------------
 
-    def geometry(self) -> tuple:
+    def geometry(self) -> tuple[Any, ...]:
         """Per-glyph arrays: ``(seg index, origin_x, origin_y, end_x,
         dx_display, device_x, device_y, device_end_x, geometry_y,
         geometry_width, finite)``, all float64 holding float32 values."""
@@ -148,7 +159,7 @@ class PageColumns:
         )
         return self._geometry
 
-    def materialize(self, indices: list[int] | None = None) -> list[TextPosition]:
+    def materialize(self, indices: Iterable[int] | None = None) -> list[TextPosition]:
         """The :class:`TextPosition` objects :meth:`_emit_plain` would have
         built for the columnar glyphs ``indices`` (all when ``None``)."""
         (
@@ -242,7 +253,7 @@ class PageColumns:
         if not objects:
             return built
         col_slot, obj_slot = self.order(len(objects))
-        merged: list = [None] * (len(built) + len(objects))
+        merged: list[Any] = [None] * (len(built) + len(objects))
         for slot, pos in zip(col_slot.tolist(), built, strict=True):
             merged[slot] = pos
         for slot, pos in zip(obj_slot.tolist(), objects, strict=True):
@@ -255,9 +266,9 @@ class LazyArticles:
 
     __slots__ = ("cols", "objects", "slots", "value")
 
-    def __init__(self, cols: PageColumns, objects: list, slots: list) -> None:
-        self.cols = cols
-        self.objects = objects
+    def __init__(self, cols: PageColumns, objects: list[Any], slots: list[Any]) -> None:
+        self.cols: PageColumns | None = cols
+        self.objects: list[Any] | None = objects
         # Per article: page-order sources (``>= 0`` a columnar glyph,
         # ``< 0`` the object ``~i``).
         self.slots = slots
@@ -265,8 +276,8 @@ class LazyArticles:
 
     def get(self) -> list[list[TextPosition]]:
         if self.value is None:
-            cols = self.cols
-            objects = self.objects
+            cols = cast("PageColumns", self.cols)
+            objects = cast("list[Any]", self.objects)
             groups = []
             for sources in self.slots:
                 col_ids = [s for s in sources if s >= 0]
@@ -283,7 +294,9 @@ class LazyArticles:
 # ----------------------------------------------------------------------
 
 
-def _font_or_size_changed(tf1, font1, tf2, font2) -> bool:
+def _font_or_size_changed(
+    tf1: float, font1: PDFont | None, tf2: float, font2: PDFont | None
+) -> bool:
     """``PDFTextStripper._java_font_or_size_changed`` for ``Tf`` sizes that
     are set (current ``tf1`` / ``font1``, last ``tf2`` / ``font2``)."""
     if tf1 != tf2:
@@ -317,7 +330,7 @@ def _visual_piece(piece: str) -> str:
     """``TextPosition.get_visually_ordered_unicode`` of a piece."""
     if len(piece) <= 1:
         return piece
-    return TextPosition.get_visually_ordered_unicode(_Piece(piece))
+    return TextPosition.get_visually_ordered_unicode(cast("TextPosition", _Piece(piece)))
 
 
 def _is_diacritic(piece: str) -> bool:
@@ -325,11 +338,13 @@ def _is_diacritic(piece: str) -> bool:
         return False
     known = _IS_DIACRITIC.get(piece)
     if known is None:
-        known = TextPosition.is_diacritic(_Piece(piece))
+        known = TextPosition.is_diacritic(cast("TextPosition", _Piece(piece)))
     return known
 
 
-def _dedup_keep(ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, lengths: np.ndarray):
+def _dedup_keep(
+    ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, lengths: np.ndarray
+) -> np.ndarray | None:
     """Indices of the glyphs the duplicate filter shows, in page order, or
     ``None`` when the page needs the object filter.
 
@@ -345,11 +360,13 @@ def _dedup_keep(ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, le
     if n == 0:
         return np.arange(0)
     if (lengths == 0).any():
-        return _bail("dedup: empty text")
+        _bail("dedup: empty text")
+        return None
     with np.errstate(all="ignore"):
         tol = _n32(w / lengths / 3.0)
     if not np.isfinite(tol).all():
-        return _bail("dedup: non-finite tolerance")
+        _bail("dedup: non-finite tolerance")
+        return None
     max_tol = float(tol.max())
     idx = np.arange(n)
     if max_tol <= 0.0:
@@ -375,7 +392,8 @@ def _dedup_keep(ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, le
     sx = int(cx_hi.max() - base_x) + 2
     sy = int(cy_hi.max() - base_y) + 2
     if float(ids.max() + 1) * sx * sy >= 2.0**62:
-        return _bail("dedup: grid too large")
+        _bail("dedup: grid too large")
+        return None
     id_base = ids.astype(np.int64) * sy
     key = (id_base + (cy - base_y).astype(np.int64)) * sx + (cx - base_x).astype(np.int64)
     k_lo_lo = (id_base + (cy_lo - base_y).astype(np.int64)) * sx + (cx_lo - base_x).astype(np.int64)
@@ -406,7 +424,8 @@ def _dedup_keep(ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, le
             continue
         budget -= total
         if budget < 0:
-            return _bail("dedup: too many pairs")
+            _bail("dedup: too many pairs")
+            return None
         ii = np.repeat(qi, cnt)
         jj = order[np.repeat(lo - (np.cumsum(cnt) - cnt), cnt) + np.arange(total)]
         earlier = jj < ii
@@ -439,7 +458,9 @@ def _dedup_keep(ids: np.ndarray, x: np.ndarray, y: np.ndarray, w: np.ndarray, le
     return np.flatnonzero(shown)
 
 
-def _contains(x, w, y, h, ox, ow, oy, oh) -> bool:
+def _contains(
+    x: float, w: float, y: float, h: float, ox: float, ow: float, oy: float, oh: float
+) -> bool:
     """``_java_contains`` for an upright glyph ``(x, w, y, h)`` and another
     ``(ox, ow, oy, oh)``."""
     from .pdf_text_stripper import _fdiv
@@ -457,7 +478,14 @@ def _contains(x, w, y, h, ox, ow, oy, oh) -> bool:
     return True
 
 
-def _any_diacritic_merge(keep, kept_flag, gx, gy, gw, gh) -> bool:
+def _any_diacritic_merge(
+    keep: np.ndarray,
+    kept_flag: np.ndarray,
+    gx: np.ndarray,
+    gy: np.ndarray,
+    gw: np.ndarray,
+    gh: np.ndarray,
+) -> bool:
     """Whether ``_merge_diacritics`` would merge anything on the kept
     glyphs: the first merge it makes is a consecutive pair with a diacritic
     contained in its neighbour (before it, else after it)."""
@@ -476,7 +504,9 @@ def _any_diacritic_merge(keep, kept_flag, gx, gy, gw, gh) -> bool:
     return False
 
 
-def _sorted_glyphs(keep: np.ndarray, gx, gy, gh) -> np.ndarray:
+def _sorted_glyphs(
+    keep: np.ndarray, gx: np.ndarray, gy: np.ndarray, gh: np.ndarray
+) -> np.ndarray:
     """``keep`` sorted as ``_format_positions`` sorts an article: Java's
     TimSort with ``_java_compare`` (upright glyphs: one direction), falling
     back to ``IterativeMergeSort`` when the comparator breaks its contract."""
@@ -518,7 +548,15 @@ def _sorted_glyphs(keep: np.ndarray, gx, gy, gh) -> np.ndarray:
     return np.asarray(order, dtype=np.int64)
 
 
-def _remove_contained_spaces(keep: np.ndarray, ids, space_id: int, gx, gy, gw, gh) -> np.ndarray:
+def _remove_contained_spaces(
+    keep: np.ndarray,
+    ids: np.ndarray,
+    space_id: int,
+    gx: np.ndarray,
+    gy: np.ndarray,
+    gw: np.ndarray,
+    gh: np.ndarray,
+) -> np.ndarray:
     """``_remove_contained_spaces_java``: drop a space completely inside the
     glyph kept before it."""
     space_at = np.flatnonzero(ids[keep] == space_id)
@@ -551,7 +589,8 @@ def format_page(
     or ``None`` when the page needs the object pipeline."""
     s = stripper
     if s._flip_axes:
-        return _bail("flipped axes")
+        _bail("flipped axes")
+        return None
     n_col = len(cols.x)
     (
         _seg_of,
@@ -567,7 +606,8 @@ def format_page(
         finite,
     ) = cols.geometry()
     if not finite:
-        return _bail("non-finite geometry")
+        _bail("non-finite geometry")
+        return None
     seg_of = _seg_of
     recs = cols.recs
     segs = cols.segs
@@ -576,13 +616,14 @@ def format_page(
     rec_h = np.fromiter((r[0][31] for r in recs), dtype=_F64, count=len(recs))
     rec_ws = np.fromiter((r[0][32] for r in recs), dtype=_F64, count=len(recs))
     # Font / size groups: ``(Tf size, font)`` per record.
-    group_of_key: dict = {}
-    group_info: list[tuple] = []
+    group_of_key: dict[Any, Any] = {}
+    group_info: list[tuple[Any, ...]] = []
     rec_group = []
     for r in recs:
         tf = r[0][1]
         if tf != tf:
-            return _bail("NaN font size")
+            _bail("NaN font size")
+            return None
         k = (tf, id(r[2]))
         g = group_of_key.get(k)
         if g is None:
@@ -610,15 +651,19 @@ def format_page(
                 or pos.tf_font_size is None
                 or pos.tf_font_size != pos.tf_font_size
             ):
-                return _bail("object position: not plain")
+                _bail("object position: not plain")
+                return None
             g = pos._java_geometry
             if g is None:
-                return _bail("object position: no geometry")
+                _bail("object position: no geometry")
+                return None
             if g[0] != 0.0 or g[4] != g[1] or g[5] != g[2] or g[6] != g[3]:
-                return _bail("object position: not upright")
+                _bail("object position: not upright")
+                return None
             widths = pos.individual_widths
             if widths is None:
-                return _bail("object position: no widths")
+                _bail("object position: no widths")
+                return None
             k = (pos.tf_font_size, id(pos.font))
             grp = group_of_key.get(k)
             if grp is None:
@@ -663,7 +708,8 @@ def format_page(
         merged_p[obj_slot] = op_l
         pieces = merged_p.tolist()
         if not (np.isfinite(gx).all() and np.isfinite(gy).all() and np.isfinite(gw).all()):
-            return _bail("object position: non-finite geometry")
+            _bail("object position: non-finite geometry")
+            return None
     else:
         n = n_col
         gx = device_x
@@ -675,7 +721,8 @@ def format_page(
         grp_of = rec_group_a[rec_of]
         src = None
     if not (np.isfinite(gh).all() and np.isfinite(gws).all()):
-        return _bail("non-finite height")
+        _bail("non-finite height")
+        return None
 
     # Text ids (the index of each text's first glyph).
     first_of: dict[str, int] = {}
@@ -697,11 +744,12 @@ def format_page(
         keep = np.arange(n)
 
     # Articles: beads need the object partition.
-    rects: list = []
+    rects: list[Any] = []
     if s._should_separate_by_beads and s._active_page is not None:
         rects = s._bead_rectangles_java(s._active_page)
     if rects:
-        return _bail("thread beads")
+        _bail("thread beads")
+        return None
 
     # Diacritic merging (``_merge_diacritics``): a merge needs the object
     # pipeline; without one the glyphs stay as they are.
@@ -712,7 +760,8 @@ def format_page(
             flagged |= ids == first_of[t]
         kept_flag = flagged[keep]
         if kept_flag.any() and _any_diacritic_merge(keep, kept_flag, gx, gy, gw, gh):
-            return _bail("diacritic merge")
+            _bail("diacritic merge")
+            return None
 
     if s._sort_by_position:
         # ``TextPositionComparator`` order, then ``removeContainedSpaces``.
@@ -728,36 +777,39 @@ def format_page(
     if text is None:
         return None
 
-    # ``charactersByArticle``: one slot, or the last of the bead slots.
-    slot_count = max(1, s._article_slot_count)
-    s._article_slot_count = slot_count
+    # ``charactersByArticle``: a page without beads has exactly one slot
+    # (upstream trims the reused list to the page's need, PDFBOX-6346).
+    s._article_slot_count = 1
     keep_l = keep.tolist() if src is None else src[keep].tolist()
-    slots: list[list[int]] = [[] for _ in range(slot_count)]
-    slots[slot_count - 1 if s._should_separate_by_beads else 0] = keep_l
+    slots: list[list[int]] = [keep_l]
     s._set_lazy_articles(LazyArticles(cols, objects, slots))
     return text
 
 
-def _write_page(s, seq, pieces, ids, first_of, gx, gy, gw, gh, gws, gnw, grp_of, group_info):
-    """``PDFTextStripper._write_articles`` for one non-empty article (the
-    others empty) over the glyph columns ``seq``."""
+def _write_page(
+    s: PDFTextStripper,
+    seq: np.ndarray,
+    pieces: list[str],
+    ids: np.ndarray,
+    first_of: dict[str, int],
+    gx: np.ndarray,
+    gy: np.ndarray,
+    gw: np.ndarray,
+    gh: np.ndarray,
+    gws: np.ndarray,
+    gnw: np.ndarray | None,
+    grp_of: np.ndarray,
+    group_info: list[tuple[Any, ...]],
+) -> str | None:
+    """``PDFTextStripper._write_articles`` for the page's single article
+    over the glyph columns ``seq``."""
     from .pdf_text_stripper import _F32_TENTH
 
-    slot_count = max(1, s._article_slot_count)
+    # A page without beads has exactly one article slot (PDFBOX-6346), so
+    # there are no empty articles to write around it.
     chunks: list[str] = []
     sink = chunks.append
     m = len(seq)
-
-    def write_empty_articles(count: int) -> None:
-        for _ in range(count):
-            if s._article_start:
-                s.write_article_start(sink)
-            if s._article_end:
-                s.write_article_end(sink)
-
-    # Empty slots before the glyph slot.
-    glyph_slot = slot_count - 1 if s._should_separate_by_beads else 0
-    write_empty_articles(glyph_slot)
     if s._article_start:
         s.write_article_start(sink)
     if m:
@@ -799,13 +851,14 @@ def _write_page(s, seq, pieces, ids, first_of, gx, gy, gw, gh, gws, gnw, grp_of,
             x_reset[0] = False
             new_end = x32 + w32
         if (new_end == -1.0).any():
-            return _bail("word end at -1")
+            _bail("word end at -1")
+            return None
         # Average character width: reset at a font or size change.
         resets: list[int] = []
         if m > 1:
             changed = np.flatnonzero(grp[1:] != grp[:-1]) + 1
             if len(changed):
-                memo: dict = {}
+                memo: dict[Any, Any] = {}
                 g_l = grp.tolist()
                 for i in changed.tolist():
                     pair = (g_l[i], g_l[i - 1])
@@ -850,11 +903,22 @@ def _write_page(s, seq, pieces, ids, first_of, gx, gy, gw, gh, gws, gnw, grp_of,
         s.write_paragraph_end(sink)
     if s._article_end:
         s.write_article_end(sink)
-    write_empty_articles(slot_count - 1 - glyph_slot)
     return "".join(chunks)
 
 
-def _write_breaks(s, sink, lines, breaks, break_heights, seq, pieces, x32, y32, w32, ws32):
+def _write_breaks(
+    s: PDFTextStripper,
+    sink: Callable[[str], None],
+    lines: list[str],
+    breaks: list[int],
+    break_heights: list[float],
+    seq: np.ndarray,
+    pieces: list[str],
+    x32: np.ndarray,
+    y32: np.ndarray,
+    w32: np.ndarray,
+    ws32: np.ndarray,
+) -> None:
     """Each line but the last, then the separators ``handleLineSeparation``
     writes after it (``_java_is_paragraph_separation`` on the break glyph)."""
     drop = float(_F32(s.get_drop_threshold()))
@@ -950,7 +1014,9 @@ def _average_widths(cw32: np.ndarray, resets: list[int]) -> np.ndarray:
     return avg
 
 
-def _line_breaks(y32: np.ndarray, h32: np.ndarray, tenth, x_reset: np.ndarray):
+def _line_breaks(
+    y32: np.ndarray, h32: np.ndarray, tenth: Any, x_reset: np.ndarray
+) -> tuple[list[int], list[float]]:
     """The glyphs that start a new line in ``writePage``, and the line
     height (``maxHeightForLine``) each break closes.
 
@@ -1024,7 +1090,7 @@ def _line_breaks(y32: np.ndarray, h32: np.ndarray, tenth, x_reset: np.ndarray):
 
 
 def _line_texts(
-    s, toks: list[str], sep_idx: list[int], bounds: list[int], separator: str
+    s: PDFTextStripper, toks: list[str], sep_idx: list[int], bounds: list[int], separator: str
 ) -> list[str]:
     """Each line's text as ``_write_bare_line`` writes it."""
     lines: list[str] = []

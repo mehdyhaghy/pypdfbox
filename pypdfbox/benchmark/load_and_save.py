@@ -9,7 +9,7 @@ cannot dead-code-eliminate the loaded document.
 """
 
 import time
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 from pypdfbox.benchmark.null_output_stream import NullOutputStream
 from pypdfbox.pdfwriter.compress.compress_parameters import CompressParameters
@@ -58,7 +58,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.MEDIUM_SIZE_TEST_FILE)
             try:
-                pdf.save(NullOutputStream())
+                pdf.save(cast("BinaryIO", NullOutputStream()))
             finally:
                 pdf.close()
 
@@ -70,7 +70,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.MEDIUM_SIZE_TEST_FILE)
             try:
-                pdf.save_incremental(NullOutputStream())
+                pdf.save_incremental(cast("BinaryIO", NullOutputStream()))
             finally:
                 pdf.close()
 
@@ -82,7 +82,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.MEDIUM_SIZE_TEST_FILE)
             try:
-                pdf.save(NullOutputStream(), CompressParameters.NO_COMPRESSION)
+                pdf.save(cast("BinaryIO", NullOutputStream()), CompressParameters.NO_COMPRESSION)
             finally:
                 pdf.close()
 
@@ -106,7 +106,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.LARGE_SIZE_TEST_FILE)
             try:
-                pdf.save(NullOutputStream())
+                pdf.save(cast("BinaryIO", NullOutputStream()))
             finally:
                 pdf.close()
 
@@ -118,7 +118,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.LARGE_SIZE_TEST_FILE)
             try:
-                pdf.save_incremental(NullOutputStream())
+                pdf.save_incremental(cast("BinaryIO", NullOutputStream()))
             finally:
                 pdf.close()
 
@@ -130,7 +130,7 @@ class LoadAndSave:
         def _body() -> None:
             pdf = PDDocument.load(self.LARGE_SIZE_TEST_FILE)
             try:
-                pdf.save(NullOutputStream(), CompressParameters.NO_COMPRESSION)
+                pdf.save(cast("BinaryIO", NullOutputStream()), CompressParameters.NO_COMPRESSION)
             finally:
                 pdf.close()
 

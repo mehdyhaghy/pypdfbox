@@ -149,7 +149,6 @@ _DESTS: COSName = COSName.get_pdf_name("Dests")
 _THREADS: COSName = COSName.get_pdf_name("Threads")
 _ID_TREE: COSName = COSName.get_pdf_name("IDTree")
 _OUTLINES: COSName = COSName.get_pdf_name("Outlines")
-_PAGE_MODE: COSName = COSName.get_pdf_name("PageMode")
 _PAGE_LAYOUT: COSName = COSName.get_pdf_name("PageLayout")
 _PAGE_LABELS: COSName = COSName.get_pdf_name("PageLabels")
 _NUMS: COSName = COSName.get_pdf_name("Nums")
@@ -929,22 +928,18 @@ class PDFMergerUtility:
         self._merge_outline(cloner, src_catalog, dest_catalog)
 
         # ----- /PageMode -----
-        # First-source-wins. NOTE: upstream's outside-struct-block /PageMode
-        # merge reads ``destCatalog.getPageMode()`` which bakes in the spec
-        # default ``UseNone`` (never null), so upstream's ``if (destPageMode ==
-        # null)`` guard is dead code and /PageMode is effectively never carried.
-        # pypdfbox deliberately uses the raw-key guard here so a source
-        # /PageMode IS carried into a destination that has none — a documented
-        # enhancement over upstream's accidental no-op (see CHANGES.md).
-        # /Lang and /ViewerPreferences are merged at the end of this method,
-        # after the structure-tree block (PDFBOX-6299). There is no
-        # /PageLayout merge in upstream at all.
-        if dest_catalog.get_cos_object().get_dictionary_object(_PAGE_MODE) is None:
-            src_pm = src_catalog.get_cos_object().get_dictionary_object(_PAGE_MODE)
-            if src_pm is not None:
-                cloned = cloner.clone_for_new_document(src_pm)
-                if cloned is not None:
-                    dest_catalog.get_cos_object().set_item(_PAGE_MODE, cloned)
+        # PDFBOX-6321: the effective destination mode (spec default UseNone
+        # when absent or unrecognised) is replaced by the source's effective
+        # mode, unless that is UseNone too. An unrecognised source name is
+        # therefore never carried. /Lang and /ViewerPreferences are merged at
+        # the end of this method, after the structure-tree block
+        # (PDFBOX-6299). There is no /PageLayout merge in upstream at all.
+        from pypdfbox.pdmodel.page_mode import PageMode
+
+        if dest_catalog.get_page_mode_or_default() == PageMode.USE_NONE:
+            src_page_mode = src_catalog.get_page_mode_or_default()
+            if src_page_mode != PageMode.USE_NONE:
+                dest_catalog.set_page_mode(src_page_mode)
 
         # ----- /PageLabels -----
         self._merge_page_labels(cloner, source, destination)
@@ -1602,7 +1597,28 @@ class PDFMergerUtility:
         Values are returned as raw COS objects so callers can re-clone them
         without an extra wrapper bounce.
         """
+        return PDFMergerUtility._number_tree_as_map(tree, set())
+
+    @staticmethod
+    def _tree_node_seen(tree: Any, visited: set[int]) -> bool:
+        """Record ``tree``'s node in ``visited``; ``True`` when it was there
+        already, i.e. a ``/Kids`` cycle reached it again (PDFBOX-6347)."""
+        cos_getter = getattr(tree, "get_cos_object", None)
+        if not callable(cos_getter):
+            # Duck-typed node without a COS dict: nothing stable to key on.
+            return False
+        key = id(cos_getter())
+        if key in visited:
+            return True
+        visited.add(key)
+        return False
+
+    @staticmethod
+    def _number_tree_as_map(tree: Any, visited: set[int]) -> dict[int, COSBase]:
         if tree is None:
+            return {}
+        if PDFMergerUtility._tree_node_seen(tree, visited):
+            _LOG.warning("Skip cycle in number tree")
             return {}
         numbers: dict[int, COSBase] = {}
         getter = getattr(tree, "get_numbers", None)
@@ -1618,7 +1634,7 @@ class PDFMergerUtility:
             kids = kids_getter()
             if kids:
                 for kid in kids:
-                    numbers.update(PDFMergerUtility.get_number_tree_as_map(kid))
+                    numbers.update(PDFMergerUtility._number_tree_as_map(kid, visited))
         return numbers
 
     @staticmethod
@@ -1633,7 +1649,14 @@ class PDFMergerUtility:
         the merger can clone-and-rewrap without losing identity-table
         coalescing in :class:`PDFCloneUtility`.
         """
+        return PDFMergerUtility._id_tree_as_map(tree, set())
+
+    @staticmethod
+    def _id_tree_as_map(tree: Any, visited: set[int]) -> dict[str, COSBase]:
         if tree is None:
+            return {}
+        if PDFMergerUtility._tree_node_seen(tree, visited):
+            _LOG.warning("Skip cycle in name tree")
             return {}
         names: dict[str, COSBase] = {}
         getter = getattr(tree, "get_names", None)
@@ -1649,7 +1672,7 @@ class PDFMergerUtility:
             kids = kids_getter()
             if kids:
                 for kid in kids:
-                    names.update(PDFMergerUtility.get_id_tree_as_map(kid))
+                    names.update(PDFMergerUtility._id_tree_as_map(kid, visited))
         return names
 
     def _cached_dest_parent_tree_map(

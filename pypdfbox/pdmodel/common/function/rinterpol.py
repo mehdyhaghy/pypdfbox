@@ -1,6 +1,8 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSArray
+
     from .pd_function_type0 import PDFunctionType0
 
 
@@ -55,20 +57,14 @@ class Rinterpol:
             # Leaf step — interpolate between two adjacent grid samples.
             if self._in_prev[step] == self._in_next[step]:
                 coord[step] = self._in_prev[step]
-                tmp_sample = self._function.get_samples()[
-                    self._calc_sample_index(coord)
-                ]
+                tmp_sample = self.get_sample(self._calc_sample_index(coord))
                 for i in range(self._number_of_output_values):
                     result_sample[i] = float(tmp_sample[i])
                 return result_sample
             coord[step] = self._in_prev[step]
-            sample1 = self._function.get_samples()[
-                self._calc_sample_index(coord)
-            ]
+            sample1 = self.get_sample(self._calc_sample_index(coord))
             coord[step] = self._in_next[step]
-            sample2 = self._function.get_samples()[
-                self._calc_sample_index(coord)
-            ]
+            sample2 = self.get_sample(self._calc_sample_index(coord))
             for i in range(self._number_of_output_values):
                 result_sample[i] = self._function.interpolate(
                     self._in[step],
@@ -103,7 +99,7 @@ class Rinterpol:
 
         Mirrors upstream ``calcSampleIndex(int[])`` (Java line 351).
         """
-        size_values = self._function.get_size().to_float_array()
+        size_values = cast("COSArray", self._function.get_size()).to_float_array()
         index = 0
         size_product = 1
         dimension = len(vector)
@@ -118,8 +114,14 @@ class Rinterpol:
     # Underscore-prefixed alias for in-module callers.
     _calc_sample_index = calc_sample_index
 
+    def get_sample(self, index: int) -> list[int]:
+        """Mirror of upstream's ``getSample(int)`` (PDFBOX-6385): the sample
+        at ``index``, all values 0 if it is missing in the sample stream."""
+        return self._function.get_sample(index)
+
     def get_samples(self) -> list[list[int]]:
-        """Mirror of upstream's ``getSamples`` accessor."""
+        """Mirror of upstream's ``getSamples`` accessor: the samples that
+        are in the sample stream."""
         return self._function.get_samples()
 
 

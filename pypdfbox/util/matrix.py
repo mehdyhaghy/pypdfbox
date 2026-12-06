@@ -15,7 +15,7 @@ Java's ``AffineTransform`` shear definitions.
 
 import math
 import struct
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from pypdfbox.cos.cos_array import COSArray
@@ -47,7 +47,7 @@ def f32(value: float) -> float:
     if math.isnan(value) or math.isinf(value):
         return value
     try:
-        return _UNPACK_F32(_PACK_F32(value))[0]
+        return cast("float", _UNPACK_F32(_PACK_F32(value))[0])
     except OverflowError:
         return math.inf if value > 0 else -math.inf
 
@@ -102,7 +102,7 @@ class Matrix:
 
     SIZE = SIZE
 
-    def __init__(self, *args: float) -> None:
+    def __init__(self, *args: float | list[float]) -> None:
         if not args:
             # Identity matrix (no-arg ctor in Java).
             self._single: list[float] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
@@ -115,7 +115,7 @@ class Matrix:
                 return
             raise TypeError("Matrix constructor accepts () or 6 floats")
         if len(args) == 6:
-            a, b, c, d, e, f = (f32(v) for v in args)
+            a, b, c, d, e, f = (f32(cast("float", v)) for v in args)
             self._single = [a, b, 0.0, c, d, 0.0, e, f, 1.0]
             return
         raise TypeError(f"Unsupported Matrix constructor: {args!r}")
@@ -223,11 +223,11 @@ class Matrix:
         if isinstance(vector_or_point, tuple) and len(vector_or_point) == 2:
             return self.transform_point(*vector_or_point)
         # Mutate a Point2D-like object with set_location.
-        obj = vector_or_point
-        x = float(obj.get_x())  # type: ignore[union-attr]
-        y = float(obj.get_y())  # type: ignore[union-attr]
+        obj: Any = vector_or_point
+        x = float(obj.get_x())
+        y = float(obj.get_y())
         nx, ny = self.transform_point(x, y)
-        obj.set_location(nx, ny)  # type: ignore[union-attr]
+        obj.set_location(nx, ny)
         return None
 
     # ---- factory statics ----------------------------------------------

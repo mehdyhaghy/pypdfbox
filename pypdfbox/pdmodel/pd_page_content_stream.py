@@ -25,11 +25,12 @@ from .pd_page import PDPage
 from .pd_resources import PDResources
 
 if TYPE_CHECKING:
+    from .font.pd_type0_font import PDType0Font
     from .glyph_layout_processor_interface import GlyphLayoutProcessorInterface
     from .pd_document import PDDocument
 
 
-_CONTENTS: COSName = COSName.CONTENTS  # type: ignore[attr-defined]
+_CONTENTS: COSName = COSName.CONTENTS
 _FONT: COSName = COSName.get_pdf_name("Font")
 _X_OBJECT: COSName = COSName.get_pdf_name("XObject")
 _PROPERTIES: COSName = COSName.get_pdf_name("Properties")
@@ -85,13 +86,13 @@ class PDPageContentStream(ContentStreamForGlyphLayoutInterface):
 
     def __init__(
         self,
-        document: PDDocument,
+        document: PDDocument | None,
         source_page: PDPage | PDFormXObject | None = None,
         append_mode: AppendMode | str | bool | None = None,
         compress: bool | None = None,
         reset_context: bool = False,
     ) -> None:
-        self._document = document
+        self._document: PDDocument | None = document
         self._closed: bool = False
         self._buffer: bytearray = bytearray()
         # Upstream parity: the page-target constructors default to
@@ -148,7 +149,7 @@ class PDPageContentStream(ContentStreamForGlyphLayoutInterface):
             # dictionary when a parent already supplies one would shadow that
             # parent and can break existing content streams.
             existing = source_page.get_inherited_cos_object(
-                COSName.RESOURCES  # type: ignore[attr-defined]
+                COSName.RESOURCES
             )
             if isinstance(existing, COSDictionary):
                 self._resources = PDResources(existing)
@@ -251,7 +252,7 @@ class PDPageContentStream(ContentStreamForGlyphLayoutInterface):
         data = bytes(self._buffer)
         if self._compress:
             with self._target_stream.create_output_stream(
-                COSName.FLATE_DECODE  # type: ignore[attr-defined]
+                COSName.FLATE_DECODE
             ) as out:
                 out.write(data)
         else:
@@ -1066,7 +1067,7 @@ class PDPageContentStream(ContentStreamForGlyphLayoutInterface):
             font = self._font_stack[-1]
             if processor.supports_font(font):
                 processor.show_text(
-                    self, font, self._font_size_stack[-1], text
+                    self, cast("PDType0Font", font), self._font_size_stack[-1], text
                 )
                 return
         self._show_text_internal(text)
@@ -1703,7 +1704,7 @@ class PDPageContentStream(ContentStreamForGlyphLayoutInterface):
 
     @staticmethod
     def _coerce_to_image_xobject(
-        image: Any, document: PDDocument
+        image: Any, document: PDDocument | None
     ) -> PDImageXObject:
         """Convert ``image`` (path / Pillow Image / bytes) to a
         :class:`PDImageXObject` via the JPEG/Lossless factories.

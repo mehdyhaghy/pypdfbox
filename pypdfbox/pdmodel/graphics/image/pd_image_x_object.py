@@ -4,13 +4,15 @@ import math
 import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 from pypdfbox._lazy_exports import lazy_modules
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSFloat, COSInteger, COSName, COSStream
 from pypdfbox.pdmodel.common.pd_stream import PDStream
 from pypdfbox.pdmodel.graphics.color import PDColorSpace
+from pypdfbox.pdmodel.graphics.color.pd_color_space import java_round_byte, trunc_byte
 from pypdfbox.pdmodel.graphics.pd_x_object import PDXObject
+from pypdfbox.util.matrix import f32 as _f32
 
 _LOG = logging.getLogger(__name__)
 
@@ -22,7 +24,10 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
     from pypdfbox.pdmodel.pd_resources import PDResources
 
-    from .pd_image import PDImage
+    from .custom_factory import CustomFactory
+    from .pd_inline_image import PDInlineImage
+
+    type _PDImageLike = PDImageXObject | PDInlineImage
 
 _IMAGE: COSName = COSName.get_pdf_name("Image")
 _WIDTH: COSName = COSName.get_pdf_name("Width")
@@ -36,14 +41,14 @@ _CS: COSName = COSName.get_pdf_name("CS")
 # ``cachedImageSubsampling = Integer.MAX_VALUE`` so the first full-region
 # render at any subsampling level populates the cache.
 _CACHED_IMAGE_SUBSAMPLING_UNSET: int = 2**31 - 1
-_FILTER: COSName = COSName.FILTER  # type: ignore[attr-defined]
+_FILTER: COSName = COSName.FILTER
 _MASK: COSName = COSName.get_pdf_name("Mask")
 _SMASK: COSName = COSName.get_pdf_name("SMask")
 _DECODE: COSName = COSName.get_pdf_name("Decode")
 _INTERPOLATE: COSName = COSName.get_pdf_name("Interpolate")
 _IMAGE_MASK: COSName = COSName.get_pdf_name("ImageMask")
 _STRUCT_PARENT: COSName = COSName.get_pdf_name("StructParent")
-_METADATA: COSName = COSName.METADATA  # type: ignore[attr-defined]
+_METADATA: COSName = COSName.METADATA
 _OC: COSName = COSName.get_pdf_name("OC")
 _SMASK_IN_DATA: COSName = COSName.get_pdf_name("SMaskInData")
 _DCT_DECODE: COSName = COSName.get_pdf_name("DCTDecode")
@@ -165,7 +170,7 @@ class PDImageXObject(PDXObject):
                 return JPEGFactory.create_from_stream(doc, fh)
         if ext in ("tif", "tiff"):
             try:
-                return CCITTFactory.create_from_file(doc, path)
+                return cast("PDImageXObject", CCITTFactory.create_from_file(doc, path))
             except OSError as ex:
                 _LOG.debug("Reading as TIFF failed, setting fileType to PNG: %s", ex)
                 ext = "png"
@@ -203,7 +208,7 @@ class PDImageXObject(PDXObject):
         document: PDDocument,
         byte_array: bytes | bytearray | memoryview,
         name: str | None = None,
-        custom_factory: object | None = None,
+        custom_factory: CustomFactory | None = None,
     ) -> PDImageXObject:
         """Create a ``PDImageXObject`` from raw image bytes. Format is
         determined from the file content. Mirrors upstream
@@ -237,13 +242,15 @@ class PDImageXObject(PDXObject):
             return JPEGFactory.create_from_byte_array(document, data)
         if file_type == "TIFF":
             try:
-                return CCITTFactory.create_from_byte_array(document, data)
+                return cast(
+                    "PDImageXObject", CCITTFactory.create_from_byte_array(document, data)
+                )
             except OSError as ex:
                 _LOG.debug("Reading as TIFF failed, setting fileType to PNG: %s", ex)
                 file_type = "PNG"
         if file_type in ("BMP", "GIF", "PNG"):
             if custom_factory is not None:
-                return custom_factory.create_from_byte_array(document, data)  # type: ignore[union-attr]
+                return custom_factory.create_from_byte_array(document, data)
             with Image.open(io.BytesIO(data)) as bim:
                 bim.load()
                 return LosslessFactory.create_from_image(document, bim)
@@ -256,7 +263,7 @@ class PDImageXObject(PDXObject):
         ``PDImageXObject.createRawStream(PDDocument, InputStream)``
         (Java line 170)."""
         cos_doc = document.get_document()
-        stream = cos_doc.create_cos_stream()
+        stream: COSStream = cos_doc.create_cos_stream()
         with stream.create_raw_output_stream() as output:
             chunk = raw_input.read()
             if isinstance(chunk, (bytes, bytearray, memoryview)):
@@ -868,7 +875,7 @@ class PDImageXObject(PDXObject):
         if subsampling > 1:
             image = image.resize(
                 (max(1, image.width // subsampling), max(1, image.height // subsampling)),
-                Image.NEAREST,
+                Image.Resampling.NEAREST,
             )
         if region is None and subsampling <= self._cached_image_subsampling:
             # Only cache full-image renders, and prefer lower subsampling
@@ -952,7 +959,7 @@ class PDImageXObject(PDXObject):
         if subsampling > 1:
             image = image.resize(
                 (max(1, image.width // subsampling), max(1, image.height // subsampling)),
-                Image.NEAREST,
+                Image.Resampling.NEAREST,
             )
         return image
 
@@ -1058,7 +1065,7 @@ class PDImageXObject(PDXObject):
         if mask is None:
             return image
         target = image.convert("RGBA")
-        alpha = mask.convert("L").resize(target.size, Image.NEAREST)
+        alpha = mask.convert("L").resize(target.size, Image.Resampling.NEAREST)
         if not is_soft:
             alpha = Image.eval(alpha, lambda v: 255 - v)
         target.putalpha(alpha)
@@ -1081,7 +1088,7 @@ class PDImageXObject(PDXObject):
 
         scaled = image.resize(
             (int(width), int(height)),
-            Image.BICUBIC if interpolate else Image.NEAREST,
+            Image.Resampling.BICUBIC if interpolate else Image.Resampling.NEAREST,
         )
         if scaled.mode != mode:
             scaled = scaled.convert(mode)
@@ -1130,7 +1137,7 @@ class PDImageXObject(PDXObject):
 
 
 def decode_pdimage_to_pil(
-    pd_image: PDImage, filter_names: set[str]
+    pd_image: _PDImageLike, filter_names: set[str]
 ) -> Image.Image | None:
     """Decode any :class:`PDImage` (XObject *or* inline image) to a PIL image.
 
@@ -1191,7 +1198,7 @@ def decode_pdimage_to_pil(
     # ``get_decode`` returns ``list[float]`` on PDImageXObject but a raw
     # ``COSArray`` on PDInlineImage — normalise to a float list so the
     # decode-array math below is uniform across both image shapes.
-    decode = pd_image.get_decode()
+    decode: list[float] | COSArray | None = pd_image.get_decode()
     if isinstance(decode, COSArray):
         decode = _numeric_array_to_floats(decode)
     if color_space_name == "DeviceRGB" or (
@@ -1202,7 +1209,9 @@ def decode_pdimage_to_pil(
             # 16-bit raster and down-shifts to 8-bit for rendering; the
             # decode-array math below reproduces that scaling (raw / 65535
             # * 255) exactly.
-            samples = _unpack_16bit_samples(data, width, height, components=3)
+            samples: Sequence[int] | None = _unpack_16bit_samples(
+                data, width, height, components=3
+            )
             if samples is None:
                 return None
             decoded = _apply_decode_to_8bit_samples(
@@ -1247,7 +1256,7 @@ def decode_pdimage_to_pil(
         decoded = _apply_decode_to_8bit_samples(data[:cmyk_len], pixel_count, 4, decode)
         if decoded is None:
             return None
-        return color_space.to_rgb_image(decoded, width, height)
+        return cast("Image.Image | None", color_space.to_rgb_image(decoded, width, height))
     if color_space_name == "Indexed" and color_space is not None:
         if sub_byte:
             samples = _unpack_sub_byte_samples(data, width, height, bpc)
@@ -1264,7 +1273,7 @@ def decode_pdimage_to_pil(
             )
         if decoded is None:
             return None
-        return color_space.to_rgb_image(decoded, width, height)
+        return cast("Image.Image | None", color_space.to_rgb_image(decoded, width, height))
     if color_space_name == "Lab" and color_space is not None:
         lab_len = width * height * 3
         if len(data) < lab_len:
@@ -1274,7 +1283,7 @@ def decode_pdimage_to_pil(
         # L*a*b* scaling (0..255 -> L*=0..100, a*/b*=minA+t*deltaA), so no
         # /Decode-array pre-pass is applied here — the Lab toRGBImage loop
         # is the decode.
-        return color_space.to_rgb_image(data[:lab_len], width, height)
+        return cast("Image.Image | None", color_space.to_rgb_image(data[:lab_len], width, height))
     if color_space_name in ("Separation", "DeviceN") and color_space is not None:
         n = color_space.get_number_of_components()
         decoded = _apply_devicen_decode(data, width, height, n, decode)
@@ -1302,7 +1311,7 @@ def decode_pdimage_to_pil(
         )
         if decoded is None:
             return None
-        return color_space.to_rgb_image(decoded, width, height)
+        return cast("Image.Image | None", color_space.to_rgb_image(decoded, width, height))
     return None
 
 
@@ -1339,7 +1348,7 @@ def _apply_soft_mask(
             interpolate = bool(smask.get_interpolate())
         except Exception:
             interpolate = False
-        resample = Image.BICUBIC if interpolate else Image.NEAREST
+        resample = Image.Resampling.BICUBIC if interpolate else Image.Resampling.NEAREST
         mask_image = mask_image.resize(image.size, resample)
     rgba = image.convert("RGBA")
     # Upstream applyMask (Java line 679) overwrites the alpha band wholesale
@@ -1370,21 +1379,25 @@ def _unpremultiply_matte(
         return rgba
     if not matte or len(matte) < 3:
         return rgba
-    m = [max(0.0, min(255.0, float(c) * 255.0)) for c in matte[:3]]
     import numpy as np
 
-    # Vectorised equivalent of the former per-pixel loop:
-    #   c = m + (c' - m) * (255 / a)   (alpha 0 left untouched; every
-    # recovered component clamped to [0, 255] with round-half-to-even,
-    # matching ``int(round(...))``).
+    # Upstream ``PDImageXObject.applyMask`` un-premultiplies in Q16.15 fixed
+    # point: ``m = Math.round(factor * matte) * 255`` (``float`` product),
+    # ``mh = m / 255 + 2^14`` and per component
+    # ``clamp(((c * factor - m) / a + mh) >> 15)`` with Java's truncating
+    # integer division and arithmetic shift. Alpha 0 is left untouched.
+    fraction = 15
+    factor = 255 << fraction
     arr = np.array(rgba)  # writable (H, W, 4) uint8 copy
-    av = np.asarray(alpha, dtype=np.float64)
+    av = np.asarray(alpha, dtype=np.int64)
     nonzero = av > 0
-    scale = 255.0 / np.where(nonzero, av, 1.0)
+    safe_a = np.where(nonzero, av, 1)
     for ch in range(3):
-        c = arr[:, :, ch].astype(np.float64)
-        new = m[ch] + (c - m[ch]) * scale
-        new = np.clip(np.rint(new), 0, 255).astype(np.uint8)
+        m = math.floor(_f32(factor * _f32(float(matte[ch]))) + 0.5) * 255
+        mh = m // 255 + (1 << (fraction - 1))
+        num = arr[:, :, ch].astype(np.int64) * factor - m
+        quotient = np.sign(num) * (np.abs(num) // safe_a)
+        new = np.clip((quotient + mh) >> fraction, 0, 255).astype(np.uint8)
         arr[:, :, ch] = np.where(nonzero, new, arr[:, :, ch])
     return Image.fromarray(arr, "RGBA")
 
@@ -1427,7 +1440,7 @@ def _apply_explicit_mask(image: Image.Image, mask: PDImageXObject) -> Image.Imag
         alpha_bytes[i] = 0 if s == masked_sample else 255
     alpha = Image.frombytes("L", (mw, mh), bytes(alpha_bytes))
     if alpha.size != image.size:
-        alpha = alpha.resize(image.size, Image.NEAREST)
+        alpha = alpha.resize(image.size, Image.Resampling.NEAREST)
     rgba = image.convert("RGBA")
     rgba.putalpha(alpha)
     return rgba
@@ -1436,7 +1449,7 @@ def _apply_explicit_mask(image: Image.Image, mask: PDImageXObject) -> Image.Imag
 def _apply_color_key_mask(
     image: Image.Image,
     ranges: Sequence[int],
-    pd_image: PDImage,
+    pd_image: _PDImageLike,
 ) -> Image.Image:
     """Return ``image`` (RGBA) with a color-key ``/Mask`` range applied as
     alpha (PDF 32000-1 §8.9.6.4).
@@ -1504,7 +1517,7 @@ def _rgb_pixels_as_samples(image: Image.Image) -> list[int]:
 
 
 def _read_color_key_samples(
-    pd_image: PDImage, components: int
+    pd_image: _PDImageLike, components: int
 ) -> list[int] | None:
     """Read the raw, interleaved per-component sample values for ``pd_image``
     in its native colour space, ``components`` per pixel, row-major.
@@ -1574,13 +1587,13 @@ def _read_color_key_samples(
 
 
 def _apply_color_key_index_decode(
-    samples: list[int], pixel_count: int, pd_image: PDImage, bpc: int
+    samples: list[int], pixel_count: int, pd_image: _PDImageLike, bpc: int
 ) -> list[int]:
     """Map raw Indexed samples through any ``/Decode`` index remap to the
     palette-index values the color-key range is expressed against. With no
     ``/Decode`` the raw index is used unchanged; the comparison is against the
     integer index, not the looked-up colour (PDF §8.9.6.4)."""
-    decode = pd_image.get_decode()
+    decode: list[float] | COSArray | None = pd_image.get_decode()
     if isinstance(decode, COSArray):
         decode = _numeric_array_to_floats(decode)
     if not decode or len(decode) != 2:
@@ -1588,15 +1601,18 @@ def _apply_color_key_index_decode(
     max_sample = float((1 << int(bpc if bpc in (1, 2, 4) else 8)) - 1)
     if max_sample <= 0.0:
         return samples[:pixel_count]
-    dmin, dmax = decode[0], decode[1]
+    # ``SampledImageReader`` resolves an Indexed sample with
+    # ``Math.round(output)`` (float, half up).
+    dmin = _f32(decode[0])
+    step = _f32(_f32(_f32(decode[1]) - dmin) / max_sample)
     return [
-        int(round(_clamp(dmin + (samples[i] / max_sample) * (dmax - dmin), 0.0, 255.0)))
+        math.floor(_clamp(_f32(dmin + _f32(samples[i] * step)), 0.0, 255.0) + 0.5)
         for i in range(pixel_count)
     ]
 
 
 def _dct_jpeg_to_rgb(
-    pd_image: PDImage, jpeg: Image.Image, width: int, height: int
+    pd_image: _PDImageLike, jpeg: Image.Image, width: int, height: int
 ) -> Image.Image | None:
     """Colour-transform a decoded ``/DCTDecode`` JPEG into an sRGB image.
 
@@ -1642,7 +1658,7 @@ def _dct_jpeg_to_rgb(
     if len(samples) < cmyk_len:
         return jpeg.convert("RGB")
 
-    return color_space.to_rgb_image(samples[:cmyk_len], width, height)
+    return cast("Image.Image | None", color_space.to_rgb_image(samples[:cmyk_len], width, height))
 
 
 def _apply_decode_to_8bit_samples(
@@ -1657,7 +1673,7 @@ def _apply_decode_to_8bit_samples(
     if len(data) < expected:
         return None
     if decode is None and bpc == 8:
-        return data[:expected]
+        return cast("bytes", data[:expected])
     if decode is None:
         decode = [0.0, 1.0] * components
     elif len(decode) != components * 2:
@@ -1679,8 +1695,11 @@ def _apply_decode_to_8bit_samples(
 def _decode_sample_to_byte(
     sample: int, dmin: float, dmax: float, max_sample: float
 ) -> int:
-    value = dmin + (sample / max_sample) * (dmax - dmin)
-    return int(round(_clamp01(value) * 255.0))
+    # ``SampledImageReader``: ``dMin + value * ((dMax - dMin) / sampleMax)``
+    # in ``float``, then ``Math.round(x * 255f)`` (half up).
+    dmin = _f32(dmin)
+    value = _f32(dmin + _f32(sample * _f32(_f32(_f32(dmax) - dmin) / max_sample)))
+    return java_round_byte(value)  # Math.round(NaN) == 0
 
 
 def _apply_decode_to_8bit_samples_loop(
@@ -1885,8 +1904,7 @@ def _apply_devicen_decode(
         component = i % components
         dmin = decode[component * 2]
         dmax = decode[component * 2 + 1]
-        value = dmin + (data[i] / 255.0) * (dmax - dmin)
-        out[i] = int(round(_clamp01(value) * 255.0))
+        out[i] = _decode_sample_to_byte(data[i], dmin, dmax, 255.0)
     return bytes(out)
 
 
@@ -1947,12 +1965,10 @@ def _decode_devicen_to_rgb(
                 avg = sum(sample) // n if n > 0 else 0
                 rgb = (avg, avg, avg)
             else:
+                # ``PDSeparation`` / ``PDDeviceN`` ``toRGBImage`` truncate
+                # the tint-transform output: ``(int) (result * 255)``.
                 r, g, b = triple
-                rgb = (
-                    int(round(_clamp01(r) * 255.0)),
-                    int(round(_clamp01(g) * 255.0)),
-                    int(round(_clamp01(b) * 255.0)),
-                )
+                rgb = (trunc_byte(r), trunc_byte(g), trunc_byte(b))
             cache[sample] = rgb
         out_offset = pixel * 3
         out[out_offset] = rgb[0]

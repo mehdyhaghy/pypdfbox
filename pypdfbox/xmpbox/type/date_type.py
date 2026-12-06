@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from ..date_converter import to_calendar_strict, to_iso8601
 from .abstract_simple_property import AbstractSimpleProperty
@@ -87,7 +87,7 @@ class DateType(AbstractSimpleProperty):
                 f"Value given is not allowed for the Date type: {value!r}"
             ) from exc
         # Upstream setValueFromCalendar(null) stores null; do the same.
-        self._date_value = parsed
+        self._date_value = cast("datetime", parsed)
 
     def set_value(self, value: Any) -> None:
         # Mirror upstream DateType#setValue (DateType.java L116-144): null

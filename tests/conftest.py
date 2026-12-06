@@ -3,10 +3,8 @@
 Houses the cross-cutting hooks that need to apply to every test
 module:
 
-* a custom ``serial`` marker for tests that must not run alongside
-  other Tk-using tests (we don't enforce serialization here -- pytest
-  has no built-in worker pool -- but the marker lets users select /
-  deselect easily, e.g. ``pytest -m 'not serial'``);
+* the auto-applied ``live_oracle`` marker (see below; the ``serial`` and
+  ``live_oracle`` markers themselves are registered in ``pyproject.toml``);
 * an opt-out for Tk-based tests via the ``PYPDFBOX_SKIP_TK`` env var.
   Setting ``PYPDFBOX_SKIP_TK=1`` makes every ``tk_root`` fixture
   (defined across the debugger subpackage conftests) skip the test.
@@ -17,28 +15,19 @@ module:
   waves 1300-1302).
 
 The actual ``tk_root`` fixtures live under ``tests/debugger/*/conftest.py``;
-this module only provides the global skip hook and marker registration.
+this module only provides the global skip hook and the marker hook.
 """
 
 import os
 import pathlib
+import re
 
 import pytest
 
-
-def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line(
-        "markers",
-        "serial: test must not run concurrently with other Tk tests "
-        "(advisory; use ``pytest -m 'not serial'`` to deselect).",
-    )
-    config.addinivalue_line(
-        "markers",
-        "live_oracle: test shells out to Java PDFBox via "
-        "``tests/oracle/harness.py``. Applied automatically (see "
-        "``pytest_collection_modifyitems`` below) and deselected by "
-        "default in ``pyproject.toml``; run with ``pytest -m live_oracle``.",
-    )
+# The ``serial`` and ``live_oracle`` markers are registered in
+# ``pyproject.toml`` (``[tool.pytest.ini_options] markers``), so runs that
+# never load this file (``pytest -m live_oracle archive/tests/...``) know
+# them too.
 
 
 # Auto-marking the live-differential tests
@@ -70,11 +59,36 @@ def _module_uses_live_oracle(path: pathlib.Path) -> bool:
     return cached
 
 
+_TK_IMPORT = re.compile(r"^\s*(?:import tkinter|from tkinter)", re.MULTILINE)
+_uses_tk: dict[str, bool] = {}
+# Fixtures in the debugger conftests that create a real Tk root.
+_TK_FIXTURES = frozenset({"tk_root", "_shared_tk_root", "_tk_root_session"})
+
+
+def _module_uses_tk(path: pathlib.Path) -> bool:
+    """True when the test module imports tkinter (it may open real Tk
+    windows), detected by source like ``live_oracle``."""
+    key = str(path)
+    cached = _uses_tk.get(key)
+    if cached is None:
+        try:
+            cached = _TK_IMPORT.search(path.read_text(encoding="utf-8")) is not None
+        except OSError:
+            cached = False
+        _uses_tk[key] = cached
+    return cached
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         path = getattr(item, "path", None)
-        if path is not None and _module_uses_live_oracle(path):
+        if path is None:
+            continue
+        if _module_uses_live_oracle(path):
             item.add_marker(pytest.mark.live_oracle)
+        fixtures = getattr(item, "fixturenames", ())
+        if _module_uses_tk(path) or any(f in _TK_FIXTURES for f in fixtures):
+            item.add_marker(pytest.mark.tk)
 
 
 @pytest.fixture(autouse=True, scope="session")

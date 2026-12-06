@@ -1,7 +1,7 @@
 import math
 import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -156,6 +156,12 @@ class TextPosition:
     # string. The stripper then takes that text as is: no visual reordering
     # in ``normalizeAdd`` and no ``normalizeWord`` for a word it starts.
     from_actual_text: bool = False
+
+    if TYPE_CHECKING:
+        # Attached lazily by the stripper on hot paths; not dataclass fields
+        # at runtime (declared here for the type checker only).
+        _run_id: int = field(init=False)
+        _java_geometry: tuple[float, ...] = field(init=False)
 
     # ------------------------------------------------------------------
     # Decoded text

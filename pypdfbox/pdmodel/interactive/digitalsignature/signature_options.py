@@ -8,14 +8,19 @@ The :class:`SignatureOptions` class bundles the visual-signature
 size) used by :class:`PDDocument.add_signature`.
 """
 
+import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
+
+from pypdfbox.io.io_utils import close_and_log_exception
 
 if TYPE_CHECKING:
     from pypdfbox.cos import COSDocument
 
     from .visible.pd_visible_sig_properties import PDVisibleSigProperties
 
+
+_LOG = logging.getLogger(__name__)
 
 DEFAULT_SIGNATURE_SIZE = 0x2500
 
@@ -79,8 +84,8 @@ class SignatureOptions:
         if hasattr(source, "length") and hasattr(source, "read"):
             import io as _io
 
-            length = source.length()  # type: ignore[attr-defined]
-            data = source.read(length)  # type: ignore[attr-defined]
+            length = source.length()
+            data = source.read(length)
             self._init_from_input(_io.BytesIO(data))
             return
         if hasattr(source, "read"):
@@ -97,8 +102,12 @@ class SignatureOptions:
         from pypdfbox.pdfparser.pdf_parser import PDFParser
 
         self._pdf_source = handle
-        parser = PDFParser(handle)
-        self._visual_signature = parser.parse().get_document()
+        from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
+
+        parser = PDFParser(RandomAccessReadBuffer(handle))
+        # PDFParser.parse() returns the COSDocument upstream reaches via
+        # PDDocument.getDocument().
+        self._visual_signature = parser.parse()
 
     def get_visual_signature(self) -> COSDocument | None:
         """Mirrors ``getVisualSignature`` (Java line 121)."""
@@ -119,17 +128,17 @@ class SignatureOptions:
 
     def close(self) -> None:
         """Release the visual signature COSDocument and any underlying
-        source. Mirrors ``close`` (Java line 157)."""
-        try:
-            if self._visual_signature is not None:
-                close = getattr(self._visual_signature, "close", None)
-                if close is not None:
-                    close()
-        finally:
-            if self._pdf_source is not None:
-                close = getattr(self._pdf_source, "close", None)
-                if close is not None:
-                    close()
+        source. Mirrors ``close`` (Java line 157): both are closed even
+        if the first fails, failures are logged, and the first one is
+        re-raised afterwards (PDFBOX-6321)."""
+        first_exception: BaseException | None = None
+        for resource in (self._visual_signature, self._pdf_source):
+            if resource is not None and getattr(resource, "close", None) is not None:
+                first_exception = close_and_log_exception(
+                    cast("Any", resource), _LOG, "SignatureOptions", first_exception
+                )
+        if first_exception is not None:
+            raise first_exception
 
     def __enter__(self) -> SignatureOptions:
         return self

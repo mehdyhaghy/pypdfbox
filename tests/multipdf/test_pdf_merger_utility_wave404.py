@@ -164,10 +164,11 @@ def test_wave404_catalog_scalar_merge_matches_upstream_gating() -> None:
 
     PDFMergerUtility().append_document(destination, source)
 
-    # /PageMode is merged outside the struct block (first-source-wins): the
-    # destination already had UseNone, so the source's UseOutlines is ignored.
+    # /PageMode is merged outside the struct block. PDFBOX-6321: an explicit
+    # UseNone in the destination is the default mode, so it is replaced by
+    # the source's UseOutlines.
     assert dest_catalog.get_dictionary_object(_PAGE_MODE) == COSName.get_pdf_name(
-        "UseNone"
+        "UseOutlines"
     )
     assert dest_catalog.get_dictionary_object(_PAGE_LAYOUT) is None
     assert dest_catalog.get_string(_LANG) == "en-US"

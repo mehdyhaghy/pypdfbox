@@ -264,7 +264,7 @@ def test_shading_static_helpers_default_and_convert_defensively() -> None:
     assert inv == (0.5, -0.0, -0.0, 0.25, -3.0, -2.0)
 
     assert PDFRenderer._function_output_to_rgb([], None) == (0, 0, 0)
-    assert PDFRenderer._function_output_to_rgb([0.5], "DeviceGray") == (128, 128, 128)
+    assert PDFRenderer._function_output_to_rgb([0.5], "DeviceGray") == (127, 127, 127)
     assert PDFRenderer._function_output_to_rgb([1.0, 0.0, 0.0, 0.0], "DeviceCMYK") == (
         0,
         255,

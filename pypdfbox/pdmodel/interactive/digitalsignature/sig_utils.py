@@ -121,7 +121,7 @@ def set_mdp_permission(
         )
 
     transform_params = COSDictionary()
-    transform_params.set_item(COSName.TYPE, COSName.get_pdf_name("TransformParams"))  # type: ignore[attr-defined]
+    transform_params.set_item(COSName.TYPE, COSName.get_pdf_name("TransformParams"))
     transform_params.set_item(_P, COSInteger.get(access_permissions))
     transform_params.set_item(
         COSName.get_pdf_name("V"), COSName.get_pdf_name("1.2")
@@ -129,7 +129,7 @@ def set_mdp_permission(
     transform_params.set_needs_to_be_updated(True)
 
     reference = COSDictionary()
-    reference.set_item(COSName.TYPE, COSName.get_pdf_name("SigRef"))  # type: ignore[attr-defined]
+    reference.set_item(COSName.TYPE, COSName.get_pdf_name("SigRef"))
     reference.set_item(_TRANSFORM_METHOD, COSName.get_pdf_name("DocMDP"))
     reference.set_item(
         COSName.get_pdf_name("DigestMethod"), COSName.get_pdf_name("SHA1")

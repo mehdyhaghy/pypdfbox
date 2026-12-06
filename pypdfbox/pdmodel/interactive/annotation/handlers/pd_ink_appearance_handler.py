@@ -4,6 +4,8 @@ from .annotation_border import AnnotationBorder
 from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 
 if TYPE_CHECKING:
+    from pypdfbox.pdmodel.graphics.color.pd_color_space import PDColorSpace
+
     from ....pd_document import PDDocument
     from ..pd_annotation import PDAnnotation
 
@@ -104,6 +106,7 @@ class PDInkAppearanceHandler(PDAbstractAppearanceHandler):
         from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
         from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 
+        color_space: PDColorSpace
         if len(components) == 1:
             color_space = PDDeviceGray.INSTANCE
         elif len(components) == 4:

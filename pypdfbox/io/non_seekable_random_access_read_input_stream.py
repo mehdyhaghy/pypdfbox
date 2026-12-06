@@ -1,5 +1,6 @@
+import io
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .random_access_read import RandomAccessRead
 
@@ -88,7 +89,7 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
             f"{type(self).__name__}.seek isn't supported."
         )
 
-    def skip(self, length: int) -> None:  # type: ignore[override]
+    def skip(self, length: int) -> None:
         """Advance the read cursor by ``length`` bytes.
 
         Mirrors upstream ``skip(int)`` (Java line 95).
@@ -120,7 +121,8 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
         self._check_closed()
         if length is None:
             length = len(buf) - offset
-        if buf is None:  # type: ignore[unreachable]  # pragma: no cover - mirrors upstream null guard; unreachable when Python type-checks pass
+        # Mirrors upstream null guard; unreachable when Python type-checks pass.
+        if buf is None:  # pragma: no cover
             raise ValueError("buffer is null")
         if offset < 0 or length < 0 or offset + length > len(buf):
             raise IndexError(
@@ -204,12 +206,12 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
                 return 0
         return 0
 
-    def available(self) -> int:  # type: ignore[override]
+    def available(self) -> int:
         self._check_closed()
         buffered = max(0, self._buffer_bytes[_CURRENT] - self._current_buffer_pointer)
         return buffered + self._available_on_underlying()
 
-    def rewind(self, n: int) -> None:  # type: ignore[override]
+    def rewind(self, n: int) -> None:
         """Move the read cursor back by ``n`` bytes.
 
         Mirrors upstream ``rewind`` (Java line 284). Only rewinds within
@@ -293,7 +295,7 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
                 self._buffer_bytes[_LAST] = _BUFFER_SIZE
             else:
                 self._switch_buffers(_CURRENT, _LAST)
-            read = self._is.readinto(self._buffers[_CURRENT])  # type: ignore[union-attr]
+            read = cast("io.BufferedIOBase", self._is).readinto(self._buffers[_CURRENT])
             if read is None or read <= 0:
                 self._buffer_bytes[_CURRENT] = -1
                 return False

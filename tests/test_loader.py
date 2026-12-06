@@ -265,3 +265,30 @@ def test_load_alias_threads_memory_usage_setting() -> None:
         assert doc.scratch_file.setting.max_main_memory_bytes == 32768
     finally:
         doc.close()
+
+
+def test_load_pdf_from_path_closes_file_on_unchecked_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PDFBOX-6357: the file opened for a path is closed on any failure, not
+    # only on I/O errors.
+    import pypdfbox.loader as loader_module
+    from pypdfbox.io import RandomAccessReadBufferedFile
+
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    closed: list[bool] = []
+    original_close = RandomAccessReadBufferedFile.close
+
+    def tracking_close(self) -> None:  # type: ignore[no-untyped-def]
+        closed.append(True)
+        original_close(self)
+
+    def boom(self):  # type: ignore[no-untyped-def]
+        raise RuntimeError("unchecked")
+
+    monkeypatch.setattr(RandomAccessReadBufferedFile, "close", tracking_close)
+    monkeypatch.setattr(loader_module.PDFParser, "parse", boom)
+    with pytest.raises(RuntimeError, match="unchecked"):
+        Loader.load_pdf(str(pdf))
+    assert closed

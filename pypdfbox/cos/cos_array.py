@@ -127,7 +127,7 @@ class COSArray(COSBase):
         if index < 0:
             raise IndexError("COSArray index out of range")
         # Inlined ``_resolve``.
-        item = self._items[index]
+        item: COSBase | None = self._items[index]
         if isinstance(item, COSObject):
             item = item.get_object()
             if item is None:
@@ -359,22 +359,25 @@ class COSArray(COSBase):
                 out.append(0.0)
         return out
 
-    def to_cos_name_string_list(self) -> list[str | None]:
+    def to_cos_name_string_list(self) -> list[str]:
         """Convert ``COSName`` entries to their string form. Non-name entries
-        become ``None``."""
-        out: list[str | None] = []
+        are skipped (PDFBOX-6321). Indirect entries are resolved first."""
+        out: list[str] = []
         for raw_item in self._items:
             item = self._resolve(raw_item)
-            out.append(item.get_name() if isinstance(item, COSName) else None)
+            if isinstance(item, COSName):
+                out.append(item.get_name())
         return out
 
-    def to_cos_string_string_list(self) -> list[str | None]:
+    def to_cos_string_string_list(self) -> list[str]:
         """Convert ``COSString`` entries to their decoded text. Non-string
-        entries become ``None``."""
-        out: list[str | None] = []
+        entries are skipped (PDFBOX-6321). Indirect entries are resolved
+        first."""
+        out: list[str] = []
         for raw_item in self._items:
             item = self._resolve(raw_item)
-            out.append(item.get_string() if isinstance(item, COSString) else None)
+            if isinstance(item, COSString):
+                out.append(item.get_string())
         return out
 
     def to_cos_number_integer_list(self) -> list[int | None]:

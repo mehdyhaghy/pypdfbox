@@ -212,6 +212,26 @@ def test_inline_image_payload_can_contain_ei_bytes() -> None:
     assert isinstance(toks[1], Operator) and toks[1].name == "Q"
 
 
+def test_inline_image_premature_eof_keeps_trailing_bytes() -> None:
+    # PDFBOX-6351: unterminated inline image data keeps its last two bytes.
+    toks = tokens(b"BI /W 6 /H 1 /BPC 8 ID\nabcdef")
+    assert isinstance(toks[0], Operator) and toks[0].name == "BI"
+    assert toks[0].image_data == b"abcdef"
+
+
+def test_inline_image_premature_eof_after_ei_drops_ei() -> None:
+    # A trailing ``EI`` at EOF is the terminator, not image data.
+    toks = tokens(b"BI /W 3 /H 1 /BPC 8 ID\nabcEI")
+    assert toks[0].image_data == b"abc"
+
+
+def test_inline_image_single_byte_premature_eof() -> None:
+    # Upstream writes the EOF marker (-1) through
+    # ``ByteArrayOutputStream.write(int)``, which keeps the low 8 bits.
+    toks = tokens(b"BI /W 1 /H 1 /BPC 8 ID\nx")
+    assert toks[0].image_data == b"x\xff"
+
+
 def test_nested_bi_raises() -> None:
     with pytest.raises(PDFParseError):
         tokens(b"BI /W 1 BI")

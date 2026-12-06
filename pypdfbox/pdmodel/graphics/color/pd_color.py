@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 
 from pypdfbox.cos import COSArray, COSFloat, COSInteger, COSName
 
+from .pd_color_space import java_round_byte
+
 if TYPE_CHECKING:
     from .pd_color_space import PDColorSpace
 
@@ -398,7 +400,7 @@ class PDColor:
         if index < 0:
             index = 0
         # Clamp index against /Hival when the CS exposes it.
-        get_hival = getattr(cs, "get_hival", None)
+        get_hival = getattr(cs, "_get_hival", None)
         if get_hival is not None:
             try:
                 hival = int(get_hival())
@@ -517,13 +519,12 @@ class PDColor:
         CS that resolves; matches upstream behaviour.
         """
         r, g, b = self.to_rgb()
-        # Java ``Math.round(float)`` rounds half away from zero for
-        # positive values; Python's built-in ``round`` does banker's
-        # rounding. Inputs from ``to_rgb`` are clamped non-negative, so
-        # ``int(x + 0.5)`` reproduces Java semantics exactly here.
-        r_int = int(_clamp_unit(r) * 255.0 + 0.5)
-        g_int = int(_clamp_unit(g) * 255.0 + 0.5)
-        b_int = int(_clamp_unit(b) * 255.0 + 0.5)
+        # ``Math.round(floats[i] * 255)``: the product is a ``float`` and
+        # rounds half up, so e.g. 0.3 lands on 76.5f -> 77 where a double
+        # product (76.4999...) would give 76.
+        r_int = java_round_byte(r)
+        g_int = java_round_byte(g)
+        b_int = java_round_byte(b)
         return (r_int << 16) | (g_int << 8) | b_int
 
     def to_rgba(
@@ -591,11 +592,7 @@ class PDColor:
         from PIL import Image
 
         r, g, b = self.to_rgb()
-        rgb_8 = (
-            int(round(_clamp_unit(r) * 255.0)),
-            int(round(_clamp_unit(g) * 255.0)),
-            int(round(_clamp_unit(b) * 255.0)),
-        )
+        rgb_8 = (java_round_byte(r), java_round_byte(g), java_round_byte(b))
         return Image.new("RGB", (int(width), int(height)), rgb_8)
 
     def to_raw_image(
@@ -613,21 +610,21 @@ class PDColor:
 
         name = self._color_space.get_name()
         if name == "DeviceGray":
-            value = int(round(_clamp_unit(self._components[0]) * 255.0))
+            value = java_round_byte(self._components[0])
             return Image.new("L", (int(width), int(height)), value)
         if name == "DeviceRGB":
             rgb_8 = (
-                int(round(_clamp_unit(self._components[0]) * 255.0)),
-                int(round(_clamp_unit(self._components[1]) * 255.0)),
-                int(round(_clamp_unit(self._components[2]) * 255.0)),
+                java_round_byte(self._components[0]),
+                java_round_byte(self._components[1]),
+                java_round_byte(self._components[2]),
             )
             return Image.new("RGB", (int(width), int(height)), rgb_8)
         if name == "DeviceCMYK":
             cmyk_8 = (
-                int(round(_clamp_unit(self._components[0]) * 255.0)),
-                int(round(_clamp_unit(self._components[1]) * 255.0)),
-                int(round(_clamp_unit(self._components[2]) * 255.0)),
-                int(round(_clamp_unit(self._components[3]) * 255.0)),
+                java_round_byte(self._components[0]),
+                java_round_byte(self._components[1]),
+                java_round_byte(self._components[2]),
+                java_round_byte(self._components[3]),
             )
             return Image.new("CMYK", (int(width), int(height)), cmyk_8)
         return self.to_rgb_image(width, height)

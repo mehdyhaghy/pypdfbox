@@ -56,7 +56,7 @@ class RandomAccessInputStream(io.RawIOBase):
             return 0
         return max(0, min(remaining, (1 << 31) - 1))
 
-    def read(self, size: int = -1) -> bytes:  # type: ignore[override]
+    def read(self, size: int = -1) -> bytes:
         if size is None or size < 0:
             # Read to EOF.
             chunks: list[bytes] = []
@@ -105,7 +105,7 @@ class RandomAccessInputStream(io.RawIOBase):
             )
         return n
 
-    def read1(self, size: int = -1) -> bytes:  # type: ignore[override]
+    def read1(self, size: int = -1) -> bytes:
         return self.read(size)
 
     def skip(self, n: int) -> int:

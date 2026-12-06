@@ -7,8 +7,8 @@ upstream limits with the upstream outcome: a glyph inside the limit renders,
 a glyph over it raises ``OSError`` with the upstream message (upstream throws
 ``IOException`` from ``getType2CharString`` / ``getType1CharString``).
 
-* Type 2: at most 150 ``callsubr`` + ``callgsubr`` calls per glyph, counted
-  cumulatively (``GlyphData.subrNesting`` is never decremented).
+* Type 2: ``callsubr`` / ``callgsubr`` nest at most 50 levels deep (the
+  depth is decremented once a subroutine finishes, upstream 1c2711cfcb).
 * Type 1: ``callsubr`` nests at most 106 levels deep.
 """
 
@@ -43,12 +43,12 @@ CALLGSUBR = 29
 T2_SUBR_0 = 32
 NUMBER_100 = 239
 
-T2_MSG = r"Subroutines are nested more than 150 levels deep in font T"
+T2_MSG = r"Subroutines are nested more than 50 levels deep in font T"
 
 
 def test_limits_are_the_final_upstream_values() -> None:
     assert T1_MAX == 106
-    assert T2_MAX == 150
+    assert T2_MAX == 50
 
 
 # ---------------------------------------------------------------------------
@@ -162,36 +162,42 @@ def test_type2_global_chain_is_limited_too() -> None:
         bad.get_path("A")
 
 
-@pytest.mark.parametrize(
-    ("calls", "ok"),
-    [(T2_MAX, True), (T2_MAX + 1, False)],
-    ids=["150_calls", "151_calls"],
-)
-def test_type2_counts_sequential_calls_cumulatively(calls: int, ok: bool) -> None:
-    # Upstream never decrements the counter, so flat sequential calls count.
+@pytest.mark.parametrize("calls", [T2_MAX, T2_MAX + 1, 400], ids=["50", "51", "400"])
+def test_type2_sequential_calls_do_not_count_as_nesting(calls: int) -> None:
+    # Upstream 1c2711cfcb decrements the depth once a subroutine finishes, so
+    # flat sequential calls stay at depth 1.
     glyph = bytes([T2_SUBR_0, CALLSUBR] * calls + [ENDCHAR])
     font = _font(glyphs={"A": glyph}, local_subrs=[bytes([RETURN])])
-    if ok:
-        assert font.get_path("A") == []
-        assert font.get_width("A") == 0.0
-    else:
-        with pytest.raises(OSError, match=T2_MSG):
-            font.get_path("A")
+    assert font.get_path("A") == []
+    assert font.get_width("A") == 0.0
 
 
 @pytest.mark.parametrize(
-    ("n_global", "ok"),
-    [(T2_MAX // 2, True), (T2_MAX // 2 + 1, False)],
-    ids=["75_plus_75", "75_plus_76"],
+    ("depth", "ok"),
+    [(T2_MAX, True), (T2_MAX + 1, False)],
+    ids=["150_deep", "151_deep"],
 )
-def test_type2_local_and_global_calls_share_one_counter(n_global: int, ok: bool) -> None:
-    glyph = bytes(
-        [T2_SUBR_0, CALLSUBR] * (T2_MAX // 2)
-        + [T2_SUBR_0, CALLGSUBR] * n_global
-        + [ENDCHAR]
-    )
+def test_type2_local_and_global_calls_share_one_depth(depth: int, ok: bool) -> None:
+    # Local subr i calls global subr i, which calls local subr i + 1: the
+    # depth counts both kinds of call.
+    n_local = (depth + 1) // 2
+    n_global = depth // 2
+    local = []
+    for i in range(n_local):
+        if i < n_global:
+            local.append(bytes([T2_SUBR_0 + i, CALLGSUBR, RETURN]))
+        else:
+            local.append(bytes([RETURN]))
+    glob = []
+    for i in range(n_global):
+        if i + 1 < n_local:
+            glob.append(bytes([T2_SUBR_0 + i + 1, CALLSUBR, RETURN]))
+        else:
+            glob.append(bytes([RETURN]))
     font = _font(
-        glyphs={"A": glyph}, local_subrs=[bytes([RETURN])], global_subrs=[bytes([RETURN])]
+        glyphs={"A": bytes([T2_SUBR_0, CALLSUBR, ENDCHAR])},
+        local_subrs=local,
+        global_subrs=glob,
     )
     if ok:
         assert font.get_path("A") == []
@@ -219,18 +225,19 @@ def test_type2_recursive_subrs_raise(local: list[bytes], glob: list[bytes], op: 
 
 
 def test_type2_counter_is_per_glyph_and_failure_is_not_cached() -> None:
-    subrs = [bytes([RETURN])]
+    # A enters the chain at its head (51 deep), B one subr later (50 deep).
     font = _font(
         glyphs={
-            "A": bytes([T2_SUBR_0, CALLSUBR] * (T2_MAX + 1) + [ENDCHAR]),
-            "B": bytes([T2_SUBR_0, CALLSUBR] * T2_MAX + [ENDCHAR]),
+            "A": bytes([T2_SUBR_0, CALLSUBR, ENDCHAR]),
+            "B": bytes([T2_SUBR_0 + 1, CALLSUBR, ENDCHAR]),
         },
-        local_subrs=subrs,
+        local_subrs=_chain(T2_MAX + 1),
     )
     with pytest.raises(OSError):
         font.get_width("A")
     # a fresh count for the next glyph
     assert font.get_width("B") == 0.0
+    assert font.get_path("B")[0] == ("moveto", 100.0, 100.0)
     # the rejected glyph keeps failing, like upstream (nothing cached)
     with pytest.raises(OSError):
         font.get_width("A")
@@ -266,7 +273,7 @@ def test_open_type_glyph_set_is_limited() -> None:
     ok = _otf(T2_MAX)
     assert PDCIDFontType2._draw_glyph(ok, 1)[0] == ("moveto", 100.0, 100.0)
     bad = _otf(T2_MAX + 1)
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         PDCIDFontType2._draw_glyph(bad, 1)
 
 

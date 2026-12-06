@@ -38,7 +38,7 @@ def test_add_to_structure_element_adds_attribute_and_keeps_back_pointer_wave275(
 
     revs = elem.get_attributes()
     assert revs.size() == 1
-    assert revs.get_object_at(0) is attr.get_cos_object()
+    assert revs.get_object_at(0).get_cos_object() is attr.get_cos_object()
     assert revs.get_revision_number_at(0) == 4
     assert attr.get_structure_element() is elem
 

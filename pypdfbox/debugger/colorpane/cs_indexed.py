@@ -18,8 +18,9 @@ import contextlib
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
+from typing import cast
 
-from pypdfbox.cos import COSArray, COSNumber
+from pypdfbox.cos import COSArray, COSBase, COSNumber
 from pypdfbox.debugger.colorpane.color_bar_cell_renderer import (
     ColorBarCellRenderer,
 )
@@ -76,7 +77,7 @@ class CSIndexed:
 
         Mirrors upstream ``getHival(COSArray)`` — clamps to 255.
         """
-        entry = array.get_object(2).get_cos_object()
+        entry = cast("COSBase", array.get_object(2)).get_cos_object()
         if not isinstance(entry, COSNumber):
             raise TypeError(
                 "Indexed color space hival must be a COSNumber, got "

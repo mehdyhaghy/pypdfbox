@@ -28,23 +28,6 @@ from pypdfbox.pdmodel.documentinterchange.taggedpdf import PDTableAttributeObjec
 from pypdfbox.pdmodel.pd_page import PDPage
 
 
-def _typed_attribute(
-    attributes: Revisions[PDAttributeObject], index: int
-) -> PDAttributeObject | None:
-    """Return revision ``index`` as a typed :class:`PDAttributeObject`.
-
-    Upstream's ``Revisions<PDAttributeObject>`` stores the wrappers; the
-    pypdfbox port stores the underlying ``COSArray`` entries, so the typed
-    view has to be rebuilt via ``PDAttributeObject.create``.
-    """
-    raw = attributes.get_object(index)
-    if isinstance(raw, PDAttributeObject):
-        return raw
-    if isinstance(raw, COSDictionary):
-        return PDAttributeObject.create(raw)
-    return None
-
-
 def _check_element(
     base: COSBase | None,
     attribute_set: list[Revisions[PDAttributeObject]],
@@ -74,10 +57,7 @@ def _check_element(
     attributes = elem.get_attributes()
     if attributes.size() > 0:
         attribute_set.append(attributes)
-        # pypdfbox's Revisions is backed by a live COSArray, so get_object
-        # hands back the raw COSDictionary rather than the typed wrapper
-        # upstream's Revisions<PDAttributeObject> holds; re-type it here.
-        obj0 = _typed_attribute(attributes, 0)
+        obj0 = attributes.get_object(0)
         if isinstance(obj0, PDTableAttributeObject):  # Table 349
             headers = obj0.get_headers()
             if headers is not None:
@@ -228,7 +208,7 @@ def test_check_element_reads_table_attribute_headers() -> None:
     tables = [
         typed
         for revisions in attribute_set
-        if isinstance((typed := _typed_attribute(revisions, 0)), PDTableAttributeObject)
+        if isinstance((typed := revisions.get_object(0)), PDTableAttributeObject)
     ]
     assert len(tables) == 1
     assert tables[0].get_headers() == ["node0a", "node0b"]

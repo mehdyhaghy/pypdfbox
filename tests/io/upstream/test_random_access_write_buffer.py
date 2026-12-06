@@ -67,3 +67,32 @@ def test_already_close() -> None:
     rw.close()
     with pytest.raises((OSError, ValueError)):
         rw.write(0)
+
+
+# ---------- PDFBOX-6389 (run against RandomAccessReadWriteBuffer) ----------
+
+
+def test_write_at_an_exact_chunk_boundary_appends() -> None:
+    from pypdfbox.io.random_access_read_write_buffer import RandomAccessReadWriteBuffer
+
+    with RandomAccessReadWriteBuffer(8) as random_access_read_write:
+        random_access_read_write.write(bytes([1, 2, 3, 4, 5, 6, 7, 8]))
+        random_access_read_write.seek(8)
+        random_access_read_write.write(bytes([99]))
+        random_access_read_write.seek(0)
+        actual = bytearray(9)
+        random_access_read_write.read_fully(actual)
+        assert bytes(actual) == bytes([1, 2, 3, 4, 5, 6, 7, 8, 99])
+
+
+def test_seek_past_the_end_of_a_part_chunk_is_unchanged() -> None:
+    from pypdfbox.io.random_access_read_write_buffer import RandomAccessReadWriteBuffer
+
+    with RandomAccessReadWriteBuffer(8) as random_access_read_write:
+        random_access_read_write.write(bytes([1, 2, 3, 4, 5]))
+        random_access_read_write.seek(20)
+        random_access_read_write.write(bytes([99]))
+        random_access_read_write.seek(0)
+        actual = bytearray(6)
+        random_access_read_write.read_fully(actual)
+        assert bytes(actual) == bytes([1, 2, 3, 4, 5, 99])

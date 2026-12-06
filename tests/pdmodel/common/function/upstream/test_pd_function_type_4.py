@@ -137,3 +137,44 @@ def test_get_number_of_output_parameters() -> None:
     raw = _build_stream("{ }", [0.0, 1.0], [0.0, 1.0, 0.0, 1.0])
     fn = PDFunctionType4(raw)
     assert fn.get_number_of_output_parameters() == 2
+
+
+# --------------------------------------------------------------------------
+# PDFBOX-6362: stack size, executed instructions and nesting depth limits
+# --------------------------------------------------------------------------
+
+
+def test_copy_chain() -> None:
+    """Port of ``testCopyChain``: each ``copy`` doubles the stack, so that a
+    short function would build a huge stack."""
+    function_text = "{ 1" + "".join(f" {1 << i} copy" for i in range(20)) + " }"
+    function = PDFunctionType4(_build_stream(function_text, [0.0, 1.0], [0.0, 1.0]))
+    with pytest.raises(OSError):
+        function.eval([0.5])
+
+
+def test_self_duplicating_procedure() -> None:
+    """Port of ``testSelfDuplicatingProcedure``: a procedure that leaves a
+    copy of itself on the stack is executed again and again."""
+    function = PDFunctionType4(
+        _build_stream("{ { dup } dup }", [0.0, 1.0], [0.0, 1.0])
+    )
+    with pytest.raises(OSError):
+        function.eval([0.5])
+
+
+def test_procedure_tree() -> None:
+    """Port of ``testProcedureTree``: a procedure on the stack that calls
+    itself twice for each level, 2^30 calls in total."""
+    # stack before each call: procedure, level
+    procedure = (
+        "{ dup 0 gt { 1 sub 2 copy 1 index true exch if "
+        "1 index true exch if } { pop pop } ifelse }"
+    )
+    function = PDFunctionType4(
+        _build_stream(
+            "{ " + procedure + " 30 1 index true exch if }", [0.0, 1.0], [0.0, 1.0]
+        )
+    )
+    with pytest.raises(OSError):
+        function.eval([0.5])

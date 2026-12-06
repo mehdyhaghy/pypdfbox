@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -267,7 +267,7 @@ class PDAcroForm:
                 # duplicate names mean inheritance conflicts the upstream
                 # form-engine prevents earlier. The False arm has no
                 # live caller in the bundled corpora.
-                cache[name] = field
+                cache[cast("str", name)] = field
         return cache
 
     def _invalidate_field_cache(self) -> None:

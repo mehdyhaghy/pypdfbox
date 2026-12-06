@@ -289,10 +289,10 @@ def test_read_stream_version_0_format_2() -> None:
 
 
 def test_read_stream_version_1_apple_logged_and_skipped() -> None:
-    """Upstream ``readSubtable1`` logs and skips. We mirror that — pair
-    data stays unset → 0 lookup."""
+    """Upstream ``readSubtable1`` consumes the Apple subtable without
+    storing it (PDFBOX-6380) — pair data stays unset → 0 lookup."""
     sub = KerningSubtable()
-    sub.read(MemoryTTFDataStream(b""), 1)
+    sub.read(MemoryTTFDataStream(struct.pack(">IHH", 8, 0, 0)), 0x00010000)
     assert sub.get_kerning(1, 2) == 0
 
 

@@ -12,7 +12,7 @@ from pypdfbox.cos import (
 
 _LOG = logging.getLogger(__name__)
 
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
+_KIDS: COSName = COSName.KIDS
 _NUMS: COSName = COSName.get_pdf_name("Nums")
 _LIMITS: COSName = COSName.get_pdf_name("Limits")
 _MAX_NUMS = 64
@@ -146,9 +146,18 @@ class PDNumberTreeNode[T](ABC):
     # ---------- /Kids ----------
 
     def get_kids(self) -> list[PDNumberTreeNode[T]] | None:
+        return self._get_kids(set())
+
+    def _get_kids(self, visited: set[int]) -> list[PDNumberTreeNode[T]] | None:
+        # ``visited`` holds the ids of the /Kids arrays already expanded in
+        # this walk (PDFBOX-6347); the arrays stay alive through the tree.
         kids = self._node.get_dictionary_object(_KIDS)
         if not isinstance(kids, COSArray):
             return None
+        if id(kids) in visited:
+            _LOG.warning("Skip cycle in number tree")
+            return None
+        visited.add(id(kids))
         out: list[PDNumberTreeNode[T]] = []
         for i in range(kids.size()):
             base = kids.get_object(i)
@@ -179,16 +188,28 @@ class PDNumberTreeNode[T](ABC):
     # ---------- /Nums ----------
 
     def get_numbers(self) -> dict[int, T] | None:
+        """Return this node's ``/Nums`` map, or the sorted union of its kids'.
+
+        Upstream ``getNumbers()`` reads only this node's ``/Nums``. pypdfbox
+        also descends into ``/Kids`` when ``/Nums`` is absent, because callers
+        such as :meth:`merge` and ``PDStructureTreeRoot.build_parent_tree``
+        rely on it to see every entry of a split (``/Kids``-only) tree. A
+        ``/Kids`` array met a second time is skipped with a warning
+        (PDFBOX-6347).
+        """
+        return self._get_numbers(set())
+
+    def _get_numbers(self, visited: set[int]) -> dict[int, T] | None:
         numbers_array = self._node.get_dictionary_object(_NUMS)
         if isinstance(numbers_array, COSArray):
             return self._read_numbers_array(numbers_array)
 
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if kids is None:
             return None
         out: dict[int, T] = {}
         for child in kids:
-            child_numbers = child.get_numbers()
+            child_numbers = child._get_numbers(visited)
             if child_numbers is None:
                 continue
             out.update(child_numbers)
@@ -200,18 +221,22 @@ class PDNumberTreeNode[T](ABC):
         Mirrors upstream ``PDNumberTreeNode.getTreeAsMap()`` (PDFBOX-6275,
         3.0 branch, unreleased 3.0.9): this node's own ``/Nums`` first
         (copied), then each kid's map in ``/Kids`` order. Never returns
-        ``None``.
+        ``None``. A ``/Kids`` array met a second time is skipped with a
+        warning (PDFBOX-6347).
         """
+        return self._get_tree_as_map(set())
+
+    def _get_tree_as_map(self, visited: set[int]) -> dict[int, T]:
         numbers_array = self._node.get_dictionary_object(_NUMS)
         numbers: dict[int, T] = {}
         if isinstance(numbers_array, COSArray):
             own = self._read_numbers_array(numbers_array)
             if own is not None:
                 numbers.update(own)
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if kids is not None:
             for kid in kids:
-                numbers.update(kid.get_tree_as_map())
+                numbers.update(kid._get_tree_as_map(visited))
         return numbers
 
     def set_numbers(self, numbers: dict[int, T] | None) -> None:
@@ -251,23 +276,27 @@ class PDNumberTreeNode[T](ABC):
     # ---------- value lookup (descent through /Limits) ----------
 
     def get_value(self, index: int) -> T | None:
+        return self._get_value(index, set())
+
+    def _get_value(self, index: int, visited: set[int]) -> T | None:
         numbers_array = self._node.get_dictionary_object(_NUMS)
         if isinstance(numbers_array, COSArray):
             numbers = self._read_numbers_array(numbers_array)
             return None if numbers is None else numbers.get(index)
 
-        kids = self.get_kids()
-        if kids is not None:
+        if isinstance(self._node.get_dictionary_object(_KIDS), COSArray):
+            # A /Kids cycle yields None here; the warning comes from _get_kids.
+            kids = self._get_kids(visited) or []
             for child in kids:
                 lower = child.get_lower_limit()
                 upper = child.get_upper_limit()
                 if lower is None or upper is None or upper < lower:
-                    value = child.get_value(index)
+                    value = child._get_value(index, visited)
                     if value is not None:
                         return value
                     continue
                 if lower <= index <= upper:
-                    value = child.get_value(index)
+                    value = child._get_value(index, visited)
                     if value is not None:
                         return value
         else:
@@ -285,13 +314,16 @@ class PDNumberTreeNode[T](ABC):
         on-disk format does not record subtree sizes, so we recurse through
         ``/Kids``.
         """
+        return self._get_number_of_values(set())
+
+    def _get_number_of_values(self, visited: set[int]) -> int:
         numbers_array = self._node.get_dictionary_object(_NUMS)
         if isinstance(numbers_array, COSArray):
             return numbers_array.size() // 2
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if not kids:
             return 0
-        return sum(child.get_number_of_values() for child in kids)
+        return sum(child._get_number_of_values(visited) for child in kids)
 
     def __contains__(self, index: object) -> bool:
         if not isinstance(index, int) or isinstance(index, bool):
@@ -445,8 +477,12 @@ class PDNumberTreeNode[T](ABC):
         return out
 
     def _notify_parent_limits_changed(self) -> None:
+        # Stop at a node seen before, as a node can be made its own
+        # ancestor through ``set_kids`` (PDFBOX-6347).
+        seen = {id(self._node)}
         parent = self._parent
-        while parent is not None:
+        while parent is not None and id(parent._node) not in seen:
+            seen.add(id(parent._node))
             parent._calculate_limits()
             parent = parent._parent
 

@@ -5,6 +5,7 @@ Adds a centered message to every page of a PDF document.
 
 import math
 import sys
+from typing import Any, cast
 
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.pdmodel.font.standard14_fonts import FontName
@@ -50,13 +51,13 @@ class AddMessageToEachPage:
                     cs.set_non_stroking_color_rgb(1, 0, 0)
                     if rotate:
                         cs.set_text_matrix(
-                            Matrix.get_rotate_instance(
+                            cast("Any", Matrix.get_rotate_instance(
                                 math.pi / 2, center_x, center_y,
-                            ),
+                            )),
                         )
                     else:
                         cs.set_text_matrix(
-                            Matrix.get_translate_instance(center_x, center_y),
+                            cast("Any", Matrix.get_translate_instance(center_x, center_y)),
                         )
                     cs.show_text(message)
                     cs.end_text()

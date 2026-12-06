@@ -30,8 +30,8 @@ def test_limits_match_upstream_final_values() -> None:
     # the Type 1 value only.
     assert Type1CharStringParser.MAX_SUBR_NESTING == 106
     assert type1_char_string_parser.MAX_SUBR_NESTING == 106
-    assert Type2CharStringParser.MAX_SUBR_NESTING == 150
-    assert type2_char_string_parser.MAX_SUBR_NESTING == 150
+    assert Type2CharStringParser.MAX_SUBR_NESTING == 50
+    assert type2_char_string_parser.MAX_SUBR_NESTING == 50
 
 
 def test_type1_error_message_names_glyph_and_font() -> None:
@@ -50,19 +50,16 @@ def test_type1_nesting_is_depth_not_call_count() -> None:
 
 def test_type2_error_message_names_font() -> None:
     loop = bytes([T2_SUBR_0, CALLSUBR])
-    with pytest.raises(OSError, match=r"nested more than 150 levels deep in font F"):
+    with pytest.raises(OSError, match=r"nested more than 50 levels deep in font F"):
         Type2CharStringParser("F").parse(loop, [], [loop], "g")
 
 
-def test_type2_counter_is_cumulative_like_upstream() -> None:
-    # Upstream increments GlyphData.subrNesting per call and never
-    # decrements it, so 151 sequential calls in one glyph exceed the limit.
+def test_type2_nesting_is_depth_not_call_count() -> None:
+    # Upstream 1c2711cfcb decrements GlyphData.subrNesting once a subroutine
+    # finishes, so sequential calls in one glyph stay at depth 1.
     subr = bytes([NUMBER_100, RETURN])
-    ok = bytes([T2_SUBR_0, CALLSUBR] * 150 + [ENDCHAR])
-    assert Type2CharStringParser("F").parse(ok, [], [subr], "g").count(100) == 150
-    too_many = bytes([T2_SUBR_0, CALLSUBR] * 151 + [ENDCHAR])
-    with pytest.raises(OSError):
-        Type2CharStringParser("F").parse(too_many, [], [subr], "g")
+    program = bytes([T2_SUBR_0, CALLSUBR] * 400 + [ENDCHAR])
+    assert Type2CharStringParser("F").parse(program, [], [subr], "g").count(100) == 400
 
 
 def test_type2_counter_resets_per_parse() -> None:
@@ -126,9 +123,9 @@ _CALL_SUBR_0 = bytes([T2_SUBR_0, CALLSUBR, ENDCHAR])
 def test_cff_glyph_with_recursive_subrs_raises(subrs: list[bytes]) -> None:
     font = CFFType1Font.from_bytes(_build_cff(subrs, _CALL_SUBR_0))
     start = time.monotonic()
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_path("A")
-    with pytest.raises(OSError, match="nested more than 150 levels"):
+    with pytest.raises(OSError, match="nested more than 50 levels"):
         font.get_width("A")
     cs = font.get_type2_char_string(1)
     with pytest.raises(OSError):

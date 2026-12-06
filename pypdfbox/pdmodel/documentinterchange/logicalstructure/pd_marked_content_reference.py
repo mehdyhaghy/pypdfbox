@@ -5,7 +5,7 @@ from pypdfbox.cos import COSDictionary, COSName, COSStream
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_page import PDPage
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _PG: COSName = COSName.get_pdf_name("Pg")
 _STM: COSName = COSName.get_pdf_name("Stm")
 _STM_OWN: COSName = COSName.get_pdf_name("StmOwn")

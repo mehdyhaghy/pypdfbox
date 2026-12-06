@@ -6,6 +6,7 @@ package-private inner ``TilingPaintParameter`` key.
 
 import logging
 import weakref
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from .tiling_paint import TilingPaint
@@ -28,7 +29,8 @@ class TilingPaintFactory:
     def __init__(self, drawer: PageDrawer) -> None:
         self._drawer = drawer
         # Mirror upstream's WeakHashMap with weakref values.
-        self._weak_cache: dict[TilingPaintParameter, weakref.ReferenceType[Any]] = {}
+        # Weak refs, or a strong-ref closure for non-weakly-referenceable paints.
+        self._weak_cache: dict[TilingPaintParameter, Callable[[], Any]] = {}
 
     def create(
         self,
@@ -53,7 +55,10 @@ class TilingPaintFactory:
                 self._weak_cache[key] = weakref.ref(paint)
             except TypeError:
                 # Non-weakly-referenceable objects: fall back to strong ref.
-                self._weak_cache[key] = lambda paint=paint: paint
+                def strong(paint: Any = paint) -> Any:
+                    return paint
+
+                self._weak_cache[key] = strong
         return paint
 
 
@@ -108,7 +113,8 @@ class TilingPaintParameter:
             except OSError as exc:
                 _LOG.debug("Couldn't convert color to RGB: %s", exc)
                 return False
-        return self.xform == other.xform
+        same_xform: bool = self.xform == other.xform
+        return same_xform
 
     def hash_code(self) -> int:
         """Mirror upstream ``hashCode()``."""

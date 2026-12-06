@@ -2,7 +2,7 @@ import logging
 import math
 import re
 from contextlib import suppress
-from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from xml.etree import ElementTree as ET
 
 from pypdfbox.cos import (
@@ -1014,7 +1014,8 @@ class PDAppearanceGenerator:
         getter = getattr(acro_form, "get_glyph_layout_processor", None)
         if getter is None:
             return None
-        return getter()
+        processor: GlyphLayoutProcessorInterface | None = getter()
+        return processor
 
     def _apply_glyph_layout_processor(
         self, cs: PDAppearanceContentStream
@@ -1226,7 +1227,8 @@ class PDAppearanceGenerator:
         if not callable(getter):
             return None
         try:
-            return getter()
+            value: str | None = getter()
+            return value
         except Exception:  # defensive: any failure → /V fallback
             return None
 
@@ -1374,7 +1376,7 @@ class PDAppearanceGenerator:
                 self._calculate_matrix(bbox_w, bbox_h, rotation)
             )
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             cs.save_graphics_state()
             if is_radio:
@@ -1586,7 +1588,7 @@ class PDAppearanceGenerator:
             )
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             # Wave 1372 — preserve the /DA font alias (see text-field path).
             self._register_font_alias(cs, font, font_name)
@@ -1696,7 +1698,7 @@ class PDAppearanceGenerator:
                     highlighted.add(idx)
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             # Wave 1372 — preserve the /DA font alias (see text-field path).
             self._register_font_alias(cs, font, font_name)
@@ -1842,7 +1844,7 @@ class PDAppearanceGenerator:
         line_height = resolved_size * 1.15
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             # Pre-register the font under the original /DA alias so the
             # emitted ``/<alias> <size> Tf`` token matches the source /DA
@@ -1938,7 +1940,7 @@ class PDAppearanceGenerator:
         interior_h = max(0.0, height - 2.0)
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             self._register_font_alias(cs, base_font, base_font_name)
             cs._buffer.extend(b"/Tx BMC\n")
@@ -2580,7 +2582,7 @@ class PDAppearanceGenerator:
             size = self._auto_size(height)
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             cs.save_graphics_state()
             # Background fill.
@@ -2785,7 +2787,7 @@ class PDAppearanceGenerator:
         is_signed = bool(signer_name or sign_date)
 
         with PDAppearanceContentStream(appearance_stream) as raw_cs:
-            cs = cast("PDAppearanceContentStream", raw_cs)
+            cs = raw_cs
             self._apply_glyph_layout_processor(cs)
             cs.save_graphics_state()
             # /MK /BG fill — drawn first so the border + caption paint on top.
@@ -3171,7 +3173,7 @@ class PDAppearanceGenerator:
                 fs += 1
             return min(fs, cls.DEFAULT_FONT_SIZE)
 
-        font_matrix = font.get_font_matrix()
+        font_matrix: Any = font.get_font_matrix()
         if hasattr(font_matrix, "get_scale_x"):
             scale_x = f32(float(font_matrix.get_scale_x()))
             scale_y = f32(float(font_matrix.get_scale_y()))

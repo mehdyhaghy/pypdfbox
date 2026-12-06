@@ -8,9 +8,9 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
     from pypdfbox.pdmodel.pd_resources import PDResources
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
-_METADATA: COSName = COSName.METADATA  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
+_METADATA: COSName = COSName.METADATA
 _XOBJECT: COSName = COSName.get_pdf_name("XObject")
 _GROUP: COSName = COSName.get_pdf_name("Group")
 _S: COSName = COSName.get_pdf_name("S")

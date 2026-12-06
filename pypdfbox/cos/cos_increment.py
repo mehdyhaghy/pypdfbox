@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeIs, cast
 
 if TYPE_CHECKING:
     from .cos_array import COSArray
@@ -62,7 +62,7 @@ class COSIncrement:
         Mirrors upstream ``COSIncrement.getObjects`` (Java line 336).
         """
         if not self._initialized and self._increment_origin is not None:
-            self._collect(self._increment_origin.get_cos_object())
+            self._collect(cast("COSBase", self._increment_origin).get_cos_object())
             self._initialized = True
         return list(self._objects.values())
 
@@ -231,7 +231,7 @@ class COSIncrement:
         return id(base) in self._excluded
 
     @staticmethod
-    def _is_update_info(entry: object) -> bool:
+    def _is_update_info(entry: object) -> TypeIs[COSUpdateInfo]:
         # ``COSUpdateInfo`` is an ABC; concrete COS types extend it. The
         # cheap check is for the ``get_update_state`` method to avoid
         # importing the ABC here (circular).

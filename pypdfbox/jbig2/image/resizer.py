@@ -23,6 +23,8 @@ masked to a signed 32-bit value via :func:`_int32` before the arithmetic shift,
 exactly reproducing the Java overflow/sign behaviour.
 """
 
+from typing import cast
+
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.image.filter import Filter, Point
 from pypdfbox.jbig2.util import utils
@@ -90,7 +92,7 @@ class ParameterizedFilter:
             # ParameterizedFilter(Filter, double, double, int)
             self.scale = scale
             self.support = support
-            self.width = width
+            self.width = cast("int", width)
 
     def eval(self, center: float, i: int) -> float:
         return self.filter.f_windowed((i + 0.5 - center) / self.scale)
@@ -137,7 +139,7 @@ class Weighttab:
         scale = weight_one if den == 0.0 else weight_one / den
 
         if trimzeros:
-            stillzero = trimzeros
+            stillzero: bool = trimzeros
             lastnonzero = 0
             for i in range(i0, i1 + 1):
                 tr = utils.clamp(scale * pf.eval(center, i), _SHORT_MIN, _SHORT_MAX)

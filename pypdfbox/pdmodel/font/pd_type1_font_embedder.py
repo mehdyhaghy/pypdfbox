@@ -22,7 +22,7 @@ Standard 14 path). We surface both as static methods.
 """
 
 import io
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.common import PDStream
@@ -82,7 +82,7 @@ class PDType1FontEmbedder:
         self,
         document: PDDocument,
         dict_: COSDictionary,
-        pfb_stream: io.BufferedIOBase | bytes,
+        pfb_stream: io.BufferedIOBase | BinaryIO | bytes,
         encoding: Encoding | None,
     ) -> None:
         # Upstream constructor (Java line 57-103). ``pfb_stream`` accepts
@@ -112,9 +112,9 @@ class PDType1FontEmbedder:
         # /FontFile degrades to a name-less descriptor rather than crashing
         # the embed.
         try:
-            from fontTools.t1Lib import T1Error
+            from fontTools.t1Lib import T1Error  # type: ignore[import-untyped]
         except ImportError:  # pragma: no cover - fontTools always present
-            T1Error = ()  # type: ignore[assignment, misc]  # noqa: N806 (import fallback)
+            T1Error = ()  # noqa: N806 (import fallback)
 
         type1: Any
         try:

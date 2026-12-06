@@ -114,9 +114,9 @@ def test_shading_metadata_helpers_parse_arrays_and_tuple_extend() -> None:
 
 def test_function_output_matrix_and_bezier_helpers_cover_edge_values() -> None:
     assert PDFRenderer._function_output_to_rgb([], None) == (0, 0, 0)
-    assert PDFRenderer._function_output_to_rgb([0.5], "DeviceGray") == (128, 128, 128)
-    assert PDFRenderer._function_output_to_rgb([0.0, 1.0, 0.0, 0.5], "DeviceCMYK") == (128, 0, 128)
-    assert PDFRenderer._function_output_to_rgb([1.0, 0.5], None) == (255, 128, 0)
+    assert PDFRenderer._function_output_to_rgb([0.5], "DeviceGray") == (127, 127, 127)
+    assert PDFRenderer._function_output_to_rgb([0.0, 1.0, 0.0, 0.5], "DeviceCMYK") == (127, 0, 127)
+    assert PDFRenderer._function_output_to_rgb([1.0, 0.5], None) == (255, 127, 0)
 
     assert PDFRenderer._invert_matrix((1.0, 0.0, 0.0, 0.0, 2.0, 3.0)) is None
     inv = PDFRenderer._invert_matrix((2.0, 0.0, 0.0, 4.0, 10.0, 20.0))

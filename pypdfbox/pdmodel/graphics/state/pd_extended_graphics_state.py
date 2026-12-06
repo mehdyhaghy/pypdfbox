@@ -19,13 +19,13 @@ if TYPE_CHECKING:
 # Single-letter / short name keys defined by PDF spec for the ExtGState
 # dictionary. Local aliases keep the wrappers terse without polluting
 # COSName's predefined set with names only this module needs.
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _EXT_G_STATE: COSName = COSName.get_pdf_name("ExtGState")
 _LW: COSName = COSName.get_pdf_name("LW")
 _LC: COSName = COSName.get_pdf_name("LC")
 _LJ: COSName = COSName.get_pdf_name("LJ")
 _ML: COSName = COSName.get_pdf_name("ML")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _RI: COSName = COSName.get_pdf_name("RI")
 _OP: COSName = COSName.get_pdf_name("OP")
 _OP_NS: COSName = COSName.get_pdf_name("op")

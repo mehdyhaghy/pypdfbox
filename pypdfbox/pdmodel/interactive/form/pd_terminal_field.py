@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -95,7 +95,10 @@ class PDTerminalField(PDField):
             return
         self._field.set_item(
             _AA,
-            actions.get_cos_object() if hasattr(actions, "get_cos_object") else actions,
+            cast(
+                "COSBase | None",
+                actions.get_cos_object() if hasattr(actions, "get_cos_object") else actions,
+            ),
         )
 
     # ---------- widgets (/Kids) ----------

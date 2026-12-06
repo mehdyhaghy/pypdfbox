@@ -65,9 +65,9 @@ class SoftMask:
                 # luminance computation works regardless of which one we
                 # got.
                 if isinstance(rgb, tuple):
-                    r = int(round(_clamp_unit(rgb[0]) * 255.0))
-                    g = int(round(_clamp_unit(rgb[1]) * 255.0))
-                    b = int(round(_clamp_unit(rgb[2]) * 255.0))
+                    r = int(_clamp_unit(rgb[0]) * 255.0 + 0.5)
+                    g = int(_clamp_unit(rgb[1]) * 255.0 + 0.5)
+                    b = int(_clamp_unit(rgb[2]) * 255.0 + 0.5)
                 else:
                     r = (rgb >> 16) & 0xFF
                     g = (rgb >> 8) & 0xFF
@@ -236,7 +236,7 @@ class SoftPaintContext:
         factor_grid = factor_lut[g_val]
 
         a = inner_arr[:, :, 3].astype(np.float64)
-        new_alpha = np.clip(np.rint(a * factor_grid), 0, 255).astype(np.uint8)
+        new_alpha = np.clip(np.floor(a * factor_grid + 0.5), 0, 255).astype(np.uint8)
         out_arr = inner_arr.copy()
         out_arr[:, :, 3] = new_alpha
         return Image.fromarray(out_arr, "RGBA")

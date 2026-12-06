@@ -1,15 +1,19 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .builder import Builder
 from .text_align import TextAlign
 
 if TYPE_CHECKING:
+    from pypdfbox.pdmodel.font.pd_font import PDFont
+
     from .appearance_style import AppearanceStyle
     from .paragraph import Line
     from .plain_text import PlainText
 
 
 _FONT_SCALE = 1000.0
+
+_BuilderType = Builder
 
 
 class PlainTextFormatter:
@@ -28,7 +32,7 @@ class PlainTextFormatter:
     # Expose Builder + TextAlign as nested classes for upstream parity.
     Builder = Builder
 
-    def __init__(self, builder: Builder) -> None:
+    def __init__(self, builder: _BuilderType) -> None:
         self._appearance_style: AppearanceStyle | None = (
             builder._appearance_style
         )
@@ -56,7 +60,7 @@ class PlainTextFormatter:
         for paragraph in self._text_content.get_paragraphs():
             if self._wrap_lines:
                 lines = paragraph.get_lines(
-                    self._appearance_style.get_font(),
+                    cast("PDFont", self._appearance_style.get_font()),
                     self._appearance_style.get_font_size(),
                     self._width,
                 )
@@ -65,7 +69,7 @@ class PlainTextFormatter:
             else:
                 start_offset = 0.0
                 line_width = (
-                    self._appearance_style.get_font().get_string_width(
+                    cast("PDFont", self._appearance_style.get_font()).get_string_width(
                         paragraph.get_text()
                     )
                     * self._appearance_style.get_font_size()
@@ -131,7 +135,7 @@ class PlainTextFormatter:
                 )
             else:
                 # keep the last position
-                leading = self._appearance_style.get_leading()
+                leading = cast("AppearanceStyle", self._appearance_style).get_leading()
                 self._vertical_offset = self._vertical_offset - leading
                 self._contents.new_line_at_offset(offset, -leading)
 

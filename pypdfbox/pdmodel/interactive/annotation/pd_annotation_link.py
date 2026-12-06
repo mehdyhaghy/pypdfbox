@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -82,7 +82,10 @@ class PDAnnotationLink(PDAnnotation):
             return
         self._dict.set_item(
             _A,
-            action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            cast(
+                "COSBase | None",
+                action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            ),
         )
 
     def has_action(self) -> bool:
@@ -130,7 +133,10 @@ class PDAnnotationLink(PDAnnotation):
             return
         self._dict.set_item(
             _DEST,
-            dest.get_cos_object() if hasattr(dest, "get_cos_object") else dest,
+            cast(
+                "COSBase | None",
+                dest.get_cos_object() if hasattr(dest, "get_cos_object") else dest,
+            ),
         )
 
     def has_destination(self) -> bool:
@@ -203,7 +209,10 @@ class PDAnnotationLink(PDAnnotation):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     def has_border_style(self) -> bool:
@@ -289,7 +298,10 @@ class PDAnnotationLink(PDAnnotation):
             return
         self._dict.set_item(
             _PA,
-            action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            cast(
+                "COSBase | None",
+                action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            ),
         )
 
     def get_previous_uri(self) -> PDAction | None:

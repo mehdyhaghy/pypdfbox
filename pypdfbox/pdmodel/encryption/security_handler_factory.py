@@ -10,6 +10,7 @@ plus ``register_handler`` / ``new_security_handler_for_*`` methods so callers
 that follow the Java API get the same shape.
 """
 
+import warnings
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -64,9 +65,19 @@ class SecurityHandlerFactory:
 
         Mirrors ``registerHandler`` (Java line 66). Raises if the name is
         already registered (upstream throws ``IllegalStateException``).
+        Upstream (PDFBOX-6321) also throws for an already registered
+        protection policy; pypdfbox 2.x keeps registering it and emits a
+        :class:`DeprecationWarning`; 3.0 will raise :class:`RuntimeError`.
         """
         if name in self._name_to_handler:
             raise RuntimeError("The security handler name is already registered")
+        if protection_policy in self._policy_to_handler:
+            warnings.warn(
+                "the security handler policy is already registered; "
+                "pypdfbox 3.0 will raise RuntimeError, as upstream does",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self._name_to_handler[name] = security_handler
         self._policy_to_handler[protection_policy] = security_handler
 

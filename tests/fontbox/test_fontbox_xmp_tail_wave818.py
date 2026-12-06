@@ -19,8 +19,10 @@ def _metadata() -> XMPMetadata:
 def test_wave818_increment_non_strict_reports_leading_overflow() -> None:
     value = bytearray(b"\xff")
 
-    assert _increment(value, 0, use_strict_mode=False) is True
-    assert value == b"\x00"
+    # PDFBOX-6368: an overflow of the first byte is reported, also in non
+    # strict mode
+    assert _increment(value, 0, use_strict_mode=False) is False
+    assert value == b"\xff"
 
 
 class _BeyondUCS4Start:

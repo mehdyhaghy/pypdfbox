@@ -355,7 +355,7 @@ class PDChoice(PDVariableText):
         item = self.get_inheritable_attribute(_V)
         return self._read_string_or_array(item)
 
-    def set_value(self, value: list[str] | str | None) -> None:
+    def set_value(self, value: list[str] | str | None) -> None:  # type: ignore[override]
         """Set the field's ``/V`` value.
 
         Mirrors upstream PDFBox's two overloads on one entry point:

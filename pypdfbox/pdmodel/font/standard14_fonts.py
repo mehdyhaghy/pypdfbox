@@ -1,7 +1,7 @@
 import logging
 from enum import Enum, unique
 from importlib import resources
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias, cast
 
 from .afm_loader import AfmMetrics, load_standard14
 from .encoding.encoding import Encoding
@@ -351,7 +351,7 @@ class _DecomposingCommandPen:
         # Build a transforming pen that applies the affine on the way to
         # the inner recorder. fontTools' TransformPen expects a BasePen
         # camelCase target, so wrap ``self`` through the bridge first.
-        from fontTools.pens.transformPen import TransformPen
+        from fontTools.pens.transformPen import TransformPen  # type: ignore[import-untyped]
 
         from pypdfbox.rendering._pen_bridge import (
             make_base_pen_bridge,
@@ -681,7 +681,7 @@ class Standard14Fonts:
     # Mirror upstream's public nested enum
     # (``Standard14Fonts.FontName``) so callers can write
     # ``Standard14Fonts.FontName.HELVETICA`` exactly as in Java.
-    FontName = FontName
+    FontName: TypeAlias = FontName  # noqa: UP040 (must stay the runtime enum)
 
     # ---- Class constants: canonical PostScript names ------------------
 
@@ -858,7 +858,7 @@ class Standard14Fonts:
         Returns ``0.0`` for ``.notdef`` / unknown glyphs (matches PDFBox
         ``FontMetrics.getCharacterWidth``).
         """
-        return cls.get_afm(name).get_glyph_width(glyph_name)
+        return cast("AfmMetrics", cls.get_afm(name)).get_glyph_width(glyph_name)
 
     @classmethod
     def get_average_widths(cls, name: str) -> list[float]:

@@ -81,7 +81,7 @@ class PDPatternContentStream(PDPageContentStream):
         data = bytes(self._buffer)
         if self._compress:
             with self._target_stream.create_output_stream(
-                COSName.FLATE_DECODE  # type: ignore[attr-defined]
+                COSName.FLATE_DECODE
             ) as out:
                 out.write(data)
         else:

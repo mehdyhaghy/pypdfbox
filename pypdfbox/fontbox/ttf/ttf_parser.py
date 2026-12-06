@@ -1,8 +1,9 @@
 import contextlib
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
+from .naming_table import NamingTable
 from .true_type_font import TrueTypeFont
 from .ttf_data_stream import (
     MemoryTTFDataStream,
@@ -375,19 +376,11 @@ class TTFParser:
         # detect the OTTO + CFF2-only combination below (PDFBOX-6216).
         font.set_version(((scaler >> 16) & 0xFFFF) + (scaler & 0xFFFF) / 65536.0)
 
-        # name + family/sub-family from the 'name' table
-        naming = font.get_naming() if hasattr(font, "get_naming") else None
-        if naming is not None:
-            try:
-                out.set_name(naming.get_post_script_name())
-            except (AttributeError, ValueError, OSError):
-                out.set_name(None)
-            try:
-                family = naming.get_font_family()
-                sub_family = naming.get_font_sub_family()
-                out.set_font_family(family, sub_family)
-            except (AttributeError, ValueError, OSError):
-                pass
+        # name + family/sub-family from the 'name' table; like upstream
+        # ``font.readTableHeaders(NamingTable.TAG, outHeaders)`` only the
+        # records ``NamingTable.is_useful_for_only_headers`` keeps are
+        # decoded (``NamingTable.read_headers``)
+        font.read_table_headers(NamingTable.TAG, out)
 
         # macStyle from the 'head' table (None when absent — upstream's
         # FontHeaders.getHeaderMacStyle() doc explicitly defines that).
@@ -415,7 +408,7 @@ class TTFParser:
             # PDFBOX-6216: an OTF PostScript font whose only outline table
             # is CFF2 is unsupported — flag it via set_error and stop, same
             # as upstream ``parseTableHeaders`` (TTFParser.java 3.0.8).
-            if font.is_supported_otf():
+            if cast("OpenTypeFont", font).is_supported_otf():
                 is_otf_and_post_script = True
             else:
                 out.set_error("OpenType fonts using CFF2 outlines are not supported")

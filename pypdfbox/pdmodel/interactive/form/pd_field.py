@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSInteger, COSName
 
@@ -243,7 +243,10 @@ class PDField:
             return
         self._field.set_item(
             _AA,
-            aa.get_cos_object() if hasattr(aa, "get_cos_object") else aa,
+            cast(
+                "COSBase | None",
+                aa.get_cos_object() if hasattr(aa, "get_cos_object") else aa,
+            ),
         )
 
     def has_actions(self) -> bool:

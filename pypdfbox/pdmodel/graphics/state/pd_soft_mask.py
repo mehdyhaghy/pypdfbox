@@ -160,7 +160,7 @@ class PDSoftMask:
             if (
                 isinstance(group_base, COSStream)
                 and group_base.get_name_as_string(
-                    COSName.SUBTYPE  # type: ignore[attr-defined]
+                    COSName.SUBTYPE
                 )
                 is None
             ):

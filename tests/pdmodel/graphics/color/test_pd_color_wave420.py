@@ -43,7 +43,7 @@ class _IndexedColorSpace(_FakeColorSpace):
         self._hival = hival
         self._base = base
 
-    def get_hival(self) -> int:
+    def _get_hival(self) -> int:
         if isinstance(self._hival, Exception):
             raise self._hival
         return 255 if self._hival is None else int(self._hival)

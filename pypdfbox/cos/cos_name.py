@@ -1,5 +1,5 @@
 import re
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, ClassVar
 
 from .cos_base import COSBase
 from .i_cos_visitor import ICOSVisitor
@@ -25,6 +25,78 @@ class COSName(COSBase):
     _name_map: dict[bytes, COSName] = {}
 
     __slots__ = ("_bytes", "_direct", "_needs_to_be_updated", "_token", "_token_sp")
+
+    _bytes: bytes
+    _token: bytes | None
+    _token_sp: bytes | None
+
+    # Predefined static constants, bound at module level below.
+    TYPE: ClassVar[COSName]
+    SUBTYPE: ClassVar[COSName]
+    LENGTH: ClassVar[COSName]
+    FILTER: ClassVar[COSName]
+    ROOT: ClassVar[COSName]
+    INFO: ClassVar[COSName]
+    ENCRYPT: ClassVar[COSName]
+    ID: ClassVar[COSName]
+    LINEARIZED: ClassVar[COSName]
+    SIZE: ClassVar[COSName]
+    PREV: ClassVar[COSName]
+    PAGES: ClassVar[COSName]
+    PAGE: ClassVar[COSName]
+    KIDS: ClassVar[COSName]
+    COUNT: ClassVar[COSName]
+    PARENT: ClassVar[COSName]
+    RESOURCES: ClassVar[COSName]
+    MEDIA_BOX: ClassVar[COSName]
+    CONTENTS: ClassVar[COSName]
+    CATALOG: ClassVar[COSName]
+    STRUCT_TREE_ROOT: ClassVar[COSName]
+    STM: ClassVar[COSName]
+    METADATA: ClassVar[COSName]
+    XOBJECT: ClassVar[COSName]
+    IMAGE: ClassVar[COSName]
+    FORM: ClassVar[COSName]
+    A: ClassVar[COSName]
+    B: ClassVar[COSName]
+    C: ClassVar[COSName]
+    D: ClassVar[COSName]
+    T: ClassVar[COSName]
+    BE: ClassVar[COSName]
+    PARAMS: ClassVar[COSName]
+    FLATE_DECODE: ClassVar[COSName]
+    ASCII85_DECODE: ClassVar[COSName]
+    STANDARD_ENCODING: ClassVar[COSName]
+    MAC_EXPERT_ENCODING: ClassVar[COSName]
+    MAC_ROMAN_ENCODING: ClassVar[COSName]
+    WIN_ANSI_ENCODING: ClassVar[COSName]
+    FIRST_CHAR: ClassVar[COSName]
+    LAST_CHAR: ClassVar[COSName]
+    WIDTHS: ClassVar[COSName]
+    XREF: ClassVar[COSName]
+    INDEX: ClassVar[COSName]
+    W: ClassVar[COSName]
+    N: ClassVar[COSName]
+    FIRST: ClassVar[COSName]
+    OBJ_STM: ClassVar[COSName]
+    P: ClassVar[COSName]
+    V: ClassVar[COSName]
+    PERMS: ClassVar[COSName]
+    DOCMDP: ClassVar[COSName]
+    REFERENCE: ClassVar[COSName]
+    SIG_REF: ClassVar[COSName]
+    TRANSFORM_METHOD: ClassVar[COSName]
+    TRANSFORM_PARAMS: ClassVar[COSName]
+    DIGEST_METHOD: ClassVar[COSName]
+    DOC_TIME_STAMP: ClassVar[COSName]
+    HELV: ClassVar[COSName]
+    FONT_DESC: ClassVar[COSName]
+    BASE_FONT: ClassVar[COSName]
+    ENCODING: ClassVar[COSName]
+    DA: ClassVar[COSName]
+    Q: ClassVar[COSName]
+    FONT: ClassVar[COSName]
+    IDENTITY: ClassVar[COSName]
 
     def __new__(
         cls,
@@ -100,21 +172,14 @@ class COSName(COSBase):
         return self.get_name()
 
     def get_name(self) -> str:
-        # Mirror upstream's name-decode contract. ``BaseParser.parseCOSName``
-        # decodes the raw name bytes with a strict UTF-8 decoder and, on any
-        # malformed/unmappable input, falls back to ``ALTERNATIVE_CHARSET`` —
-        # which is ``Windows-1252`` (cp1252), NOT ISO-8859-1. The two charsets
-        # agree on 0x00-0x7F and 0xA0-0xFF but differ across 0x80-0x9F, where
-        # cp1252 maps the printable C1 slots (e.g. 0x80 -> euro U+20AC,
-        # 0x9F -> U+0178) and leaves the five undefined slots (0x81/0x8D/0x8F/
-        # 0x90/0x9D) to decode as U+FFFD — exactly Java's
-        # ``new String(bytes, Charset.forName("Windows-1252"))``. ``get_name``
-        # is the lazy equivalent (pypdfbox stores raw name bytes and decodes
-        # here) so it must use the same cp1252 fallback to round-trip parity.
-        try:
-            return self._bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            return self._bytes.decode("cp1252", errors="replace")
+        # Mirrors upstream 3.0.8 ``COSName.getName()`` (PDFBOX-6178): decode
+        # the stored bytes as UTF-8 and, if that yields any U+FFFD (lossy
+        # decode, or the bytes literally encode U+FFFD), fall back to
+        # ISO-8859-1, which maps every byte to one char without loss.
+        text = self._bytes.decode("utf-8", errors="replace")
+        if "\ufffd" in text:
+            return self._bytes.decode("latin-1")
+        return text
 
     def get_bytes(self) -> bytes:
         return bytes(self._bytes)
@@ -270,82 +335,82 @@ def _static_name(value: str) -> COSName:
 # hundreds; we'll grow this organically as each consuming module needs
 # them. Anything not predefined can be obtained via
 # ``COSName.get_pdf_name(...)`` — it is interned the first time it is seen.
-COSName.TYPE = _static_name("Type")  # type: ignore[attr-defined]
-COSName.SUBTYPE = _static_name("Subtype")  # type: ignore[attr-defined]
-COSName.LENGTH = _static_name("Length")  # type: ignore[attr-defined]
-COSName.FILTER = _static_name("Filter")  # type: ignore[attr-defined]
-COSName.ROOT = _static_name("Root")  # type: ignore[attr-defined]
-COSName.INFO = _static_name("Info")  # type: ignore[attr-defined]
-COSName.ENCRYPT = _static_name("Encrypt")  # type: ignore[attr-defined]
-COSName.ID = _static_name("ID")  # type: ignore[attr-defined]
-COSName.LINEARIZED = _static_name("Linearized")  # type: ignore[attr-defined]
-COSName.SIZE = _static_name("Size")  # type: ignore[attr-defined]
-COSName.PREV = _static_name("Prev")  # type: ignore[attr-defined]
-COSName.PAGES = _static_name("Pages")  # type: ignore[attr-defined]
-COSName.PAGE = _static_name("Page")  # type: ignore[attr-defined]
-COSName.KIDS = _static_name("Kids")  # type: ignore[attr-defined]
-COSName.COUNT = _static_name("Count")  # type: ignore[attr-defined]
-COSName.PARENT = _static_name("Parent")  # type: ignore[attr-defined]
-COSName.RESOURCES = _static_name("Resources")  # type: ignore[attr-defined]
-COSName.MEDIA_BOX = _static_name("MediaBox")  # type: ignore[attr-defined]
-COSName.CONTENTS = _static_name("Contents")  # type: ignore[attr-defined]
-COSName.CATALOG = _static_name("Catalog")  # type: ignore[attr-defined]
-COSName.STRUCT_TREE_ROOT = _static_name("StructTreeRoot")  # type: ignore[attr-defined]
+COSName.TYPE = _static_name("Type")
+COSName.SUBTYPE = _static_name("Subtype")
+COSName.LENGTH = _static_name("Length")
+COSName.FILTER = _static_name("Filter")
+COSName.ROOT = _static_name("Root")
+COSName.INFO = _static_name("Info")
+COSName.ENCRYPT = _static_name("Encrypt")
+COSName.ID = _static_name("ID")
+COSName.LINEARIZED = _static_name("Linearized")
+COSName.SIZE = _static_name("Size")
+COSName.PREV = _static_name("Prev")
+COSName.PAGES = _static_name("Pages")
+COSName.PAGE = _static_name("Page")
+COSName.KIDS = _static_name("Kids")
+COSName.COUNT = _static_name("Count")
+COSName.PARENT = _static_name("Parent")
+COSName.RESOURCES = _static_name("Resources")
+COSName.MEDIA_BOX = _static_name("MediaBox")
+COSName.CONTENTS = _static_name("Contents")
+COSName.CATALOG = _static_name("Catalog")
+COSName.STRUCT_TREE_ROOT = _static_name("StructTreeRoot")
 # Marked-content reference /Stm (PDF 32000-1 Table 324, PDFBOX-6301).
-COSName.STM = _static_name("Stm")  # type: ignore[attr-defined]
-COSName.METADATA = _static_name("Metadata")  # type: ignore[attr-defined]
+COSName.STM = _static_name("Stm")
+COSName.METADATA = _static_name("Metadata")
 # XObject + Image subtypes (PDF 32000-1 §8.8) — referenced by
 # ``WriteDecodedDoc.process_object`` to skip image streams when the
 # ``-skipImages`` flag is set.
-COSName.XOBJECT = _static_name("XObject")  # type: ignore[attr-defined]
-COSName.IMAGE = _static_name("Image")  # type: ignore[attr-defined]
-COSName.FORM = _static_name("Form")  # type: ignore[attr-defined]
+COSName.XOBJECT = _static_name("XObject")
+COSName.IMAGE = _static_name("Image")
+COSName.FORM = _static_name("Form")
 # Single-letter / short names referenced by upstream tests and a handful of
 # PDF spec-defined keys. Keep this list minimal — grow on demand.
-COSName.A = _static_name("A")  # type: ignore[attr-defined]
-COSName.B = _static_name("B")  # type: ignore[attr-defined]
-COSName.C = _static_name("C")  # type: ignore[attr-defined]
-COSName.D = _static_name("D")  # type: ignore[attr-defined]
-COSName.T = _static_name("T")  # type: ignore[attr-defined]
-COSName.BE = _static_name("BE")  # type: ignore[attr-defined]
-COSName.PARAMS = _static_name("Params")  # type: ignore[attr-defined]
-COSName.FLATE_DECODE = _static_name("FlateDecode")  # type: ignore[attr-defined]
-COSName.ASCII85_DECODE = _static_name("ASCII85Decode")  # type: ignore[attr-defined]
-COSName.STANDARD_ENCODING = _static_name("StandardEncoding")  # type: ignore[attr-defined]
-COSName.MAC_EXPERT_ENCODING = _static_name("MacExpertEncoding")  # type: ignore[attr-defined]
-COSName.MAC_ROMAN_ENCODING = _static_name("MacRomanEncoding")  # type: ignore[attr-defined]
-COSName.WIN_ANSI_ENCODING = _static_name("WinAnsiEncoding")  # type: ignore[attr-defined]
-COSName.FIRST_CHAR = _static_name("FirstChar")  # type: ignore[attr-defined]
-COSName.LAST_CHAR = _static_name("LastChar")  # type: ignore[attr-defined]
-COSName.WIDTHS = _static_name("Widths")  # type: ignore[attr-defined]
+COSName.A = _static_name("A")
+COSName.B = _static_name("B")
+COSName.C = _static_name("C")
+COSName.D = _static_name("D")
+COSName.T = _static_name("T")
+COSName.BE = _static_name("BE")
+COSName.PARAMS = _static_name("Params")
+COSName.FLATE_DECODE = _static_name("FlateDecode")
+COSName.ASCII85_DECODE = _static_name("ASCII85Decode")
+COSName.STANDARD_ENCODING = _static_name("StandardEncoding")
+COSName.MAC_EXPERT_ENCODING = _static_name("MacExpertEncoding")
+COSName.MAC_ROMAN_ENCODING = _static_name("MacRomanEncoding")
+COSName.WIN_ANSI_ENCODING = _static_name("WinAnsiEncoding")
+COSName.FIRST_CHAR = _static_name("FirstChar")
+COSName.LAST_CHAR = _static_name("LastChar")
+COSName.WIDTHS = _static_name("Widths")
 # Xref-stream / object-stream constants used by the parser & writer.
-COSName.XREF = _static_name("XRef")  # type: ignore[attr-defined]
-COSName.INDEX = _static_name("Index")  # type: ignore[attr-defined]
-COSName.W = _static_name("W")  # type: ignore[attr-defined]
-COSName.N = _static_name("N")  # type: ignore[attr-defined]
-COSName.FIRST = _static_name("First")  # type: ignore[attr-defined]
-COSName.OBJ_STM = _static_name("ObjStm")  # type: ignore[attr-defined]
+COSName.XREF = _static_name("XRef")
+COSName.INDEX = _static_name("Index")
+COSName.W = _static_name("W")
+COSName.N = _static_name("N")
+COSName.FIRST = _static_name("First")
+COSName.OBJ_STM = _static_name("ObjStm")
 # Digital-signature / DocMDP permission-dictionary keys (PDF 32000-1 §12.8).
-COSName.P = _static_name("P")  # type: ignore[attr-defined]
-COSName.V = _static_name("V")  # type: ignore[attr-defined]
-COSName.PERMS = _static_name("Perms")  # type: ignore[attr-defined]
-COSName.DOCMDP = _static_name("DocMDP")  # type: ignore[attr-defined]
-COSName.REFERENCE = _static_name("Reference")  # type: ignore[attr-defined]
-COSName.SIG_REF = _static_name("SigRef")  # type: ignore[attr-defined]
-COSName.TRANSFORM_METHOD = _static_name("TransformMethod")  # type: ignore[attr-defined]
-COSName.TRANSFORM_PARAMS = _static_name("TransformParams")  # type: ignore[attr-defined]
-COSName.DIGEST_METHOD = _static_name("DigestMethod")  # type: ignore[attr-defined]
-COSName.DOC_TIME_STAMP = _static_name("DocTimeStamp")  # type: ignore[attr-defined]
+COSName.P = _static_name("P")
+COSName.V = _static_name("V")
+COSName.PERMS = _static_name("Perms")
+COSName.DOCMDP = _static_name("DocMDP")
+COSName.REFERENCE = _static_name("Reference")
+COSName.SIG_REF = _static_name("SigRef")
+COSName.TRANSFORM_METHOD = _static_name("TransformMethod")
+COSName.TRANSFORM_PARAMS = _static_name("TransformParams")
+COSName.DIGEST_METHOD = _static_name("DigestMethod")
+COSName.DOC_TIME_STAMP = _static_name("DocTimeStamp")
 # Form-resources convenience names (Helvetica is the AcroForm fallback font).
-COSName.HELV = _static_name("Helv")  # type: ignore[attr-defined]
+COSName.HELV = _static_name("Helv")
 # Font-dictionary keys (PDF 32000-1 §9.6.2).
-COSName.FONT_DESC = _static_name("FontDescriptor")  # type: ignore[attr-defined]
-COSName.BASE_FONT = _static_name("BaseFont")  # type: ignore[attr-defined]
-COSName.ENCODING = _static_name("Encoding")  # type: ignore[attr-defined]
+COSName.FONT_DESC = _static_name("FontDescriptor")
+COSName.BASE_FONT = _static_name("BaseFont")
+COSName.ENCODING = _static_name("Encoding")
 # Form-widget appearance keys (PDF 32000-1 §12.7.4).
-COSName.DA = _static_name("DA")  # type: ignore[attr-defined]
-COSName.Q = _static_name("Q")  # type: ignore[attr-defined]
+COSName.DA = _static_name("DA")
+COSName.Q = _static_name("Q")
 # Generic font-dictionary keys (PDF 32000-1 §9.5).
-COSName.FONT = _static_name("Font")  # type: ignore[attr-defined]
+COSName.FONT = _static_name("Font")
 # CIDFont / Type0-font CMap predefined values (PDF 32000-1 §9.7.5.2).
-COSName.IDENTITY = _static_name("Identity")  # type: ignore[attr-defined]
+COSName.IDENTITY = _static_name("Identity")

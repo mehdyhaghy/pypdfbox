@@ -62,7 +62,7 @@ class PDPattern(PDSpecialColorSpace):
         # ``color_space=None`` (``PDColor`` accepts a null colour space —
         # the same invalid-colour form SetColor.process produces for
         # PDFBOX-5851); ``get_components()`` is empty either way.
-        self._initial_color = PDColor([], None)
+        self._initial_color = PDColor([], None)  # type: ignore[arg-type]
 
     # ---------- COS surface ----------
 
@@ -244,7 +244,7 @@ class PDPattern(PDSpecialColorSpace):
             "have no native raster form."
         )
 
-    def to_rgb(
+    def to_rgb(  # type: ignore[override]
         self, components: list[float]
     ) -> tuple[float, float, float] | None:
         """Resolve a Pattern color to sRGB.

@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable, Iterator
 from itertools import chain
 from threading import Lock
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pypdfbox.cos import (
     COSArray,
@@ -48,7 +48,7 @@ _FAST_NUMBER = rb"-?(?:[0-9]++(?:\.[0-9]*+)?|\.[0-9]++)(?![0-9.\-])"
 _FAST_ESCAPED_STRING = (
     rb"\((?P<estr>(?:[^()\\]++|\\(?:[0-7]{1,3}|\r\n?|\n|[^0-7\r\n]))*+)\)"
 )
-_FAST_TOKEN = re.compile(
+_FAST_TOKEN_RE = re.compile(
     rb"[\x00\t\n\x0c\r ]*+(?:"
     rb"(?P<num>" + _FAST_NUMBER + rb")"
     rb"|/(?P<name>[^\x00\t\n\x0c\r ()<>\[\]/%#]*+)(?!#)"
@@ -61,11 +61,11 @@ _FAST_TOKEN = re.compile(
     rb"|(?P<eof>\Z)"
     rb")"
 )
-_FAST_TOKEN = _FAST_TOKEN.match
+_FAST_TOKEN = _FAST_TOKEN_RE.match
 # ``_FAST_TOKEN`` for ``PDFStreamParser._raw_operations``, which also takes a
 # whole array of numbers and plain or hex strings (``aitems``) in one match;
 # any other array is left to the ``array`` alternative.
-_RAW_TOKEN = re.compile(
+_RAW_TOKEN_RE = re.compile(
     rb"[\x00\t\n\x0c\r ]*+(?:"
     rb"(?:(?P<nums>" + _FAST_NUMBER + rb"(?:[\t\n\x0c\r ]++" + _FAST_NUMBER + rb")*+)"
     rb"[\x00\t\n\x0c\r ]*+)?(?P<op>[A-Za-z*]++)(?=[\x00\t\n\x0c\r \[<(/%]|\Z)"
@@ -83,8 +83,8 @@ _RAW_TOKEN = re.compile(
     rb"|(?P<eof>\Z)"
     rb")"
 )
-_RAW_TOKEN_SCAN = _RAW_TOKEN.finditer
-_RAW_TOKEN = _RAW_TOKEN.match
+_RAW_TOKEN_SCAN = _RAW_TOKEN_RE.finditer
+_RAW_TOKEN = _RAW_TOKEN_RE.match
 # The elements of an ``aitems`` match: (number, plain string, hex digits).
 _RAW_ARRAY_ITEMS = re.compile(
     rb"(" + _FAST_NUMBER + rb")|\(([^()\\]*+)\)|<([0-9A-Fa-f]*+)>"
@@ -177,6 +177,7 @@ def _raw_real(number: bytes) -> float:
     """``COSFloat(number).float_value()`` for a real matched by
     ``_FAST_NUMBER``: its float32 when that is of normal magnitude (the
     constructor's fast path), else what the constructor makes of it."""
+    value: float
     try:
         value = _f32_unpack(_f32_pack(float(number)))[0]
     except OverflowError:
@@ -582,7 +583,7 @@ class PDFStreamParser(COSParser):
         :meth:`parse_next_token` itself from the same offset. The buffer
         position is kept in step before each token is handed out.
         """
-        src = self._src
+        src: Any = self._src
         buf = src._buf
         data = buf.getvalue()
         seek = buf.seek
@@ -605,7 +606,7 @@ class PDFStreamParser(COSParser):
         while True:
             if src._closed:
                 return
-            m = match_token(data, tell())
+            m: Any = match_token(data, tell())
             kind = m.lastgroup if m is not None else None
             if kind == "num":
                 seek(m.end())
@@ -675,7 +676,9 @@ class PDFStreamParser(COSParser):
                 yield tok
 
     def _raw_operations(
-        self, wanted: frozenset[str] | None = None
+        self,
+        wanted: frozenset[str] | None = None,
+        counter: list[int] | None = None,
     ) -> Iterator[tuple[str, list[object]]]:
         """``(operator name, operands)`` for each operator of the stream,
         tokenized as :meth:`tokens` tokenizes it, with the plain operands in
@@ -687,7 +690,9 @@ class PDFStreamParser(COSParser):
         and whatever the reference parse reads) is the COS object
         :meth:`tokens` hands out. Trailing operands without an operator are
         dropped, and so is every operator not in ``wanted`` (when given)
-        with its operands.
+        with its operands. ``counter[0]`` (when given) is incremented for
+        every operator, the dropped ones included (the PDFBOX-6361
+        operator count of a text extraction).
 
         Only for a parser :meth:`tokens` would run on its fast path (an
         exact :class:`PDFStreamParser` over an open
@@ -696,7 +701,7 @@ class PDFStreamParser(COSParser):
         :meth:`parse_next_token` (with its log records and recovery) is
         read by it here too.
         """
-        src = self._src
+        src: Any = self._src
         buf = src._buf
         data = buf.getvalue()
         seek = buf.seek
@@ -756,6 +761,8 @@ class PDFStreamParser(COSParser):
                             tok = keywords[word] = word.decode("ascii")
                         pos = m.end()
                         if type(tok) is str_:
+                            if counter is not None:
+                                counter[0] += 1
                             if wanted is None or tok in wanted:
                                 text = m.group("nums")
                                 if text is not None:
@@ -808,11 +815,11 @@ class PDFStreamParser(COSParser):
                         dictionary.set_item(get_name(m.group("dkey")), value)
                         append(dictionary)
                     elif kind == "dict":
-                        dictionary = self._fast_dict(data, m.end())
-                        if dictionary is None:
+                        fast_dict = self._fast_dict(data, m.end())
+                        if fast_dict is None:
                             fallback = pos
                         else:
-                            append(dictionary)
+                            append(fast_dict)
                             pos = tell()
                         break
                     elif kind == "array":
@@ -828,6 +835,8 @@ class PDFStreamParser(COSParser):
                     elif kind == "quote":
                         pos = m.end()
                         tok = m.group(kind).decode("ascii")
+                        if counter is not None:
+                            counter[0] += 1
                         if wanted is None or tok in wanted:
                             yield tok, operands
                         operands = []
@@ -846,6 +855,8 @@ class PDFStreamParser(COSParser):
                 pos = tell()
             if isinstance(tok, Operator):
                 name = tok.get_name()
+                if counter is not None:
+                    counter[0] += 1
                 if wanted is None or name in wanted:
                     yield name, operands
                 operands = []
@@ -879,7 +890,8 @@ class PDFStreamParser(COSParser):
                 append(_fast_unescape(m.group(kind)))
             else:  # "]"
                 break
-        self._src._buf.seek(_FAST_WS(data, index).end())
+        src: Any = self._src
+        src._buf.seek(_FAST_WS(data, index).end())
         return items
 
     def _fast_array(self, data: bytes, index: int) -> COSArray | None:
@@ -926,7 +938,8 @@ class PDFStreamParser(COSParser):
         array = COSArray(items)
         # The reference parse skips the whitespace (and comments) after
         # ``]``: ``skip_whitespace`` over the whole in-memory buffer.
-        self._src._buf.seek(_FAST_WS(data, index).end())
+        src: Any = self._src
+        src._buf.seek(_FAST_WS(data, index).end())
         return array
 
     def _fast_dict(self, data: bytes, index: int) -> COSDictionary | None:
@@ -947,7 +960,7 @@ class PDFStreamParser(COSParser):
             m = match_item(data, index)
             if m is None:
                 return None
-            kind = m.lastgroup
+            kind: Any = m.lastgroup
             index = m.end()
             if kind == "end":
                 break
@@ -971,7 +984,8 @@ class PDFStreamParser(COSParser):
         for key, value in entries:
             value.set_direct(True)
             set_item(key, value)
-        self._src._buf.seek(index)
+        src: Any = self._src
+        src._buf.seek(index)
         return dictionary
 
     # ---------- upstream-named aliases ----------
@@ -1196,6 +1210,13 @@ class PDFStreamParser(COSParser):
             out.append(last_byte)
             last_byte = cur_byte
             cur_byte = self.read_byte()
+        # PDFBOX-6351: on a premature EOF (no terminating ``EI``) keep the
+        # two bytes still held in the look-behind window. Java's
+        # ``ByteArrayOutputStream.write(int)`` keeps the low 8 bits, so an
+        # EOF marker (-1) lands as 0xFF; mirror that.
+        if self.is_eof() and not (last_byte == 0x45 and cur_byte == 0x49):
+            out.append(last_byte & 0xFF)
+            out.append(cur_byte & 0xFF)
         # The ``EI`` operator itself is intentionally NOT unread — upstream
         # discards it because nothing downstream consumes a separate EI op.
         op = Operator(_OP_BEGIN_INLINE_IMAGE_DATA)

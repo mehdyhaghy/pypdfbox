@@ -8,7 +8,7 @@ through the same accessor surface as :class:`GlyfSimpleDescript`.
 """
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .glyf_composite_comp import GlyfCompositeComp
 from .glyf_descript import GlyfDescript
@@ -136,7 +136,11 @@ class GlyfCompositeDescript(GlyfDescript):
         if c is not None:
             gd = self._descriptions.get(c.get_glyph_index())
             if gd is not None:
-                return gd.get_end_pt_of_contours(i - c.get_first_contour()) + c.get_first_index()
+                return cast(
+                    "int",
+                    gd.get_end_pt_of_contours(i - c.get_first_contour())
+                    + c.get_first_index(),
+                )
         return 0
 
     def get_flags(self, i: int) -> int:
@@ -145,7 +149,7 @@ class GlyfCompositeDescript(GlyfDescript):
         if c is not None:
             gd = self._descriptions.get(c.get_glyph_index())
             if gd is not None:
-                return gd.get_flags(i - c.get_first_index())
+                return cast("int", gd.get_flags(i - c.get_first_index()))
         return 0
 
     def get_x_coordinate(self, i: int) -> int:

@@ -6,7 +6,7 @@ Extracts all embedded files from a PDF document.
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 
 class ExtractEmbeddedFiles:
@@ -66,7 +66,7 @@ class ExtractEmbeddedFiles:
             embedded_file = ExtractEmbeddedFiles.get_embedded_file(file_spec)
             if embedded_file is not None:
                 ExtractEmbeddedFiles.extract_file(
-                    file_spec.get_filename(), embedded_file, directory_path,
+                    cast("str", file_spec.get_filename()), embedded_file, directory_path,
                 )
 
     @staticmethod

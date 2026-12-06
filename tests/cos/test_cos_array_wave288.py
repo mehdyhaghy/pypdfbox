@@ -59,8 +59,9 @@ def test_typed_list_conversions_resolve_indirect_entries() -> None:
         ]
     )
 
-    assert array.to_cos_name_string_list() == ["Pattern", None, None, None, None]
-    assert array.to_cos_string_string_list() == [None, "text", None, None, None]
+    # PDFBOX-6321: non-matching entries are skipped, not mapped to None.
+    assert array.to_cos_name_string_list() == ["Pattern"]
+    assert array.to_cos_string_string_list() == ["text"]
     assert array.to_cos_number_integer_list() == [None, None, 3, 4, None]
     assert array.to_cos_number_float_list() == [None, None, 3.0, 4.5, None]
     assert array.to_float_array() == [0.0, 0.0, 3.0, 4.5, 0.0]

@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .type.text_type import TextType
 from .xmp_schema import XMPSchema
@@ -58,7 +58,7 @@ class AdobePDFSchema(XMPSchema):
         # object on round-trip. The string-form value remains authoritative —
         # callers that mutate via ``set_keywords(str)`` after handing in a
         # ``TextType`` will see the typed cache invalidated.
-        self._typed_properties: dict[str, TextType] = {}
+        self._typed_properties = {}
 
     # --- internal helpers --------------------------------------------
 
@@ -81,7 +81,7 @@ class AdobePDFSchema(XMPSchema):
         cached = self._typed_properties.get(local_name)
         value = self._properties.get(local_name)
         if cached is not None and value == cached.get_string_value():
-            return cached
+            return cast("TextType", cached)
         # Either no typed instance was ever installed, or the string-form
         # setter overwrote the value out from under it. Fall back to lazily
         # rehydrating a TextType wrapping whatever the string store currently

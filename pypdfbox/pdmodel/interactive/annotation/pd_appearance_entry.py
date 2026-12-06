@@ -1,4 +1,4 @@
-from pypdfbox.cos import COSBase, COSDictionary, COSStream
+from pypdfbox.cos import COSBase, COSDictionary, COSName, COSStream
 
 from .pd_appearance_stream import PDAppearanceStream
 
@@ -85,12 +85,41 @@ class PDAppearanceEntry:
         if not self.is_sub_dictionary():
             raise ValueError("This entry is not an appearance subdictionary")
         assert isinstance(self._entry, COSDictionary)
-        out: dict[str, PDAppearanceStream] = {}
+        found: list[tuple[COSName, COSStream]] = []
         for name in self._entry.key_set():
             value = self._entry.get_dictionary_object(name)
             if isinstance(value, COSStream):
-                out[name.get_name()] = PDAppearanceStream(value)
+                found.append((name, value))
+        # Upstream collects the states into a ``HashMap``, so callers that take
+        # the "first" non-Off state (``PDCheckBox.getOnValue``,
+        # ``PDButton.getOnValueForWidget``) see the HashMap iteration order,
+        # not the dictionary order. Reproduce it.
+        out: dict[str, PDAppearanceStream] = {}
+        for name, value in _java_hash_map_order(found):
+            out[name.get_name()] = PDAppearanceStream(value)
         return out
+
+
+def _java_hash_map_order(
+    entries: list[tuple[COSName, COSStream]],
+) -> list[tuple[COSName, COSStream]]:
+    """Order ``entries`` (distinct keys, in insertion order) the way a
+    ``java.util.HashMap<COSName, ?>`` filled in that order iterates them:
+    by bucket ``(h ^ (h >>> 16)) & (capacity - 1)``, insertion order within a
+    bucket. ``COSName.hashCode()`` is ``Arrays.hashCode(byte[])`` over the
+    name bytes (signed); the table starts at 16 buckets and doubles once the
+    size exceeds three quarters of the capacity."""
+    capacity = 16
+    while len(entries) > capacity * 3 // 4:
+        capacity *= 2
+
+    def bucket(name: COSName) -> int:
+        h = 1
+        for b in name.get_bytes():
+            h = (31 * h + (b - 256 if b > 127 else b)) & 0xFFFFFFFF
+        return (h ^ (h >> 16)) & (capacity - 1)
+
+    return sorted(entries, key=lambda item: bucket(item[0]))
 
 
 __all__ = ["PDAppearanceEntry"]

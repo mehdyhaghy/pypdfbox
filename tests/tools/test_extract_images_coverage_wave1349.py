@@ -24,7 +24,7 @@ def test_run_soft_mask_with_none_group_skipped() -> None:
             return None
 
     class _ExtGState:
-        def get_soft_mask(self) -> _SoftMaskNoGroup:
+        def get_soft_mask_typed(self) -> _SoftMaskNoGroup:
             return _SoftMaskNoGroup()
 
     class _Resources:
@@ -64,7 +64,7 @@ def test_run_soft_mask_copy_into_graphics_state_raises_swallowed() -> None:
             return group
 
     class _ExtGState:
-        def get_soft_mask(self) -> _SoftMask:
+        def get_soft_mask_typed(self) -> _SoftMask:
             return _SoftMask()
 
         def copy_into_graphics_state(self, _state: object) -> None:
@@ -105,7 +105,7 @@ def test_run_soft_mask_process_soft_mask_raises_swallowed() -> None:
             return _Group()
 
     class _ExtGState:
-        def get_soft_mask(self) -> _SoftMask:
+        def get_soft_mask_typed(self) -> _SoftMask:
             return _SoftMask()
 
         def copy_into_graphics_state(self, _state: object) -> None:
@@ -131,3 +131,44 @@ def test_run_soft_mask_process_soft_mask_raises_swallowed() -> None:
     engine.process_soft_mask = _raise  # type: ignore[method-assign]
     engine.get_graphics_state = lambda: object()  # type: ignore[method-assign]
     engine.run()  # no exception
+
+
+def test_run_real_ext_g_state_soft_mask_reaches_group() -> None:
+    """With real objects, an ExtGState ``/SMask`` resolves through the typed
+    ``PDSoftMask`` and its ``/G`` group is processed. ``run`` used to call
+    ``get_group`` on the raw ``COSDictionary`` and raise ``AttributeError``."""
+    from pypdfbox.cos import COSDictionary, COSName
+    from pypdfbox.pdmodel.common import PDRectangle
+    from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
+    from pypdfbox.pdmodel.graphics.state.pd_extended_graphics_state import (
+        PDExtendedGraphicsState,
+    )
+    from pypdfbox.pdmodel.pd_document import PDDocument
+    from pypdfbox.pdmodel.pd_page import PDPage
+    from pypdfbox.pdmodel.pd_resources import PDResources
+
+    with PDDocument() as doc:
+        page = PDPage(PDRectangle(0, 0, 100, 100))
+        doc.add_page(page)
+        form = PDFormXObject(doc)
+        form.set_b_box(PDRectangle(0, 0, 100, 100))
+        group = COSDictionary()
+        group.set_item(COSName.get_pdf_name("S"), COSName.get_pdf_name("Transparency"))
+        form.get_cos_object().set_item(COSName.get_pdf_name("Group"), group)
+        smask = COSDictionary()
+        smask.set_item(COSName.get_pdf_name("S"), COSName.get_pdf_name("Luminosity"))
+        smask.set_item(COSName.get_pdf_name("G"), form.get_cos_object())
+        gs = PDExtendedGraphicsState()
+        gs.get_cos_object().set_item(COSName.get_pdf_name("SMask"), smask)
+        resources = PDResources()
+        resources.add(gs)
+        page.set_resources(resources)
+
+        engine = extract_images.ImageGraphicsEngine(
+            page=page, outer=extract_images.ExtractImages()
+        )
+        captured: list[object] = []
+        engine.process_soft_mask = lambda g: captured.append(g)  # type: ignore[method-assign]
+        engine.run()
+    assert len(captured) == 1
+    assert captured[0].get_cos_object() is form.get_cos_object()

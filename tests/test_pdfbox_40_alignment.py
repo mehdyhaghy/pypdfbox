@@ -335,7 +335,7 @@ def test_pd_indexed_create_factory_is_the_4_0_construction_path() -> None:
         PDDeviceRGB.INSTANCE, 1, b"\xff\x00\x00\x00\xff\x00"
     )
     assert indexed.get_name() == "Indexed"
-    assert indexed.get_hival() == 1
+    assert indexed._get_hival() == 1
     assert indexed.get_base_color_space() is PDDeviceRGB.INSTANCE
     cos = indexed.get_cos_object()
     assert isinstance(cos, COSArray)
@@ -356,4 +356,4 @@ def test_pd_indexed_array_constructor_stays_public() -> None:
 
     indexed = PDIndexed(arr)
     assert indexed.get_name() == "Indexed"
-    assert indexed.get_hival() == 255
+    assert indexed._get_hival() == 255

@@ -21,7 +21,7 @@ from typing import Any
 
 def _ft_script(*args: Any, **kwargs: Any) -> Any:
     # fontTools is imported on first use so loading this module stays cheap.
-    from fontTools.unicodedata import script
+    from fontTools.unicodedata import script  # type: ignore[import-untyped]
 
     return script(*args, **kwargs)
 
@@ -202,7 +202,7 @@ def _to_long_script_name(short: str) -> str:
     if short in _LONG_NAME_OVERRIDES:
         return _LONG_NAME_OVERRIDES[short]
     try:
-        name = _ft_script_name(short)
+        name: str | None = _ft_script_name(short)
     except Exception:  # pragma: no cover - fontTools throws on unknown
         return UNKNOWN
     if name is None:
@@ -305,7 +305,7 @@ class OpenTypeScript:
         _ensure_valid_code_point(code_point)
 
     @staticmethod
-    def parse_scripts_file(input_stream) -> None:
+    def parse_scripts_file(input_stream: object) -> None:
         """Mirror upstream's ``parseScriptsFile`` (OpenTypeScript.java L246).
 
         Upstream walks a bundled ``Scripts.txt`` Unicode data file at

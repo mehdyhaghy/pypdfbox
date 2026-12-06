@@ -92,10 +92,12 @@ def test_validate_naming_skips_non_xmlns_attrs() -> None:
     PdfaExtensionHelper.validate_naming(None, desc)  # type: ignore[arg-type]
 
 
-def test_populate_schema_mapping_is_noop() -> None:
-    # Just calling the stub for coverage of the parity surface.
-    PdfaExtensionHelper.populate_schema_mapping(None, strict_parsing=True)  # type: ignore[arg-type]
-    PdfaExtensionHelper.populate_schema_mapping(None)  # type: ignore[arg-type]
+def test_populate_schema_mapping_without_extension_is_noop() -> None:
+    from pypdfbox.xmpbox.xmp_metadata import XMPMetadata
+
+    meta = XMPMetadata.create_xmp_metadata()
+    PdfaExtensionHelper.populate_schema_mapping(meta, strict_parsing=True)
+    PdfaExtensionHelper.populate_schema_mapping(meta)
 
 
 def test_check_namespace_declaration_accepts_correct_prefix() -> None:
@@ -132,11 +134,6 @@ def test_check_namespace_declaration_missing_attrs_is_noop() -> None:
     PdfaExtensionHelper.check_namespace_declaration(_Attr(), None)
 
 
-def test_stub_populators_run_without_error() -> None:
-    PdfaExtensionHelper.populate_pdfa_schema_type(None, None, None, False)  # type: ignore[arg-type]
-    PdfaExtensionHelper.populate_pdfa_property_type(None, None, None)  # type: ignore[arg-type]
-    PdfaExtensionHelper.populate_pdfa_type(None, None, None)  # type: ignore[arg-type]
-    PdfaExtensionHelper.populate_pdfa_field_type(None, None)  # type: ignore[arg-type]
 
 
 def test_transform_value_type_strips_closed_choice_prefix() -> None:

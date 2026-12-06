@@ -19,23 +19,23 @@ _LOG = logging.getLogger(__name__)
 # Names referenced by PDPage. Upstream uses constants from COSName but
 # many of these aren't pre-interned in our COSName module yet — we do it
 # lazily here to avoid mutating the catalog from this file.
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_PAGE: COSName = COSName.PAGE  # type: ignore[attr-defined]
-_PAGES: COSName = COSName.PAGES  # type: ignore[attr-defined]
-_RESOURCES: COSName = COSName.RESOURCES  # type: ignore[attr-defined]
-_MEDIA_BOX: COSName = COSName.MEDIA_BOX  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_PAGE: COSName = COSName.PAGE
+_PAGES: COSName = COSName.PAGES
+_RESOURCES: COSName = COSName.RESOURCES
+_MEDIA_BOX: COSName = COSName.MEDIA_BOX
 _CROP_BOX: COSName = COSName.get_pdf_name("CropBox")
 _BLEED_BOX: COSName = COSName.get_pdf_name("BleedBox")
 _TRIM_BOX: COSName = COSName.get_pdf_name("TrimBox")
 _ART_BOX: COSName = COSName.get_pdf_name("ArtBox")
 _ROTATE: COSName = COSName.get_pdf_name("Rotate")
 _USER_UNIT: COSName = COSName.get_pdf_name("UserUnit")
-_PARENT: COSName = COSName.PARENT  # type: ignore[attr-defined]
+_PARENT: COSName = COSName.PARENT
 # /P is the legacy single-letter alias upstream PDFBox falls back to when
 # /Parent is missing (see ``getCOSDictionary(COSName.PARENT, COSName.P)``
 # in PDPageTree). Kept here so PDPage's inheritable walk matches.
 _P: COSName = COSName.get_pdf_name("P")
-_CONTENTS: COSName = COSName.CONTENTS  # type: ignore[attr-defined]
+_CONTENTS: COSName = COSName.CONTENTS
 _ANNOTS: COSName = COSName.get_pdf_name("Annots")
 _AA: COSName = COSName.get_pdf_name("AA")
 _THUMB: COSName = COSName.get_pdf_name("Thumb")

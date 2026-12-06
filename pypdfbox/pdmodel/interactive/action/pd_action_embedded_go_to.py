@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSBoolean, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.common.filespecification.pd_complex_file_specification import (
@@ -18,6 +18,7 @@ from .pd_action import PDAction
 from .pd_target_directory import PDTargetDirectory
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.interactive.documentnavigation.destination.pd_page_destination import (
         PDPageDestination,
     )
@@ -41,7 +42,7 @@ class TargetStep:
     annotation_number: int | None  # /A index
 
 _F: COSName = COSName.get_pdf_name("F")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _NEW_WINDOW: COSName = COSName.get_pdf_name("NewWindow")
 _T: COSName = COSName.get_pdf_name("T")
 
@@ -167,7 +168,10 @@ class PDActionEmbeddedGoTo(PDAction):
             return
         self._action.set_item(
             _T,
-            target.get_cos_object() if hasattr(target, "get_cos_object") else target,
+            cast(
+                "COSBase | None",
+                target.get_cos_object() if hasattr(target, "get_cos_object") else target,
+            ),
         )
 
     # PDFBox spec-named accessors for /T — alias of get_target / set_target.

@@ -32,7 +32,7 @@ class BytecodeStream:
             code = b""
         elif not isinstance(code, (bytes, bytearray)):
             code = bytes(code)
-        self._code = code
+        self._code: bytes | bytearray = code
         self._ip = 0
         self._instruction_start = 0
         # exclusive upper bound for the program counter; a function body ends at its ENDF

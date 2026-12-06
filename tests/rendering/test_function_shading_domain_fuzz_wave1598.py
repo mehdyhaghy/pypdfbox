@@ -177,7 +177,7 @@ _CASES: dict[str, dict] = {
     "restricted_domain_no_bg": {
         "build": {"domain": (0.0, 0.5, 0.0, 0.5)},
         "points": [
-            (25, 75, (64, 64, 0)),  # dx=dy=0.25 in-domain
+            (25, 75, (63, 63, 0)),  # dx=dy=0.25 in-domain
             (75, 25, _RED),  # dx=0.75 out -> destination untouched
             (75, 75, _RED),
             (25, 25, _RED),  # dy=0.75 out
@@ -190,7 +190,7 @@ _CASES: dict[str, dict] = {
             "background": (1.0, 1.0, 0.0),
         },
         "points": [
-            (25, 75, (64, 64, 0)),  # in-domain: function wins over /Background
+            (25, 75, (63, 63, 0)),  # in-domain: function wins over /Background
             (75, 25, (255, 255, 0)),  # out -> /Background yellow
             (75, 75, (255, 255, 0)),
             (25, 25, (255, 255, 0)),
@@ -207,7 +207,7 @@ _CASES: dict[str, dict] = {
             "function": _calc_fn(b"{ pop }", 1),
         },
         "points": [
-            (25, 75, (64, 64, 64)),  # in-domain gray 0.25
+            (25, 75, (63, 63, 63)),  # in-domain gray 0.25
             (75, 25, (51, 51, 51)),  # out -> gray background
             (25, 25, (51, 51, 51)),
         ],
@@ -257,7 +257,7 @@ _CASES: dict[str, dict] = {
         "points": [
             (25, 50, (0, 255, 0)),
             (75, 50, (0, 255, 0)),
-            (50, 25, (128, 191, 0)),  # dx == 0.5 exactly: f(0.5, 0.75)
+            (50, 25, (127, 191, 0)),  # dx == 0.5 exactly: f(0.5, 0.75)
         ],
         "oracle": True,
     },
@@ -266,7 +266,7 @@ _CASES: dict[str, dict] = {
         "points": [
             (25, 50, _RED),
             (75, 50, _RED),
-            (50, 25, (128, 191, 0)),
+            (50, 25, (127, 191, 0)),
         ],
         "oracle": True,
     },
@@ -277,7 +277,7 @@ _CASES: dict[str, dict] = {
         "build": {"matrix": (50.0, 0.0, 0.0, 50.0, 25.0, 25.0),
                   "shading_ops": _NO_CM},
         "points": [
-            (50, 50, (128, 128, 0)),  # centre: dx=dy=0.5
+            (50, 50, (127, 127, 0)),  # centre: dx=dy=0.5
             (30, 70, (25, 25, 0)),  # dx=dy=0.1 (inverse-matrix fp -> 25.499...)
             (10, 10, _RED),  # outside the box -> untouched
             (90, 90, _RED),
@@ -291,8 +291,8 @@ _CASES: dict[str, dict] = {
         "build": {"matrix": (0.0, 100.0, -100.0, 0.0, 100.0, 0.0),
                   "shading_ops": _NO_CM},
         "points": [
-            (75, 25, (191, 64, 0)),  # dx=0.75, dy=0.25
-            (25, 75, (64, 191, 0)),
+            (75, 25, (191, 63, 0)),  # dx=0.75, dy=0.25
+            (25, 75, (63, 191, 0)),
         ],
         "oracle": True,
     },
@@ -301,7 +301,7 @@ _CASES: dict[str, dict] = {
         "build": {"domain": (0.0, 0.5, 0.0, 0.5),
                   "function": _fn_array_rgb()},
         "points": [
-            (25, 75, (64, 64, 0)),
+            (25, 75, (63, 63, 0)),
             (75, 25, _RED),
         ],
         "oracle": True,
@@ -310,8 +310,8 @@ _CASES: dict[str, dict] = {
     "clamped_output": {
         "build": {"function": _calc_fn(b"{ pop pop 2.0 -1.0 0.5 }", 3)},
         "points": [
-            (25, 75, (255, 0, 128)),  # 2.0 -> 1, -1.0 -> 0, 0.5 kept
-            (75, 25, (255, 0, 128)),
+            (25, 75, (255, 0, 127)),  # 2.0 -> 1, -1.0 -> 0, 0.5 kept
+            (75, 25, (255, 0, 127)),
         ],
         "oracle": True,
     },
@@ -319,9 +319,9 @@ _CASES: dict[str, dict] = {
     "full_domain_gradient": {
         "build": {},
         "points": [
-            (25, 75, (64, 64, 0)),
+            (25, 75, (63, 63, 0)),
             (75, 25, (191, 191, 0)),
-            (50, 50, (128, 128, 0)),
+            (50, 50, (127, 127, 0)),
         ],
         "oracle": True,
     },
@@ -353,7 +353,7 @@ _CASES: dict[str, dict] = {
         # back to the spec default [0 1 0 1] and paints the full gradient.
         "build": {"domain": (0.0, 1.0)},
         "points": [
-            (25, 75, (64, 64, 0)),
+            (25, 75, (63, 63, 0)),
             (75, 25, (191, 191, 0)),
         ],
         "oracle": False,
@@ -364,8 +364,8 @@ _CASES: dict[str, dict] = {
         "build": {"color_space": "DeviceCMYK",
                   "function": _calc_fn(b"{ pop pop 0.1 0.2 0.3 0.4 }", 4)},
         "points": [
-            (25, 75, (138, 122, 107)),
-            (75, 25, (138, 122, 107)),
+            (25, 75, (137, 122, 107)),
+            (75, 25, (137, 122, 107)),
         ],
         "oracle": False,
     },

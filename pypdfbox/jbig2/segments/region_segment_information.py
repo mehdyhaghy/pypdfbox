@@ -30,6 +30,8 @@ class RegionSegmentInformation(SegmentData):
         self.combination_operator: CombinationOperator | None = None
 
     def parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.bitmap_width = int(self.sub_input_stream.read_bits(32) & 0xFFFFFFFF)
         self.bitmap_height = int(self.sub_input_stream.read_bits(32) & 0xFFFFFFFF)
         self.x_location = int(self.sub_input_stream.read_bits(32) & 0xFFFFFFFF)
@@ -42,6 +44,8 @@ class RegionSegmentInformation(SegmentData):
         self._read_combination_operator()
 
     def _read_combination_operator(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.combination_operator = CombinationOperator.translate_operator_code_to_enum(
             int(self.sub_input_stream.read_bits(3) & 0xF)
         )

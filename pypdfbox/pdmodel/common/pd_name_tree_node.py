@@ -1,11 +1,12 @@
 import logging
 from abc import ABC, abstractmethod
+from typing import cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSNull, COSString
 
 _LOG = logging.getLogger(__name__)
 
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
+_KIDS: COSName = COSName.KIDS
 _NAMES: COSName = COSName.get_pdf_name("Names")
 _LIMITS: COSName = COSName.get_pdf_name("Limits")
 _MAX_NAMES_IN_LEAF = 64
@@ -131,9 +132,18 @@ class PDNameTreeNode[T](ABC):
     # ---------- /Kids ----------
 
     def get_kids(self) -> list[PDNameTreeNode[T]] | None:
+        return self._get_kids(set())
+
+    def _get_kids(self, visited: set[int]) -> list[PDNameTreeNode[T]] | None:
+        # ``visited`` holds the ids of the /Kids arrays already expanded in
+        # this walk (PDFBOX-6347); the arrays stay alive through the tree.
         kids = self._node.get_dictionary_object(_KIDS)
         if not isinstance(kids, COSArray):
             return None
+        if id(kids) in visited:
+            _LOG.warning("Skip cycle in name tree")
+            return None
+        visited.add(id(kids))
         out: list[PDNameTreeNode[T]] = []
         for i in range(kids.size()):
             base = kids.get_object(i)
@@ -197,21 +207,25 @@ class PDNameTreeNode[T](ABC):
     # ---------- value lookup (binary descent through /Limits) ----------
 
     def get_value(self, name: str) -> T | None:
+        return self._get_value(name, set())
+
+    def _get_value(self, name: str, visited: set[int]) -> T | None:
         names_array = self._node.get_dictionary_object(_NAMES)
         if isinstance(names_array, COSArray):
             return self._read_names_array(names_array).get(name)
-        kids = self.get_kids()
-        if kids is not None:
+        if isinstance(self._node.get_dictionary_object(_KIDS), COSArray):
+            # A /Kids cycle yields None here; the warning comes from _get_kids.
+            kids = self._get_kids(visited) or []
             for child in kids:
                 upper = child.get_upper_limit()
                 lower = child.get_lower_limit()
                 if upper is None or lower is None or upper < lower:
-                    value = child.get_value(name)
+                    value = child._get_value(name, visited)
                     if value is not None:
                         return value
                     continue
                 if lower <= name <= upper:
-                    value = child.get_value(name)
+                    value = child._get_value(name, visited)
                     if value is not None:
                         return value
         else:
@@ -271,7 +285,7 @@ class PDNameTreeNode[T](ABC):
             # yields a wrapper around a fresh empty dictionary. Mirror that
             # here so the upstream ``TestEmbeddedFiles#testNullEmbeddedFile``
             # contract holds — see CHANGES.md Wave 1360.
-            out[base.get_string()] = self.convert_cos_to_value(cos_value)
+            out[base.get_string()] = self.convert_cos_to_value(cast("COSBase", cos_value))
             i += 2
         return out
 
@@ -358,14 +372,17 @@ class PDNameTreeNode[T](ABC):
         multi-level tree. See also :meth:`get_tree_as_map`, the upstream
         ``getTreeAsMap()`` added by PDFBOX-6274 (unreleased 3.0.9).
         """
+        return self._flatten(set())
+
+    def _flatten(self, visited: set[int]) -> dict[str, T]:
         out: dict[str, T] = {}
         own = self._node.get_dictionary_object(_NAMES)
         if isinstance(own, COSArray):
             out.update(self._read_names_array(own))
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if kids is not None:
             for child in kids:
-                out.update(child.flatten())
+                out.update(child._flatten(visited))
         return out
 
     def get_tree_as_map(self) -> dict[str, T]:
@@ -374,14 +391,18 @@ class PDNameTreeNode[T](ABC):
         Mirrors upstream ``PDNameTreeNode.getTreeAsMap()`` (PDFBOX-6274,
         3.0 branch, unreleased 3.0.9): this node's own ``/Names`` first
         (copied, as :meth:`get_names` reads only THIS level), then each
-        kid's map in ``/Kids`` order. Never returns ``None``.
+        kid's map in ``/Kids`` order. Never returns ``None``. A ``/Kids``
+        array met a second time is skipped with a warning (PDFBOX-6347).
         """
+        return self._get_tree_as_map(set())
+
+    def _get_tree_as_map(self, visited: set[int]) -> dict[str, T]:
         names = self.get_names()
         names = {} if names is None else dict(names)
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if kids is not None:
             for kid in kids:
-                names.update(kid.get_tree_as_map())
+                names.update(kid._get_tree_as_map(visited))
         return names
 
     def merge(self, other: PDNameTreeNode[T] | dict[str, T] | None) -> None:
@@ -412,13 +433,16 @@ class PDNameTreeNode[T](ABC):
         tree" without materialising every leaf. We still walk children
         because the on-disk format does not record subtree sizes.
         """
+        return self._get_number_of_values(set())
+
+    def _get_number_of_values(self, visited: set[int]) -> int:
         names_array = self._node.get_dictionary_object(_NAMES)
         if isinstance(names_array, COSArray):
             return names_array.size() // 2
-        kids = self.get_kids()
+        kids = self._get_kids(visited)
         if not kids:
             return 0
-        return sum(child.get_number_of_values() for child in kids)
+        return sum(child._get_number_of_values(visited) for child in kids)
 
     def __contains__(self, name: object) -> bool:
         if not isinstance(name, str):
@@ -467,8 +491,12 @@ class PDNameTreeNode[T](ABC):
             self._node.remove_item(_LIMITS)
 
     def _notify_parent_limits_changed(self) -> None:
+        # Stop at a node seen before, as a node can be made its own
+        # ancestor through ``set_kids`` (PDFBOX-6347).
+        seen = {id(self._node)}
         parent = self._parent
-        while parent is not None:
+        while parent is not None and id(parent._node) not in seen:
+            seen.add(id(parent._node))
             parent._calculate_limits()
             parent = parent._parent
 

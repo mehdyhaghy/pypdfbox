@@ -212,3 +212,15 @@ def test_pdfbox_5981() -> None:
         result = rais.read()
         assert len(result) == 19241
         assert srar.length() == len(result)
+
+
+def test_sequence_read_over_a_lying_view() -> None:
+    """PDFBOX-6374: this hung before the fix."""
+    from pypdfbox.io.random_access_read_view import RandomAccessReadView
+
+    input1 = "0123456789"
+    rarb = RandomAccessReadBuffer(input1.encode("utf-8"))
+    rarv = RandomAccessReadView(rarb, 0, 100)
+    seq = SequenceRandomAccessRead([rarv])
+    cnt = seq.read_into(bytearray(20))
+    assert cnt == 10

@@ -14,9 +14,11 @@ from pypdfbox.debugger.ui import file_open_save_dialog as module
 def _reset_impls() -> Iterator[None]:
     module.set_open_impl(None)
     module.set_save_impl(None)
+    module.set_confirm_overwrite_impl(None)
     yield
     module.set_open_impl(None)
     module.set_save_impl(None)
+    module.set_confirm_overwrite_impl(None)
 
 
 def test_open_file_returns_chosen_path(tmp_path: Path) -> None:
@@ -178,3 +180,84 @@ def test_default_save_routes_through_filedialog(
 
     assert module._default_save(initialdir="/tmp") == "/tmp/saved.pdf"
     assert captured == [{"initialdir": "/tmp"}]
+
+
+# ---------- PDFBOX-2941: confirm overwrite after appending the extension ----------
+
+
+class _Doc:
+    def __init__(self) -> None:
+        self.saved: list[str] = []
+
+    def set_all_security_to_be_removed(self, value: bool) -> None:
+        pass
+
+    def save(self, filename: str) -> None:
+        self.saved.append(filename)
+
+
+def test_save_file_asks_before_overwriting_appended_name(tmp_path: Path) -> None:
+    existing = tmp_path / "out.bin"
+    existing.write_bytes(b"old")
+    asked: list[bool] = []
+    module.set_save_impl(lambda **kwargs: str(tmp_path / "out"))
+    module.set_confirm_overwrite_impl(lambda **kwargs: asked.append(True) or False)
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_file(b"new", "bin") is False
+    assert asked == [True]
+    assert existing.read_bytes() == b"old"
+
+
+def test_save_file_overwrites_appended_name_when_confirmed(tmp_path: Path) -> None:
+    existing = tmp_path / "out.bin"
+    existing.write_bytes(b"old")
+    module.set_save_impl(lambda **kwargs: str(tmp_path / "out"))
+    module.set_confirm_overwrite_impl(lambda **kwargs: True)
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_file(b"new", "bin") is True
+    assert existing.read_bytes() == b"new"
+
+
+def test_save_file_does_not_ask_when_name_already_has_extension(tmp_path: Path) -> None:
+    existing = tmp_path / "out.bin"
+    existing.write_bytes(b"old")
+    module.set_save_impl(lambda **kwargs: str(existing))
+
+    def fail(**kwargs: Any) -> bool:
+        raise AssertionError("must not ask")
+
+    module.set_confirm_overwrite_impl(fail)
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_file(b"new", "bin") is True
+    assert existing.read_bytes() == b"new"
+
+
+def test_save_file_extension_needs_the_dot(tmp_path: Path) -> None:
+    # "outbin" does not end with ".bin", so the extension is appended
+    module.set_save_impl(lambda **kwargs: str(tmp_path / "outbin"))
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_file(b"x", "bin") is True
+    assert (tmp_path / "outbin.bin").read_bytes() == b"x"
+
+
+def test_save_document_declined_overwrite_does_not_save(tmp_path: Path) -> None:
+    (tmp_path / "doc.pdf").write_bytes(b"old")
+    module.set_save_impl(lambda **kwargs: str(tmp_path / "doc"))
+    module.set_confirm_overwrite_impl(lambda **kwargs: False)
+    doc = _Doc()
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_document(doc, "pdf") is False
+    assert doc.saved == []
+
+
+def test_save_document_new_appended_name_does_not_ask(tmp_path: Path) -> None:
+    module.set_save_impl(lambda **kwargs: str(tmp_path / "doc"))
+
+    def fail(**kwargs: Any) -> bool:
+        raise AssertionError("must not ask")
+
+    module.set_confirm_overwrite_impl(fail)
+    doc = _Doc()
+    dialog = FileOpenSaveDialog(None)
+    assert dialog.save_document(doc, "pdf") is True
+    assert doc.saved == [str(tmp_path / "doc.pdf")]

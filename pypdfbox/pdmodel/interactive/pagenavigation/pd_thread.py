@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
     from .pd_thread_bead import PDThreadBead
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _THREAD: COSName = COSName.get_pdf_name("Thread")
 _I: COSName = COSName.get_pdf_name("I")
 _F: COSName = COSName.get_pdf_name("F")

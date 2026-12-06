@@ -68,7 +68,7 @@ class CFFOperator:
             b1: int = 0
             name = args[0]
         elif len(args) == 2:
-            b1 = int(args[0])  # type: ignore[arg-type]
+            b1 = int(args[0])
             name = args[1]
         else:
             raise TypeError(

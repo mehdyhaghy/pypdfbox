@@ -90,7 +90,7 @@ def test_factory_parameter_checks_valid_input_does_not_raise() -> None:
     lookup_data = bytes.fromhex("AA1166112233000000FEDC014561FEDC34DA")
     cs = PDIndexed.create(PDDeviceRGB.INSTANCE, 5, lookup_data)
     assert cs is not None
-    assert cs.get_hival() == 5
+    assert cs._get_hival() == 5
 
 
 # ---------- Smoke: PDColorSpace.create dispatch on a factory-built array ----------
@@ -103,6 +103,6 @@ def test_factory_produced_array_routes_back_through_pdcolorspace_create() -> Non
     arr = pd_indexed.get_cos_object()
     dispatched = PDColorSpace.create(arr)
     assert isinstance(dispatched, PDIndexed)
-    assert dispatched.get_hival() == 5
+    assert dispatched._get_hival() == 5
     # Round-trip the lookup bytes through dispatch.
     assert dispatched.get_lookup_data() == lookup_data

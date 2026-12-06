@@ -298,7 +298,8 @@ def _hash_for_oid(oid_body: bytes) -> object | None:
     name = _DIGEST_OID_HEX_TO_HASH.get(oid_body.hex())
     if name is None:
         return None
-    return getattr(hashes, name)()
+    algorithm: object = getattr(hashes, name)()
+    return algorithm
 
 
 def _verify_signed_attrs_signature(
@@ -542,7 +543,7 @@ def _filter_byte_range(source: bytes, byte_range: list[int]) -> bytes:
     return bytes(out)
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SIG: COSName = COSName.get_pdf_name("Sig")
 _FILTER: COSName = COSName.get_pdf_name("Filter")
 _SUB_FILTER: COSName = COSName.get_pdf_name("SubFilter")
@@ -793,8 +794,7 @@ class PDSignature:
             s = v.get_string()
             return [s] if s is not None else None
         if isinstance(v, COSArray):
-            certs = v.to_cos_string_string_list()
-            return [c for c in certs if c is not None]
+            return v.to_cos_string_string_list()
         return None
 
     def set_cert(self, cert: str | list[str] | None) -> None:

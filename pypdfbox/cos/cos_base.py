@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from .i_cos_visitor import ICOSVisitor
 
@@ -38,6 +38,8 @@ class COSBase:
     ``__abstractmethods__`` exactly like ``ABCMeta``, so instantiating a
     class with an unimplemented abstract method still raises ``TypeError``.
     """
+
+    __abstractmethods__: ClassVar[frozenset[str]]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

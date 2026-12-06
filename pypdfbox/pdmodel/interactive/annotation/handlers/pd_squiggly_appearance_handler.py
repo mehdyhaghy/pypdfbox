@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .annotation_border import AnnotationBorder
 from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
@@ -155,7 +155,7 @@ class PDSquigglyAppearanceHandler(PDAbstractAppearanceHandler):
                         pattern_cs.line_to(5, 11)
                         pattern_cs.line_to(10, 1)
                         pattern_cs.stroke()
-                    pattern_name = form.get_resources().add(pattern)
+                    pattern_name = cast("PDResources", form.get_resources()).add(pattern)
                     # Upstream ``new PDPattern(null, PDDeviceRGB.INSTANCE)``
                     # (Java:155); the lite ``PDPattern`` ctor takes the
                     # underlying colour space as its sole positional arg.

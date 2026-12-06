@@ -6,6 +6,7 @@ from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 if TYPE_CHECKING:
     from ....pd_document import PDDocument
     from ..pd_annotation import PDAnnotation
+    from ..pd_appearance_content_stream import PDAppearanceContentStream
 
 
 class PDHighlightAppearanceHandler(PDAbstractAppearanceHandler):
@@ -157,7 +158,9 @@ class PDHighlightAppearanceHandler(PDAbstractAppearanceHandler):
                 offset += 8
 
     @staticmethod
-    def _apply_highlight_extgstate(cs, constant_opacity: float) -> None:
+    def _apply_highlight_extgstate(
+        cs: PDAppearanceContentStream, constant_opacity: float
+    ) -> None:
         """Emit the two upstream ExtGStates as a single combined state.
 
         Upstream allocates two PDExtendedGraphicsState objects (alpha

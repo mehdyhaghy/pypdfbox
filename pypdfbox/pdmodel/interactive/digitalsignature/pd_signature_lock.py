@@ -1,6 +1,6 @@
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SIG_FIELD_LOCK: COSName = COSName.get_pdf_name("SigFieldLock")
 _ACTION: COSName = COSName.get_pdf_name("Action")
 _FIELDS: COSName = COSName.get_pdf_name("Fields")
@@ -66,10 +66,8 @@ class PDSignatureLock:
         v = self._dict.get_dictionary_object(_FIELDS)
         if not isinstance(v, COSArray):
             return None
-        out = v.to_cos_string_string_list()
-        if any(s is None for s in out):
-            return None
-        return [str(s) for s in out]
+        # Non-string entries are skipped (PDFBOX-6321).
+        return v.to_cos_string_string_list()
 
     def set_fields(self, names: list[str] | None) -> None:
         if names is None:

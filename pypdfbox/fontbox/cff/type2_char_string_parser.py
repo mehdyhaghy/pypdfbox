@@ -30,7 +30,13 @@ _CNTRMASK = Key.CNTRMASK.hash_value
 # PDFBOX-6308: the format allows 10 nested subroutine calls, but fonts in use
 # exceed that. This is only a safeguard against endless recursion
 # (Type2CharStringParser.java MAX_SUBR_NESTING).
-MAX_SUBR_NESTING = 150
+MAX_SUBR_NESTING = 50
+
+# PDFBOX-6356: limit for the total number of subroutine bytes parsed for a
+# single glyph. Subroutines that call each other repeatedly can otherwise cause
+# exponential work within the nesting limit
+# (Type2CharStringParser.java MAX_SUBR_BYTES).
+MAX_SUBR_BYTES = 1 << 20
 
 
 @dataclass
@@ -41,9 +47,11 @@ class _GlyphData:
     sequence: list[Any] = field(default_factory=list)
     hstem_count: int = 0
     vstem_count: int = 0
-    # PDFBOX-6308: upstream increments this on every subroutine call of the
-    # glyph and never decrements it, so it bounds the total number of calls.
+    # PDFBOX-6308: the current subroutine call depth; it is decremented once
+    # a subroutine is finished.
     subr_nesting: int = 0
+    # PDFBOX-6356: total subroutine bytes parsed for the glyph.
+    subr_bytes: int = 0
 
 
 class Type2CharStringParser:
@@ -51,6 +59,7 @@ class Type2CharStringParser:
     (Type2CharStringParser.java:30)."""
 
     MAX_SUBR_NESTING = MAX_SUBR_NESTING
+    MAX_SUBR_BYTES = MAX_SUBR_BYTES
 
     def __init__(self, font_name: str) -> None:
         self._font_name = font_name
@@ -165,9 +174,12 @@ class Type2CharStringParser:
         ``NullPointerException``. We mirror that by letting ``bytes(None)``
         raise ``TypeError`` rather than silently no-op'ing.
 
-        PDFBOX-6308: once the glyph's subroutine call count reaches
-        :data:`MAX_SUBR_NESTING`, further calls raise ``OSError`` (upstream
+        PDFBOX-6308: a call that would nest deeper than
+        :data:`MAX_SUBR_NESTING` raises ``OSError`` (upstream
         ``IOException``) instead of recursing without bound.
+
+        PDFBOX-6356: once the glyph's subroutines total more than
+        :data:`MAX_SUBR_BYTES` bytes, ``OSError`` is raised too.
         """
         if glyph_data.subr_nesting >= MAX_SUBR_NESTING:
             msg = (
@@ -175,14 +187,21 @@ class Type2CharStringParser:
                 f"levels deep in font {self._font_name}"
             )
             raise OSError(msg)
-        glyph_data.subr_nesting += 1
         if subr_bytes is None:
-            # bytes(None) would raise TypeError("cannot convert 'NoneType' ...")
-            # which is the closest analogue to upstream's NullPointerException
-            # path; surface it explicitly so the intent is clear.
+            # Upstream dereferences ``subrBytes.length`` here and throws a
+            # NullPointerException; TypeError is the closest analogue.
             msg = "out-of-range subr index resolved to no bytes"
             raise TypeError(msg)
+        glyph_data.subr_bytes += len(subr_bytes)
+        if glyph_data.subr_bytes > MAX_SUBR_BYTES:
+            msg = (
+                f"Subroutines exceed the limit of {MAX_SUBR_BYTES} bytes "
+                f"in font {self._font_name}"
+            )
+            raise OSError(msg)
+        glyph_data.subr_nesting += 1
         self.parse_sequence(bytes(subr_bytes), gsi, lsi, glyph_data)
+        glyph_data.subr_nesting -= 1
         if glyph_data.sequence:
             last = glyph_data.sequence[-1]
             if (
@@ -327,4 +346,4 @@ class Type2CharStringParser:
         return self.to_string()
 
 
-__all__ = ["MAX_SUBR_NESTING", "Type2CharStringParser"]
+__all__ = ["MAX_SUBR_BYTES", "MAX_SUBR_NESTING", "Type2CharStringParser"]

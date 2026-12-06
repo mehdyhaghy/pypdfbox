@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSName, COSString
 
@@ -41,7 +41,7 @@ class PDDestination:
             and base.size() > 1
             and isinstance(base.get_object(1), COSName)
         ):
-            type_entry = base.get_object(1)
+            type_entry = cast("COSName", base.get_object(1))
             type_str = type_entry.get_name()
             if type_str == PDPageFitDestination.TYPE:
                 return PDPageFitDestination(base)

@@ -11,7 +11,7 @@ for detached PKCS#7 signing.
 
 from collections.abc import Sequence
 from io import BytesIO
-from typing import IO
+from typing import Any, BinaryIO, cast
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -53,13 +53,13 @@ class CreateSignatureBase(SignatureInterface):
 
         SigUtils.check_certificate_usage(cert)
 
-        self._private_key = private_key
+        self._private_key: Any = private_key
         self._certificate_chain: list[x509.Certificate] = [cert] + list(additional or [])
         self._tsa_url: str | None = None
         self._external_signing: bool = False
 
     # ----- properties --------------------------------------------------
-    def set_private_key(self, private_key) -> None:
+    def set_private_key(self, private_key: Any) -> None:
         self._private_key = private_key
 
     def set_certificate_chain(self, chain: Sequence[x509.Certificate]) -> None:
@@ -78,9 +78,9 @@ class CreateSignatureBase(SignatureInterface):
         return self._external_signing
 
     # ----- main API ----------------------------------------------------
-    def sign(self, content: IO[bytes]) -> bytes:
+    def sign(self, content: BinaryIO | bytes) -> bytes:
         """Return a detached PKCS#7 SignedData blob for ``content``."""
-        data = content.read() if hasattr(content, "read") else bytes(content)
+        data = content.read() if hasattr(content, "read") else bytes(cast("Any", content))
         chain_tail = self._certificate_chain[1:] if len(self._certificate_chain) > 1 else []
         builder = (
             pkcs7.PKCS7SignatureBuilder()

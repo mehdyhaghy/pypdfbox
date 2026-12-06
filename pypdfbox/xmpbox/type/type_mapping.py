@@ -1,6 +1,7 @@
+import builtins
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .abstract_simple_property import AbstractSimpleProperty
 from .abstract_structured_type import AbstractStructuredType
@@ -577,7 +578,7 @@ class TypeMapping:
         metadata: XMPMetadata,
         namespace: str,
         prefix: str,
-    ):
+    ) -> Any:
         """Return the specialized schema instance for ``namespace`` if
         known, otherwise ``None`` (upstream deprecated
         ``getAssociatedSchemaObject`` at line 301).
@@ -630,7 +631,7 @@ class TypeMapping:
 
     def instanciate_simple_field(
         self,
-        cls: type,
+        cls: builtins.type,
         ns_uri: str | None,
         prefix: str | None,
         property_name: str,

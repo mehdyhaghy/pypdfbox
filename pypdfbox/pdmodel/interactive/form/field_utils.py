@@ -1,3 +1,5 @@
+from typing import cast
+
 from pypdfbox.cos import COSArray, COSBase, COSString
 
 from .key_value import KeyValue
@@ -65,7 +67,7 @@ class FieldUtils:
                     len(entry) >= pair_idx + 1
                     and isinstance(entry[pair_idx], COSString)
                 ):
-                    entry_list.append(entry[pair_idx].get_string())
+                    entry_list.append(cast("COSString", entry[pair_idx]).get_string())
             return entry_list
 
         return []

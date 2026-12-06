@@ -121,7 +121,7 @@ class CCITTFaxDecoderStream(io.RawIOBase):
     def readable(self) -> bool:
         return True
 
-    def read(self, size: int = -1) -> bytes:  # type: ignore[override]
+    def read(self, size: int = -1) -> bytes:
         self._ensure_decoded()
         if size is None or size < 0:
             out = self._buf[self._pos :]
@@ -196,7 +196,7 @@ class CCITTFaxDecoderStream(io.RawIOBase):
         """T.6 (G4) row dispatch; parity stub, libtiff handles G3/G4."""
         self._ensure_decoded()
 
-    def decode_run(self, tree) -> int:
+    def decode_run(self, tree: object) -> int:
         """Walk a Huffman tree for one run length; parity stub."""
         return 0
 

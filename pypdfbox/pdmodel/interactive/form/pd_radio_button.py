@@ -89,7 +89,7 @@ class PDRadioButton(PDButton):
 
     # ---------- /V + appearance ----------
 
-    def set_value(
+    def set_value(  # type: ignore[override]
         self, value: str | None, regenerate_appearance: bool = False
     ) -> None:
         """Set the field's ``/V`` value.

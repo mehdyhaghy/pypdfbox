@@ -20,7 +20,10 @@ class CFFExpertSubsetCharset(CFFCharsetType1):
     _instance: CFFExpertSubsetCharset | None = None
 
     def __init__(self) -> None:
-        from fontTools.cffLib import cffExpertSubsetStrings, cffStandardStringMapping
+        from fontTools.cffLib import (  # type: ignore[import-untyped]
+            cffExpertSubsetStrings,
+            cffStandardStringMapping,
+        )
 
         super().__init__()
         # Upstream lines 123-127: iterate ``cffExpertSubsetCharsetTable``

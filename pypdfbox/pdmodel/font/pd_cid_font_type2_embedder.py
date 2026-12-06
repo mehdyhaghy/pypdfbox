@@ -25,7 +25,7 @@ re-parse the TTF.
 import io
 import logging
 from enum import Enum, auto, unique
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.common import PDStream
@@ -327,7 +327,9 @@ class PDCIDFontType2Embedder(TrueTypeEmbedder):
             input_code_point = input_code_point_by_gid.get(cid)
             if input_code_point is not None or codes:
                 code_point = (
-                    input_code_point if input_code_point is not None else codes[0]
+                    input_code_point
+                    if input_code_point is not None
+                    else cast("list[int]", codes)[0]
                 )
                 if code_point > 0xFFFF:
                     has_surrogates = True
@@ -535,9 +537,11 @@ class PDCIDFontType2Embedder(TrueTypeEmbedder):
         point) is the PDFBOX-6210 fallback for glyphs with no recorded
         input code point.
         """
+        from pypdfbox.fontbox.ttf._cmap_limits import best_cmap as _best
+
         try:
-            cmap_table = self._ttf["cmap"]
-            best_cmap = cmap_table.getBestCmap()
+            # PDFBOX-6370: a crafted cmap is read with the limited readers
+            best_cmap = _best(self._ttf)
         except (KeyError, AttributeError):
             return {}
         if best_cmap is None:
@@ -560,8 +564,10 @@ class PDCIDFontType2Embedder(TrueTypeEmbedder):
         the PDFBOX-6210 used-code-point preference in
         ``buildToUnicodeCMap`` (Java line 137-145).
         """
+        from pypdfbox.fontbox.ttf._cmap_limits import best_cmap as _best
+
         try:
-            best_cmap = self._ttf["cmap"].getBestCmap()
+            best_cmap = _best(self._ttf)
         except (KeyError, AttributeError):
             return 0
         if not best_cmap:

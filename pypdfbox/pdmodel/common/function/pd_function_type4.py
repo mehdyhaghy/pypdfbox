@@ -2,6 +2,7 @@ import math
 import re
 import struct
 from collections.abc import Callable
+from typing import Any
 
 from pypdfbox.cos import COSBase, COSStream
 
@@ -26,7 +27,7 @@ from .pd_function import PDFunction
 # integer literals/results push ``int``, reals push ``float``. ``bool`` is a
 # subclass of ``int`` in Python, so every type check below tests ``bool`` first.
 Instruction = list[object]
-Stack = list[object]
+Stack = list[Any]
 Operator = Callable[[Stack], None]
 
 
@@ -64,6 +65,9 @@ class PDFunctionType4(PDFunction):
         # ``pd_stream.set_data(...)`` can invalidate via
         # ``clear_instruction_cache()``.
         self._instruction_cache: Instruction | None = None
+        # Instruction count of the cached sequence including nested
+        # procedures (PDFBOX-6362), ``None`` if not yet counted.
+        self._instruction_count_cache: int | None = None
 
     def get_function_type(self) -> int:
         return 4
@@ -87,7 +91,11 @@ class PDFunctionType4(PDFunction):
 
         sequence = self.get_instructions()
 
-        stack: Stack = list(clipped)
+        count = self._instruction_count_cache
+        if count is None:
+            count = _instruction_count(sequence)
+            self._instruction_count_cache = count
+        stack: Stack = _LimitedStack(clipped, count)
         # PDFBOX-6320: upstream wraps the unchecked EmptyStackException /
         # ClassCastException of a malformed program in an IOException. The
         # engine already raises OSError for those; this net turns any residual
@@ -208,6 +216,7 @@ class PDFunctionType4(PDFunction):
         after the first ``eval``.
         """
         self._instruction_cache = None
+        self._instruction_count_cache = None
 
     # ---------- helpers ----------
 
@@ -345,7 +354,7 @@ def _classify(tok: str) -> int | float | bool | str:
 # ---------- stack machine ----------
 
 
-def _pop(stack: Stack) -> object:
+def _pop(stack: Stack) -> Any:
     if not stack:
         raise OSError("stack underflow")
     return stack.pop()
@@ -434,37 +443,133 @@ def _pop_output_value(value: object) -> float:
     raise OSError(f"type mismatch: expected numeric output, got {type(value).__name__}")
 
 
-def _execute(sequence: Instruction, stack: Stack) -> None:
-    for token in sequence:
-        if isinstance(token, list):
-            # A ``{ ... }`` substack is a literal — push for ``if``/``ifelse``
-            # to consume. Bare execution would consume the whole frame.
-            stack.append(token)
-            continue
-        if isinstance(token, bool):
-            stack.append(token)
-            continue
-        if isinstance(token, (int, float)):
-            # Preserve the int/float tag (upstream pushes the boxed Integer or
-            # Float literal verbatim). Do NOT coerce to float here — that is the
-            # exact loss of the type tag this rewrite restores.
-            stack.append(token)
-            continue
-        if not isinstance(token, str):
-            raise OSError(f"unsupported PostScript token: {token!r}")
-        # Operator name.
-        op = _OPERATORS.get(token)
-        if op is None:
-            raise OSError(f"unsupported PostScript operator: {token!r}")
-        op(stack)
+# PDFBOX-6362 limits, mirroring upstream ``ExecutionContext``.
+# The PDF specification limits the operand stack to 100 entries, be more lenient
+_MAX_STACK_SIZE = 1000
+# Procedures are nested as deep as their braces, unless they are executed from
+# the stack
+_MAX_DEPTH = 100
+# Without procedures executed from the stack, each instruction is executed at
+# most once
+_MAX_EXECUTIONS_PER_INSTRUCTION = 10
 
-    # Upstream ``InstructionSequence.execute`` finishes by auto-running any
-    # procedure left on top of the stack (PDFunctionType4's top-level program
-    # is itself a procedure pushed by the outer ``{``; this is what runs it).
-    # A ``while`` loop drains a chain of trailing procs, mirroring upstream.
+
+def _instruction_count(sequence: Instruction) -> int:
+    """Number of instructions of ``sequence`` including those of nested
+    procedures, as upstream ``InstructionSequence.getInstructionCount()``.
+    Iterative, as the nesting depth isn't limited when parsing."""
+    count = 0
+    pending: list[Instruction] = [sequence]
+    while pending:
+        current = pending.pop()
+        count += len(current)
+        for item in current:
+            if isinstance(item, list):
+                pending.append(item)
+    return count
+
+
+class _LimitedStack(list[Any]):
+    """The operand stack of one evaluation. It carries the PDFBOX-6362 limit
+    state that upstream keeps on ``ExecutionContext`` (nesting depth and
+    executed instructions); the operators only see a list."""
+
+    __slots__ = ("depth", "executed_instructions", "instruction_count", "max_instructions")
+
+    def __init__(self, values: list[float], instruction_count: int | None = None) -> None:
+        super().__init__(values)
+        self.depth = 0
+        self.max_instructions = 0
+        self.executed_instructions = 0
+        self.instruction_count = instruction_count
+
+    def enter_sequence(self, sequence: Instruction) -> None:
+        """Upstream ``ExecutionContext.enterSequence``: the instructions
+        executed by the outermost sequence and everything it runs are limited
+        in proportion to the size of the outermost sequence."""
+        if self.depth == 0:
+            count = self.instruction_count
+            if count is None:
+                count = _instruction_count(sequence)
+            self.max_instructions = _MAX_EXECUTIONS_PER_INSTRUCTION * count
+            self.executed_instructions = 0
+        self.depth += 1
+        if self.depth > _MAX_DEPTH:
+            raise OSError(f"procedures are nested deeper than {_MAX_DEPTH} levels")
+
+
+def _execute(sequence: Instruction, stack: Stack) -> None:
+    # Only a ``_LimitedStack`` (as built by ``eval``) carries the PDFBOX-6362
+    # limits; a plain list from a direct caller runs without them.
+    if not isinstance(stack, _LimitedStack):
+        _execute_unlimited(sequence, stack)
+        return
+    stack.enter_sequence(sequence)
+    try:
+        operators = _OPERATORS
+        for token in sequence:
+            # Literals (numbers, booleans, ``{...}`` procs) are pushed with
+            # their type tag; names dispatch to the operator table. Inlined
+            # instead of calling ``_execute_token``, as this is the hot loop
+            # of shading evaluation.
+            if isinstance(token, str):
+                op = operators.get(token)
+                if op is None:
+                    raise OSError(f"unsupported PostScript operator: {token!r}")
+                op(stack)
+            elif isinstance(token, (list, int, float)):
+                stack.append(token)
+            else:
+                raise OSError(f"unsupported PostScript token: {token!r}")
+            # Upstream ``ExecutionContext.instructionExecuted``.
+            stack.executed_instructions += 1
+            if stack.executed_instructions > stack.max_instructions:
+                raise OSError(
+                    f"more than {stack.max_instructions} instructions executed"
+                )
+            if len(stack) > _MAX_STACK_SIZE:
+                raise OSError(f"stack has more than {_MAX_STACK_SIZE} entries")
+        # Upstream ``InstructionSequence.execute`` finishes by auto-running any
+        # procedure left on top of the stack (PDFunctionType4's top-level
+        # program is itself a procedure pushed by the outer ``{``; this is what
+        # runs it). A ``while`` loop drains a chain of trailing procs.
+        while stack and isinstance(stack[-1], list):
+            nested = stack.pop()
+            _execute(nested, stack)
+    finally:
+        stack.depth -= 1
+
+
+def _execute_unlimited(sequence: Instruction, stack: Stack) -> None:
+    for token in sequence:
+        _execute_token(token, stack)
     while stack and isinstance(stack[-1], list):
         nested = stack.pop()
-        _execute(nested, stack)
+        _execute_unlimited(nested, stack)
+
+
+def _execute_token(token: object, stack: Stack) -> None:
+    if isinstance(token, list):
+        # A ``{ ... }`` substack is a literal — push for ``if``/``ifelse``
+        # to consume. Bare execution would consume the whole frame.
+        stack.append(token)
+        return
+    if isinstance(token, bool):
+        stack.append(token)
+        return
+    if isinstance(token, (int, float)):
+        # Preserve the int/float tag (upstream pushes the boxed Integer or
+        # Float literal verbatim). Do NOT coerce to float here — that is the
+        # exact loss of the type tag this rewrite restores.
+        stack.append(token)
+        return
+    if not isinstance(token, str):
+        raise OSError(f"unsupported PostScript token: {token!r}")
+    # Operator name.
+    op = _OPERATORS.get(token)
+    if op is None:
+        raise OSError(f"unsupported PostScript operator: {token!r}")
+    op(stack)
 
 
 # ---------- operators ----------
@@ -822,7 +927,7 @@ def _op_roll(s: Stack) -> None:
 # ---------- boolean ----------
 
 
-def _cmp_pop(s: Stack) -> tuple[object, object]:
+def _cmp_pop(s: Stack) -> tuple[Any, Any]:
     b = _pop(s)
     a = _pop(s)
     return a, b
@@ -831,7 +936,8 @@ def _cmp_pop(s: Stack) -> tuple[object, object]:
 def _to_float32(value: int | float) -> float:
     """Narrow to a 32-bit float like Java ``Number.floatValue()``."""
     try:
-        return struct.unpack("f", struct.pack("f", float(value)))[0]
+        narrowed: float = struct.unpack("f", struct.pack("f", float(value)))[0]
+        return narrowed
     except OverflowError:
         return math.inf if value > 0 else -math.inf
 
@@ -914,7 +1020,12 @@ def _op_ge(s: Stack) -> None:
     s.append(a >= b)
 
 
-def _logical(s: Stack, name: str, bool_fn: Callable, int_fn: Callable) -> None:
+def _logical(
+    s: Stack,
+    name: str,
+    bool_fn: Callable[[Any, Any], object],
+    int_fn: Callable[[Any, Any], object],
+) -> None:
     """Shared body for ``and`` / ``or`` / ``xor`` — upstream
     ``AbstractLogicalOperator``: both Boolean => boolean op (Boolean result);
     both Integer => int op (Integer result); anything else (notably any Float,

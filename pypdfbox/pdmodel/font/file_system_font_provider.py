@@ -35,9 +35,11 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from pypdfbox.fontbox.font_format import FontFormat
 from pypdfbox.fontbox.font_provider import FontProvider
+from pypdfbox.fontbox.ttf._cmap_limits import install_glyph_name_guard
 
 from .font_cache import FontCache
 from .fs_font_info import FSFontInfo
@@ -231,7 +233,7 @@ class FileSystemFontProvider(FontProvider):
         self._add_type1_font(file)
 
     @staticmethod
-    def compute_hash(stream: object) -> str:
+    def compute_hash(stream: Any) -> str:
         """Return a SHA-1 hex digest of *stream* (binary file-like or bytes).
 
         Mirrors upstream private ``computeHash`` (Java line 874-894).
@@ -387,7 +389,7 @@ class FileSystemFontProvider(FontProvider):
         without materialising the glyph table.
         """
         try:
-            from fontTools.ttLib import TTFont
+            from fontTools.ttLib import TTFont  # type: ignore[import-untyped]
         except ImportError:
             return
         try:
@@ -434,6 +436,9 @@ class FileSystemFontProvider(FontProvider):
 
     def _add_ttf_metadata(self, file: Path, ttf: object) -> None:
         """Common metadata-extraction path for TTF/OTF and TTC entries."""
+        # PDFBOX-6370: should anything here need glyph names, they come
+        # from the limited cmap
+        install_glyph_name_guard(ttf)
         try:
             name_table = ttf["name"]  # type: ignore[index]
         except KeyError:
@@ -514,7 +519,7 @@ class FileSystemFontProvider(FontProvider):
         carry no OS/2 / Panose data, so most metadata fields are zero.
         """
         try:
-            from fontTools.t1Lib import T1Font
+            from fontTools.t1Lib import T1Font  # type: ignore[import-untyped]
         except ImportError:
             return
         try:

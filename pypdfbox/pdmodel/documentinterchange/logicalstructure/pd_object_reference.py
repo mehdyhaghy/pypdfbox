@@ -10,8 +10,8 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 _PG: COSName = COSName.get_pdf_name("Pg")
 _OBJ: COSName = COSName.get_pdf_name("Obj")
 _ANNOT: str = "Annot"

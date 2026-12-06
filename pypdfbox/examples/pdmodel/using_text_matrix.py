@@ -5,6 +5,7 @@ Demonstrates a variety of text-matrix transforms across three pages.
 
 import math
 import sys
+from typing import Any, cast
 
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.pdmodel.font.standard14_fonts import FontName
@@ -27,7 +28,7 @@ class UsingTextMatrix:
         with PDDocument() as doc:
             # Page 1 — rotation grid.
             font = make_standard14_type1_font(FontName.HELVETICA)
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
             font_size = 12.0
             page_size = page.get_media_box()
@@ -41,27 +42,27 @@ class UsingTextMatrix:
             cs.begin_text()
             for i in range(8):
                 cs.set_text_matrix(
-                    Matrix.get_rotate_instance(
+                    cast("Any", Matrix.get_rotate_instance(
                         i * math.pi * 0.25,
                         centered_x,
                         page_size.get_height() - centered_y,
-                    ),
+                    )),
                 )
                 cs.show_text(f"{message} {i}")
             for i in range(8):
                 cs.set_text_matrix(
-                    Matrix.get_rotate_instance(
+                    cast("Any", Matrix.get_rotate_instance(
                         -i * math.pi * 0.25,
                         centered_x,
                         centered_y,
-                    ),
+                    )),
                 )
                 cs.show_text(f"{message} {i}")
             cs.end_text()
             cs.close()
 
             # Page 2 — scaling.
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
             font_size = 1.0
             cs = PDPageContentStream(doc, page, AppendMode.OVERWRITE, False)
@@ -69,21 +70,21 @@ class UsingTextMatrix:
             cs.begin_text()
             for i in range(10):
                 cs.set_text_matrix(
-                    Matrix(
+                    cast("Any", Matrix(
                         12.0 + (i * 6),
                         0,
                         0,
                         12.0 + (i * 6),
                         100,
                         100.0 + i * 50,
-                    ),
+                    )),
                 )
                 cs.show_text(f"{message} {i}")
             cs.end_text()
             cs.close()
 
             # Page 3 — scaling combined with rotation.
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
             font_size = 1.0
             cs = PDPageContentStream(doc, page, AppendMode.OVERWRITE, False)
@@ -91,22 +92,22 @@ class UsingTextMatrix:
             cs.begin_text()
             i = 0
             cs.set_text_matrix(
-                Matrix(12, 0, 0, 12, centered_x, centered_y * 1.5),
+                cast("Any", Matrix(12, 0, 0, 12, centered_x, centered_y * 1.5)),
             )
             cs.show_text(f"{message} {i}")
             i += 1
             cs.set_text_matrix(
-                Matrix(0, 18, -18, 0, centered_x, centered_y * 1.5),
+                cast("Any", Matrix(0, 18, -18, 0, centered_x, centered_y * 1.5)),
             )
             cs.show_text(f"{message} {i}")
             i += 1
             cs.set_text_matrix(
-                Matrix(-24, 0, 0, -24, centered_x, centered_y * 1.5),
+                cast("Any", Matrix(-24, 0, 0, -24, centered_x, centered_y * 1.5)),
             )
             cs.show_text(f"{message} {i}")
             i += 1
             cs.set_text_matrix(
-                Matrix(0, -30, 30, 0, centered_x, centered_y * 1.5),
+                cast("Any", Matrix(0, -30, 30, 0, centered_x, centered_y * 1.5)),
             )
             cs.show_text(f"{message} {i}")
             cs.end_text()

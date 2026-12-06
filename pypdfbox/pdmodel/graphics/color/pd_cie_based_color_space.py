@@ -20,7 +20,7 @@ class PDCIEBasedColorSpace(PDColorSpace):
     def to_rgb(self, value: list[float]) -> list[float]:
         """Convert a single colour sample to sRGB. Subclass-supplied."""
 
-    def to_rgb_image(self, raster: Any) -> Any:
+    def to_rgb_image(self, raster: Any) -> Any:  # type: ignore[override]
         """Convert a single-pixel-style raster to an sRGB image.
 
         Mirrors upstream ``toRGBImage(WritableRaster)``: walks every pixel,
@@ -40,7 +40,7 @@ class PDCIEBasedColorSpace(PDColorSpace):
         except ImportError:
             return None
         rgb_image = Image.new("RGB", (width, height))
-        pixels = rgb_image.load()
+        pixels: Any = rgb_image.load()
         for y in range(height):
             for x in range(width):
                 abc = list(raster.get_pixel(x, y, [0.0, 0.0, 0.0]))
@@ -55,7 +55,7 @@ class PDCIEBasedColorSpace(PDColorSpace):
                 )
         return rgb_image
 
-    def to_raw_image(self, raster: Any) -> Any:
+    def to_raw_image(self, raster: Any) -> Any:  # type: ignore[override]
         """No direct CIE equivalent in PIL; mirror upstream's ``return null``."""
         return None
 

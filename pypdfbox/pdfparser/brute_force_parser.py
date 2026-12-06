@@ -1,4 +1,5 @@
-from typing import TYPE_CHECKING
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, cast
 
 from .cos_parser import COSParser
 
@@ -71,7 +72,7 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "find_last_eof_marker", None)
         if callable(impl):
-            return impl()
+            return cast("int", impl())
         return -1
 
     def bf_search_for_obj_stream_offsets(self) -> dict[int, object]:
@@ -84,10 +85,12 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "bf_search_for_obj_stream_offsets", None)
         if callable(impl):
-            return impl()
+            return cast("dict[int, object]", impl())
         return {}
 
-    def bf_search_for_obj_streams(self, trailer_resolver, security_handler=None) -> None:
+    def bf_search_for_obj_streams(
+        self, trailer_resolver: Any, security_handler: Any = None
+    ) -> None:
         """Locate object streams and feed their entries into
         ``trailer_resolver``.
 
@@ -108,7 +111,7 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "bf_search_for_x_ref_streams", None)
         if callable(impl):
-            return impl()
+            return cast("list[int]", impl())
         return []
 
     def bf_search_for_x_ref_tables(self) -> list[int]:
@@ -119,11 +122,11 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "bf_search_for_x_ref_tables", None)
         if callable(impl):
-            return impl()
+            return cast("list[int]", impl())
         return []
 
     @staticmethod
-    def compare_cos_objects(a, b) -> int:  # match upstream signature
+    def compare_cos_objects(a: object, b: object) -> int:  # match upstream signature
         """Compare two ``COSObject`` candidates by object number.
 
         Mirrors upstream ``compareCOSObjects`` (Java line ~810,
@@ -141,7 +144,7 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "find_string", None)
         if callable(impl):
-            return impl(needle)
+            return cast("int", impl(needle))
         return -1
 
     def get_bfcos_object_offsets(self) -> dict[object, int]:
@@ -152,11 +155,11 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "get_bfcos_object_offsets", None)
         if callable(impl):
-            return impl()
+            return cast("dict[object, int]", impl())
         return {}
 
     @staticmethod
-    def is_catalog(dictionary) -> bool:  # match upstream signature
+    def is_catalog(dictionary: object) -> bool:  # match upstream signature
         """``True`` if ``dictionary`` is a PDF or FDF catalog.
 
         Mirrors upstream ``isCatalog`` (Java line 763-767, private):
@@ -174,7 +177,7 @@ class BruteForceParser(COSParser):
         )
 
     @staticmethod
-    def is_info(dictionary) -> bool:  # match upstream signature
+    def is_info(dictionary: object) -> bool:  # match upstream signature
         """``True`` if ``dictionary`` looks like a document info dictionary.
 
         Mirrors upstream ``isInfo`` (Java line ~509, private static).
@@ -193,7 +196,7 @@ class BruteForceParser(COSParser):
             dictionary.contains_key(COSName.get_pdf_name(name)) for name in markers
         )
 
-    def search_for_trailer_items(self, trailer) -> bool:
+    def search_for_trailer_items(self, trailer: Any) -> bool:
         """Walk the brute-force object map for trailer-eligible entries
         (``/Root``, ``/Info``, ``/ID``) and merge them into ``trailer``.
 
@@ -202,10 +205,10 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "search_for_trailer_items", None)
         if callable(impl):
-            return impl(trailer)
+            return cast("bool", impl(trailer))
         return False
 
-    def search_nearest_value(self, values, target: int) -> int:
+    def search_nearest_value(self, values: Iterable[int], target: int) -> int:
         """Return the value in ``values`` numerically closest to
         ``target``.
 
@@ -221,7 +224,7 @@ class BruteForceParser(COSParser):
                 closest = v
         return closest
 
-    def bf_search_for_trailer(self, trailer) -> bool:
+    def bf_search_for_trailer(self, trailer: Any) -> bool:
         """Scan for a ``trailer`` dictionary and merge it into ``trailer``.
 
         Mirrors upstream ``bfSearchForTrailer`` (Java line 382,
@@ -230,5 +233,5 @@ class BruteForceParser(COSParser):
         """
         impl = getattr(super(), "bf_search_for_trailer", None)
         if callable(impl):
-            return impl(trailer)
+            return cast("bool", impl(trailer))
         return False

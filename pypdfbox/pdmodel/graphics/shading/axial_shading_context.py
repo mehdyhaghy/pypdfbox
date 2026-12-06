@@ -120,7 +120,7 @@ class AxialShadingContext(ShadingContext):
         table = self._color_table
 
         out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-        pixels = out.load()
+        pixels: Any = out.load()
         for j in range(h):
             for i in range(w):
                 use_background = False

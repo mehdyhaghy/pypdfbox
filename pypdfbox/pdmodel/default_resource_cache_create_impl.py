@@ -1,5 +1,4 @@
-from .pd_resource_cache import DefaultResourceCache
-from .resource_cache import ResourceCache
+from .pd_resource_cache import DefaultResourceCache, PDResourceCache
 
 
 class DefaultResourceCacheCreateImpl:
@@ -17,7 +16,7 @@ class DefaultResourceCacheCreateImpl:
         cache (font/colour-space pinning across removals)."""
         self._stable_cache_enabled: bool = enable_stable_cache
 
-    def create(self) -> ResourceCache:
+    def create(self) -> PDResourceCache:
         """Create a fresh :class:`DefaultResourceCache`. Mirrors upstream
         ``create()`` (Java line 48)."""
         return DefaultResourceCache(self._stable_cache_enabled)

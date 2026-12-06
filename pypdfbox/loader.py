@@ -97,13 +97,9 @@ class Loader:
             else None
         )
         parser = PDFParser(access, scratch_file=scratch_file)
-        # Stage the password BEFORE ``parse()`` so the parser can stand up
-        # a security handler the instant the trailer's ``/Encrypt`` becomes
-        # available — required for PDF 1.5+ documents whose xref *itself*
-        # is an encrypted stream (the body must be deciphered before its
-        # ``/FlateDecode`` filter can run; otherwise zlib sees ciphertext
-        # and fails with "incorrect header check"). The post-parse
-        # ``PDDocument.decrypt`` path is too late for that case.
+        # Stage the password BEFORE ``parse()`` so the parser prepares the
+        # security handler (upstream ``COSParser.prepareDecryption``); it is
+        # handed to the ``PDDocument`` below, so the key is derived once.
         if password is not None:
             parser.set_password(password)
         try:
@@ -167,7 +163,15 @@ class Loader:
             # close the document out from under the caller).
             pd._owns_document = False
             try:
-                pd.decrypt(password)
+                # Hand over the parser's security handler (prepared for this
+                # password while parsing) so the file key is derived once, as
+                # upstream's ``PDFParser.parse`` hands ``getEncryption()`` to
+                # the new ``PDDocument``.
+                prepared_decrypt = getattr(pd, "_decrypt", None)
+                if prepared_decrypt is not None:
+                    prepared_decrypt(password, parser.get_encryption())
+                else:
+                    pd.decrypt(password)
             except OSError as exc:
                 if implicit_password:
                     from pypdfbox.pdmodel.encryption import InvalidPasswordException

@@ -1,4 +1,9 @@
+from typing import TYPE_CHECKING
+
 from .pd_resource_cache import PDResourceCache
+
+if TYPE_CHECKING:
+    from pypdfbox.cos import COSObject
 
 
 class ResourceCache(PDResourceCache):
@@ -12,7 +17,7 @@ class ResourceCache(PDResourceCache):
     reference either spelling and ``isinstance`` checks behave consistently.
     """
 
-    def put(self, key: object, value: object) -> None:
+    def put(self, key: COSObject, value: object) -> None:
         """Generic ``put(key, value)`` accessor — dispatches on the type
         of ``value`` to the matching ``put_*`` method on
         :class:`PDResourceCache`. Mirrors upstream

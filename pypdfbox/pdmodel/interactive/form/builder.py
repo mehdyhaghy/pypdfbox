@@ -3,6 +3,10 @@ from typing import TYPE_CHECKING
 from .text_align import TextAlign
 
 if TYPE_CHECKING:
+    from pypdfbox.pdmodel.interactive.annotation.pd_appearance_content_stream import (
+        PDAppearanceContentStream,
+    )
+
     from .appearance_style import AppearanceStyle
     from .plain_text import PlainText
     from .plain_text_formatter import PlainTextFormatter
@@ -18,7 +22,7 @@ class Builder:
     are optional and chained via the fluent setters.
     """
 
-    def __init__(self, contents: object) -> None:
+    def __init__(self, contents: PDAppearanceContentStream) -> None:
         # required parameter
         self._contents = contents
 

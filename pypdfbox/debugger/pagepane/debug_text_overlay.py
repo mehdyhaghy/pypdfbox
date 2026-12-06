@@ -191,7 +191,7 @@ class DebugTextStripper(PDFTextStripper):
 
     # ---- hooks -------------------------------------------------------
 
-    def write_string(  # type: ignore[override]
+    def write_string(
         self,
         text: str,
         text_positions: Sequence[TextPosition],
@@ -217,7 +217,7 @@ class DebugTextStripper(PDFTextStripper):
         # to fire for downstream subclasses).
         super().write_string(text, list(text_positions), sink)
 
-    def show_glyph(  # type: ignore[override]
+    def show_glyph(
         self,
         text_rendering_matrix: Any,
         font: Any,
@@ -232,7 +232,10 @@ class DebugTextStripper(PDFTextStripper):
         rectangle from the glyph's font bounding box and skip when no
         bbox is reachable.
         """
-        super().show_glyph(text_rendering_matrix, font, code, displacement)
+        # PDFTextStripper defines no show_glyph (latent; kept as-is).
+        super().show_glyph(  # type: ignore[misc]
+            text_rendering_matrix, font, code, displacement
+        )
         if not self._overlay.show_glyph_bounds or font is None:
             return
         try:

@@ -6,7 +6,7 @@ from .pd_action_factory import PDActionFactory
 _K: COSName = COSName.get_pdf_name("K")
 _F: COSName = COSName.get_pdf_name("F")
 _V: COSName = COSName.get_pdf_name("V")
-_C: COSName = COSName.C  # type: ignore[attr-defined]
+_C: COSName = COSName.C
 
 
 class PDFormFieldAdditionalActions:

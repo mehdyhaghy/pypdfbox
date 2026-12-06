@@ -40,7 +40,7 @@ class MembershipDictionaryVisibilityPolicy(Enum):
             f"MembershipDictionaryVisibilityPolicy has no member named {name!r}"
         )
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _OCMD: COSName = COSName.get_pdf_name("OCMD")
 _OCGS: COSName = COSName.get_pdf_name("OCGs")
 _P: COSName = COSName.get_pdf_name("P")

@@ -1,8 +1,7 @@
-from typing import Any
+from typing import TYPE_CHECKING
 
-# NOTE: upstream types this map's values as SegmentHeader. SegmentHeader is
-# ported in a later wave; until then the values are typed as ``Any``. When
-# SegmentHeader lands, replace the ``Any`` annotations with the real type.
+if TYPE_CHECKING:
+    from pypdfbox.jbig2.segment_header import SegmentHeader
 
 
 class JBIG2Globals:
@@ -17,10 +16,10 @@ class JBIG2Globals:
     def __init__(self) -> None:
         # This map contains all segments that are not associated with a page.
         # The key is the segment number.
-        self.global_segments: dict[int, Any] = {}
+        self.global_segments: dict[int, SegmentHeader] = {}
 
-    def get_segment(self, segment_nr: int) -> Any:
+    def get_segment(self, segment_nr: int) -> SegmentHeader | None:
         return self.global_segments.get(segment_nr)
 
-    def add_segment(self, segment_number: int, segment: Any) -> None:
+    def add_segment(self, segment_number: int, segment: SegmentHeader) -> None:
         self.global_segments[segment_number] = segment

@@ -20,6 +20,12 @@ from pypdfbox.pdmodel.graphics.color.pd_lab import PDLab
 from pypdfbox.pdmodel.graphics.color.pd_pattern import PDPattern
 from pypdfbox.pdmodel.graphics.color.pd_separation import PDSeparation
 
+# set_hival is deprecated (no PDFBox counterpart); these tests still
+# pin its 2.x behavior.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:PDIndexed.set_hival:DeprecationWarning"
+)
+
 
 def _default_indexed() -> PDIndexed:
     """Build ``[/Indexed /DeviceRGB 255 null]`` — the array that PDFBox
@@ -150,7 +156,7 @@ def test_pd_indexed_round_trip_hival_and_base() -> None:
     cs = _default_indexed()
     assert cs.get_base_color_space() is PDDeviceRGB.INSTANCE
     cs.set_hival(127)
-    assert cs.get_hival() == 127
+    assert cs._get_hival() == 127
     arr = cs.get_cos_object()
     assert isinstance(arr, COSArray)
     assert isinstance(arr.get(0), COSName)
@@ -167,7 +173,7 @@ def test_pd_indexed_round_trip_lookup_bytes() -> None:
     out = cs.get_lookup_data()
     assert out is not None
     assert out[: len(payload)] == payload
-    assert len(out) == (cs.get_hival() + 1) * 3
+    assert len(out) == (cs._get_hival() + 1) * 3
 
 
 def test_pd_indexed_lookup_from_cos_string() -> None:
@@ -177,7 +183,7 @@ def test_pd_indexed_lookup_from_cos_string() -> None:
     arr.add(COSInteger.get(15))
     arr.add(COSString(b"\x00\x10\x20\x30"))
     cs = PDIndexed(arr)
-    assert cs.get_hival() == 15
+    assert cs._get_hival() == 15
     # hival=15, DeviceRGB → expected 16 * 3 = 48 bytes; the 4-byte payload
     # is right-padded with NULs by get_lookup_data's defensive clamp.
     out = cs.get_lookup_data()
@@ -369,7 +375,7 @@ def test_pd_color_space_create_dispatches_indexed() -> None:
     arr.add(COSString(b"\x00" * 768))
     cs = PDColorSpace.create(arr)
     assert isinstance(cs, PDIndexed)
-    assert cs.get_hival() == 255
+    assert cs._get_hival() == 255
 
 
 @pytest.mark.skipif(

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypdfbox.fontbox.font_format import FontFormat
 from pypdfbox.fontbox.font_info import FontInfo
+from pypdfbox.fontbox.ttf._cmap_limits import install_glyph_name_guard
 
 if TYPE_CHECKING:
     from pypdfbox.fontbox.font_box_font import FontBoxFont
@@ -166,7 +167,7 @@ class FSFontInfo(FontInfo):
         Library-first: delegates to fontTools.
         """
         try:
-            from fontTools.ttLib import TTCollection, TTFont
+            from fontTools.ttLib import TTCollection, TTFont  # type: ignore[import-untyped]
         except ImportError:
             return None
         name = Path(file).name.lower()
@@ -178,9 +179,13 @@ class FSFontInfo(FontInfo):
                 except KeyError:
                     continue
                 if ps_name == post_script_name:
+                    # PDFBOX-6370: name glyphs from the limited cmap
+                    install_glyph_name_guard(font)
                     return font
             raise OSError(f"Font {post_script_name} not found in {file}")
-        return TTFont(str(file))
+        font = TTFont(str(file))
+        install_glyph_name_guard(font)
+        return font
 
     def get_otf_font(self, post_script_name: str, file: Path) -> Any | None:
         """Load an OpenType font by *post_script_name* from *file*.
@@ -198,7 +203,7 @@ class FSFontInfo(FontInfo):
         Mirrors upstream private ``getType1Font`` (Java line 299-317).
         """
         try:
-            from fontTools.t1Lib import T1Font
+            from fontTools.t1Lib import T1Font  # type: ignore[import-untyped]
         except ImportError:
             return None
         try:
@@ -244,12 +249,16 @@ class FSFontInfo(FontInfo):
                     continue
                 ps_name = name_table.getDebugName(6)
                 if ps_name == self._post_script_name:
+                    # PDFBOX-6370: name glyphs from the limited cmap
+                    install_glyph_name_guard(font)
                     return font
             return None
         try:
-            return TTFont(str(self._file))
+            font = TTFont(str(self._file))
         except Exception:
             return None
+        install_glyph_name_guard(font)
+        return font
 
     def _load_type1(self) -> Any | None:
         """Parse a Type 1 PFB font."""

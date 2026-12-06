@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.io import RandomAccessRead, ScratchFile
 
@@ -76,6 +76,14 @@ class COSDocument(COSBase):
         # upstream ``COSParser.securityHandler``, which deciphers objects as
         # ``parseObjectDynamically`` loads them instead of eagerly.
         self._object_security_handler: Any = None
+        # Fallback loader the parser installs (lenient mode) for pool keys it
+        # has no in-use xref entry for. Upstream backs every pooled
+        # ``COSObject`` with the parser (``new COSObject(key, parser)``), so
+        # dereferencing an unknown key goes through
+        # ``COSParser.dereferenceCOSObject`` and its brute-force lookup.
+        # ``None`` for in-memory documents and strict parses: such keys
+        # resolve to ``None``.
+        self._missing_object_loader: Any = None
         # Hybrid-xref marker: ``True`` for documents that ship BOTH a plain
         # cross-reference table AND a cross-reference stream (PDF 1.5+
         # backward-compat trick). Mirrors PDFBox's ``hasHybridXRef`` flag.
@@ -130,9 +138,10 @@ class COSDocument(COSBase):
         ``pool.computeIfAbsent(null, ...)`` yields ``null`` for a null key
         (oracle-confirmed, wave 1537)."""
         if key is None:
-            return None  # type: ignore[return-value]
+            return None
         packed = key._number_and_generation
         existing = self._pool.get(packed)
+        missing_loader = self._missing_object_loader
         if existing is None:
             existing = COSObject(key.object_number, key.generation_number)
             self._pool[packed] = existing
@@ -141,6 +150,16 @@ class COSDocument(COSBase):
             # fresh, unresolved placeholder only records the origin: it has no
             # substructures to walk and dereferencing never marks it updated.
             existing._update_state._origin_document_state = self._document_state
+            if missing_loader is not None:
+                existing._loader = missing_loader
+        elif (
+            missing_loader is not None
+            and existing._loader is None
+            and not existing._dereferenced
+        ):
+            # A placeholder pooled before the parser finished (no in-use xref
+            # entry): back it with the parser like upstream's pool objects.
+            existing._loader = missing_loader
         return existing
 
     def _get_object_from_pool_by_number(self, num: int, gen: int) -> COSObject:
@@ -196,7 +215,7 @@ class COSDocument(COSBase):
     def get_object_keys(self) -> list[COSObjectKey]:
         return list(self._pool_keys.values())
 
-    def get_key(self, base_object: COSBase) -> COSObjectKey | None:
+    def get_key(self, base_object: COSBase) -> COSObjectKey | None:  # type: ignore[override]
         """Return the object-pool key for ``base_object``, or ``None``.
 
         Mirrors PDFBox ``getKey(COSBase)``: this is a linear scan over the
@@ -235,12 +254,13 @@ class COSDocument(COSBase):
                     get_object_from_pool(key)
                 xref_table[key] = offset
             return
-        for key in table:
+        no_none = cast("dict[COSObjectKey, int]", table)
+        for key in no_none:
             if key._number_and_generation not in pool:
                 get_object_from_pool(key)
         # A dict-to-dict update reuses the stored hashes: no per-key
         # ``COSObjectKey.__hash__`` call.
-        self._xref_table.update(table)
+        self._xref_table.update(no_none)
 
     def add_x_ref_table(self, table: dict[COSObjectKey | None, int]) -> None:
         """Alias for :meth:`add_xref_table` matching the parity-audit's
@@ -267,15 +287,17 @@ class COSDocument(COSBase):
         long and an abbreviated spelling (e.g. ``/CIDFontType0`` vs
         ``/Font``).
 
-        The candidate set is the **xref table key set** first, then any
-        object-pool keys not present in the xref table — exactly upstream's
-        two-pass scan (Java line 256: ``new ArrayList<>(xrefTable.keySet())``
-        followed by the ``removeAll`` pool-only top-up). This is *not* a plain
-        walk of the pool: a free/deleted xref entry whose body the parser still
-        happened to materialise into the pool is excluded, because the free key
-        never lands in the xref table. When the xref table is empty (a document
-        built in memory) the first pass is empty and every pool key is treated
-        as pool-only, so in-memory graphs still scan completely."""
+        Mirrors upstream's two-pass scan (Java line 256): pass 1 walks a
+        snapshot of the **xref table key set**; pass 2 walks only the keys
+        that pass 1 itself added to the xref table (a lenient brute-force
+        resolve of a reference to a free or missing slot records the
+        recovered offset there). Pool entries that are not in the xref table
+        are not scanned, so a free/deleted slot whose reference merely sits
+        unresolved in the pool is never counted.
+
+        pypdfbox extension: when the xref table is empty (a document built in
+        memory, where upstream would return nothing) every pool key is
+        scanned, so in-memory graphs still scan completely."""
         target = type_name if isinstance(type_name, COSName) else COSName.get_pdf_name(type_name)
         target_alt: COSName | None
         if type_alt is None:
@@ -284,22 +306,35 @@ class COSDocument(COSBase):
             target_alt = (
                 type_alt if isinstance(type_alt, COSName) else COSName.get_pdf_name(type_alt)
             )
-        # Pass 1: xref-table keys (the on-disk objects). Pass 2: pool keys the
-        # xref table does not cover. Iterating keys (not pool values directly)
-        # is what excludes free entries — mirrors upstream exactly.
-        candidate_keys: list[COSObjectKey] = list(self._xref_table.keys())
-        if len(candidate_keys) < len(self._pool):
-            for key in self._pool_keys.values():
-                if key not in self._xref_table:
-                    candidate_keys.append(key)
+        origin_keys: list[COSObjectKey] = list(self._xref_table.keys())
+        if not origin_keys:
+            # In-memory document: scan the whole pool (pypdfbox extension).
+            return self._objects_by_type(
+                list(self._pool_keys.values()), target, target_alt
+            )
+        out = self._objects_by_type(origin_keys, target, target_alt)
+        # Keys added to the xref table while resolving pass 1 (brute-force
+        # recovery of a broken / free reference) — upstream's removeAll top-up.
+        if len(origin_keys) < len(self._xref_table):
+            seen = set(origin_keys)
+            additional = [k for k in self._xref_table if k not in seen]
+            out.extend(self._objects_by_type(additional, target, target_alt))
+        return out
+
+    def _objects_by_type(
+        self,
+        keys: list[COSObjectKey],
+        target: COSName,
+        target_alt: COSName | None,
+    ) -> list[COSObject]:
         out: list[COSObject] = []
-        for key in candidate_keys:
+        for key in keys:
             cos_obj = self.get_object_from_pool(key)
             if cos_obj is None:
                 continue
             resolved = cos_obj.get_object()
             if isinstance(resolved, COSDictionary):
-                t = resolved.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+                t = resolved.get_dictionary_object(COSName.TYPE)
                 if isinstance(t, COSName) and (
                     t == target or (target_alt is not None and t == target_alt)
                 ):
@@ -370,7 +405,7 @@ class COSDocument(COSBase):
         document-graph traversal one method away."""
         if self._trailer is None:
             return None
-        catalog = self._trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        catalog = self._trailer.get_dictionary_object(COSName.ROOT)
         return catalog if isinstance(catalog, COSDictionary) else None
 
     def get_document_id(self) -> COSArray | None:
@@ -379,7 +414,7 @@ class COSDocument(COSBase):
         array. Mirrors upstream ``getDocumentID()`` (Java line 367)."""
         if self._trailer is None:
             return None
-        return self._trailer.get_cos_array(COSName.ID)  # type: ignore[attr-defined]
+        return self._trailer.get_cos_array(COSName.ID)
 
     def set_document_id(self, ids: COSArray) -> None:
         """Write ``trailer/ID``. The trailer is auto-created when absent —
@@ -388,19 +423,19 @@ class COSDocument(COSBase):
         scratch."""
         if self._trailer is None:
             self.set_trailer(COSDictionary())
-        self._trailer.set_item(COSName.ID, ids)  # type: ignore[attr-defined]
+        cast("COSDictionary", self._trailer).set_item(COSName.ID, ids)
 
     def is_encrypted(self) -> bool:
         """Mirrors upstream ``isEncrypted()`` (Java line 335)."""
         if self._trailer is None:
             return False
-        return self._trailer.contains_key(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        return self._trailer.contains_key(COSName.ENCRYPT)
 
     def get_encryption_dictionary(self) -> COSDictionary | None:
         """Mirrors upstream ``getEncryptionDictionary()`` (Java line 346)."""
         if self._trailer is None:
             return None
-        enc = self._trailer.get_dictionary_object(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        enc = self._trailer.get_dictionary_object(COSName.ENCRYPT)
         return enc if isinstance(enc, COSDictionary) else None
 
     def set_encryption_dictionary(self, enc_dictionary: COSDictionary) -> None:
@@ -411,7 +446,7 @@ class COSDocument(COSBase):
         building a document from scratch do not have to seed it first."""
         if self._trailer is None:
             self.set_trailer(COSDictionary())
-        self._trailer.set_item(COSName.ENCRYPT, enc_dictionary)  # type: ignore[attr-defined]
+        cast("COSDictionary", self._trailer).set_item(COSName.ENCRYPT, enc_dictionary)
 
     def is_decrypted(self) -> bool:
         """``True`` once the parser has run the security handler over every

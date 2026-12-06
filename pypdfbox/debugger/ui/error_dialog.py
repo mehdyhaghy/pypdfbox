@@ -22,7 +22,7 @@ import tkinter as tk
 import traceback
 from collections.abc import Callable
 from tkinter import scrolledtext
-from typing import Any
+from typing import Any, cast
 
 #: Java packages whose frames are noise in PDFBox stack traces. The same
 #: filters apply to Python's ``traceback`` output -- they simply happen to be
@@ -269,12 +269,12 @@ class ErrorDialog:
         if parent is None:
             parent = self._owner
         try:
-            component.update_idletasks()  # type: ignore[union-attr]
-            cw = int(component.winfo_reqwidth())  # type: ignore[union-attr]
-            ch = int(component.winfo_reqheight())  # type: ignore[union-attr]
+            component.update_idletasks()
+            cw = int(component.winfo_reqwidth())
+            ch = int(component.winfo_reqheight())
             if parent is None:
-                sw = int(component.winfo_screenwidth())  # type: ignore[union-attr]
-                sh = int(component.winfo_screenheight())  # type: ignore[union-attr]
+                sw = int(component.winfo_screenwidth())
+                sh = int(component.winfo_screenheight())
                 x = sw // 2 - cw // 2
                 y = sh // 2 - ch // 2
             else:
@@ -285,7 +285,7 @@ class ErrorDialog:
                 x = px + pw // 2 - cw // 2
                 y = py + ph // 2 - ch // 2
             with contextlib.suppress(tk.TclError):
-                component.wm_geometry(f"+{x}+{y}")  # type: ignore[union-attr]
+                cast("tk.Wm", component).wm_geometry(f"+{x}+{y}")
         except tk.TclError:
             return
 

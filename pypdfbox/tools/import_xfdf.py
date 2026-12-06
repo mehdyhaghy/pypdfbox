@@ -7,9 +7,13 @@ Upstream Java reference:
 import argparse
 import contextlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pypdfbox.loader import Loader
 from pypdfbox.pdmodel.pd_document import PDDocument
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
 
 
 class ImportXFDF:
@@ -18,16 +22,22 @@ class ImportXFDF:
         self.outfile: Path | None = None
         self.xfdffile: Path | None = None
 
-    def import_fdf(self, pdf_document, fdf_document) -> None:
+    def import_fdf(self, pdf_document: PDDocument, fdf_document: FDFDocument) -> None:
         """Mirror of ``ImportXFDF.importFDF(PDDocument, FDFDocument)``.
 
         Note: upstream sets ``cacheFields`` then calls ``importFDF`` —
-        no ``setNeedAppearances`` here (vs. plain ImportFDF).
+        no ``setNeedAppearances`` here (vs. plain ImportFDF). A PDF without
+        an AcroForm prints an error and exits with status 1.
         """
         doc_catalog = pdf_document.get_document_catalog()
         acro_form = doc_catalog.get_acro_form()
         if acro_form is None:
-            return
+            # PDFBOX-6321: report and exit with status 1 instead of failing
+            # on the missing form.
+            import sys
+
+            sys.stderr.write("Error: This PDF does not contain a form.\n")
+            raise SystemExit(1)
         acro_form.set_cache_fields(True)
         acro_form.import_fdf(fdf_document)
 

@@ -1,10 +1,18 @@
 import bisect
+import logging
 import struct
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .true_type_font import TrueTypeFont
     from .ttf_data_stream import TTFDataStream
+
+LOG = logging.getLogger(__name__)
+
+# ``kern`` table versions: the OpenType (Microsoft) table has a uint16
+# version 0, the Apple table a 32-bit version 1.0 (PDFBOX-6380).
+_VERSION_MS = 0
+_VERSION_APPLE = 0x00010000
 
 
 class KerningSubtable:
@@ -119,12 +127,12 @@ class KerningSubtable:
         position, mirroring upstream ``KerningSubtable#read(TTFDataStream, int)``.
 
         ``version`` is the parent ``kern`` table version (0 = OpenType,
-        1 = Apple). Other values raise :class:`ValueError` (upstream throws
-        ``IllegalStateException``).
+        0x00010000 = Apple, PDFBOX-6380). Other values raise
+        :class:`ValueError` (upstream throws ``IllegalStateException``).
         """
-        if version == 0:
+        if version == _VERSION_MS:
             self.read_subtable0(data)
-        elif version == 1:
+        elif version == _VERSION_APPLE:
             self.read_subtable1(data)
         else:
             raise ValueError(f"unknown kern table version {version}")
@@ -137,8 +145,8 @@ class KerningSubtable:
 
     def read_subtable1(self, data: TTFDataStream) -> None:
         """Mirror of upstream ``readSubtable1(TTFDataStream)`` — Apple
-        ``kern`` v1 layout. Upstream logs "not yet supported" and leaves
-        ``pairs`` unset; we do the same."""
+        ``kern`` v1 layout. The subtable is consumed without storing it
+        (PDFBOX-6380 skeleton), so ``pairs`` stays unset."""
         self._read_subtable_1(data)
 
     def read_subtable0_format0(self, data: TTFDataStream) -> None:
@@ -220,9 +228,46 @@ class KerningSubtable:
         self._gid_pairs = pairs
 
     def _read_subtable_1(self, data: TTFDataStream) -> None:
-        """Upstream ``readSubtable1`` — Apple state-machine layout. Logged as
-        "not yet supported" upstream; leave ``pairs`` unset → 0 lookup."""
-        return
+        """Upstream ``readSubtable1`` — Apple layout. PDFBOX-6380 consumes
+        the subtable without storing it and leaves the stream at the start
+        of the next subtable; ``pairs`` stays unset → 0 lookup."""
+        subtable_start = data.get_current_position()
+        # Apple subtable header (8 bytes)
+        length = data.read_unsigned_int()
+        coverage = data.read_unsigned_short()
+        data.read_unsigned_short()  # tupleIndex
+        if length < 8:
+            raise OSError(f"Invalid kerning subtable length: {length}")
+        subtable_format = coverage & 0x00FF
+        if subtable_format == 1:
+            self.consume_format1(data)
+        else:
+            LOG.debug(
+                "Skipped Apple kerning subtable with unsupported format: %d",
+                subtable_format,
+            )
+        # always leave the stream at the start of the next subtable
+        data.seek(subtable_start + length)
+
+    def consume_format1(self, data: TTFDataStream) -> None:
+        """Mirror of upstream ``consumeFormat1(TTFDataStream)``: reads the
+        state header and the class table of an Apple format 1 (state table)
+        subtable. The state array, entry table and value lists aren't read
+        yet, like upstream."""
+        # offsets in the state table are relative to this position
+        state_table_start = data.get_current_position()
+        # StateHeader
+        data.read_unsigned_short()  # stateSize: number of classes
+        class_table_offset = data.read_unsigned_short()
+        data.read_unsigned_short()  # stateArrayOffset
+        data.read_unsigned_short()  # entryTableOffset
+        data.read_unsigned_short()  # valueTableOffset (format 1 specific)
+        # Class table: one class code (uint8) per glyph in the range
+        data.seek(state_table_start + class_table_offset)
+        data.read_unsigned_short()  # firstGlyph
+        n_glyphs = data.read_unsigned_short()
+        for _ in range(n_glyphs):
+            data.read_unsigned_byte()  # class code
 
     @staticmethod
     def is_bits_set(bits: int, mask: int, shift: int) -> bool:

@@ -30,7 +30,7 @@ class TreeViewMenu(MenuBase):
 
     _instance: ClassVar[TreeViewMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -38,7 +38,7 @@ class TreeViewMenu(MenuBase):
         self._master = master
         self.set_menu(self.create_tree_view_menu())
 
-    def create_tree_view_menu(self) -> tk.Menu:  # type: ignore[name-defined]
+    def create_tree_view_menu(self) -> tk.Menu:
         """Build and return the tree-view radio-group menu.
 
         Mirrors upstream ``TreeViewMenu.createTreeViewMenu``. The three
@@ -57,7 +57,7 @@ class TreeViewMenu(MenuBase):
     # --- singleton --------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> TreeViewMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> TreeViewMenu:
         if cls._instance is None:
             cls._instance = cls(master=master)
         return cls._instance

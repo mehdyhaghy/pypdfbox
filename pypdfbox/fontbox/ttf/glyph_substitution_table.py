@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .table.common.coverage_table_format1 import CoverageTableFormat1
 from .table.common.coverage_table_format2 import CoverageTableFormat2
@@ -15,6 +15,20 @@ _LOG = logging.getLogger(__name__)
 
 # Upstream ``WORDPATTERN``: four ASCII word characters (Java's ``\w``).
 _WORD_PATTERN = re.compile(r"[a-zA-Z_0-9]{4}")
+
+# PDFBOX-6369: subtables can be referenced several times through their
+# offsets and are read again for each reference. Real fonts create up to about
+# 1.3 entries per byte when read, allow 4 per byte.
+MIN_ENTRIES = 0x10000
+ENTRIES_PER_BYTE = 4
+# Real fonts create up to about 0.13 substitutions per byte, allow 1 per 2
+# bytes.
+BYTES_PER_SUBSTITUTION = 2
+
+
+class _EntryLimitError(OSError):
+    """Thrown if reading the table creates too many entries (upstream
+    private ``EntryLimitException``)."""
 
 
 class GlyphSubstitutionTable(TTFTable):
@@ -103,6 +117,12 @@ class GlyphSubstitutionTable(TTFTable):
         # the fontTools structures (see :meth:`_get_upstream_model`).
         self._gsub_data: Any | None = None
         self._upstream_model: tuple[dict[str, Any], list[Any], list[Any]] | None = None
+        # PDFBOX-6369 entry budget of the byte-level readers.
+        self._max_entries = MIN_ENTRIES
+        self._entries = 0
+        # Coverage glyphs fontTools would expand while decompiling the table
+        # (see :meth:`check_entry_limits`).
+        self._coverage_glyphs = 0
 
     # ------------------------------------------------------------------
     # Population path
@@ -117,14 +137,29 @@ class GlyphSubstitutionTable(TTFTable):
         :class:`HeaderTable` / :class:`DigitalSignatureTable`.
         """
         self._tt_font = tt_font
+        self._glyph_order = list(tt_font.getGlyphOrder())
+        self._glyph_name_to_gid = {n: i for i, n in enumerate(self._glyph_order)}
+        raw = _raw_table_bytes(tt_font, "GSUB")
+        if raw is not None:
+            self.set_length(len(raw))
+            problem = self.check_entry_limits(raw)
+            if problem is not None:
+                # PDFBOX-6369: don't let fontTools decompile a table that
+                # would create excessive entries.
+                _LOG.warning("GSUB table is considered empty, %s", problem)
+                self._gsub_table = None
+                self._script_tags = []
+                self._feature_tags = []
+                self._gsub_data = None
+                self._upstream_model = None
+                self.initialized = True
+                return
         gsub_wrapper = tt_font["GSUB"]
         # fontTools exposes the parsed structure on ``.table`` (an
         # ``otTables.GSUB`` instance). Hold a reference so callers that
         # want the upstream-equivalent raw view can reach it via
         # ``get_raw_table``.
         self._gsub_table = getattr(gsub_wrapper, "table", None)
-        self._glyph_order = list(tt_font.getGlyphOrder())
-        self._glyph_name_to_gid = {n: i for i, n in enumerate(self._glyph_order)}
 
         # Populate the shallow tag lists from the fontTools structures.
         # We use ``LinkedHashMap``-style dedup-with-order semantics to
@@ -149,6 +184,74 @@ class GlyphSubstitutionTable(TTFTable):
         self._gsub_data = None
         self._upstream_model = None
         self.initialized = True
+
+    # ------------------------------------------------------------------
+    # PDFBOX-6369 entry limits
+    # ------------------------------------------------------------------
+
+    def get_max_entries(self) -> int:
+        """Mirrors upstream private ``getMaxEntries``: the maximum number of
+        entries created when reading this table."""
+        return max(MIN_ENTRIES, ENTRIES_PER_BYTE * self.get_length())
+
+    def get_max_substitutions(self) -> int:
+        """Mirrors upstream private ``getMaxSubstitutions``: the maximum
+        number of entries in the :class:`GsubData` built from this table."""
+        return max(MIN_ENTRIES, self.get_length() // BYTES_PER_SUBSTITUTION)
+
+    def read_count(self, data: TTFDataStream) -> int:
+        """Mirrors upstream private ``readCount``: reads the number of
+        entries of an array and counts them against the limit for this
+        table."""
+        count = data.read_unsigned_short()
+        self._entries += count
+        if self._entries > self._max_entries:
+            raise _EntryLimitError(f"more than {self._max_entries} entries")
+        return count
+
+    def check_entry_limits(self, raw: bytes) -> str | None:
+        """Walk the raw ``GSUB`` bytes with the ported readers and return
+        why the table must be considered empty, or ``None``.
+
+        Upstream reads the table itself and treats it as empty once it
+        creates more than :meth:`get_max_entries` entries (PDFBOX-6369).
+        pypdfbox decodes the table with fontTools, which reads shared
+        subtables again for each reference and expands each coverage range
+        into a glyph list, so the same walk is run first. Because fontTools
+        expands the coverage ranges that upstream keeps as ranges, their
+        glyphs are held to the same budget. A table that the ported readers
+        can't walk is left to fontTools."""
+        from pypdfbox.io import RandomAccessReadBuffer
+
+        from .ttf_data_stream import RandomAccessReadDataStream
+
+        if self.get_length() != len(raw):
+            self.set_length(len(raw))
+        self._max_entries = self.get_max_entries()
+        self._entries = 0
+        self._coverage_glyphs = 0
+        try:
+            data = RandomAccessReadDataStream(RandomAccessReadBuffer(raw))
+            data.read_unsigned_short()  # majorVersion
+            minor_version = data.read_unsigned_short()
+            script_list_offset = data.read_unsigned_short()
+            feature_list_offset = data.read_unsigned_short()
+            lookup_list_offset = data.read_unsigned_short()
+            if minor_version == 1:
+                data.read_unsigned_int()  # featureVariationsOffset
+            self.read_script_list(data, script_list_offset)
+            self.read_feature_list(data, feature_list_offset)
+            if lookup_list_offset > 0:
+                self.read_lookup_list(data, lookup_list_offset)
+        except _EntryLimitError as ex:
+            return str(ex)
+        except Exception:
+            return None
+        if self._coverage_glyphs > self._max_entries:
+            return (
+                f"more than {self._max_entries} entries in its coverage ranges"
+            )
+        return None
 
     def read(self, ttf: TrueTypeFont, data: TTFDataStream) -> None:
         """Stand-in for the upstream ``read`` slot.
@@ -619,15 +722,17 @@ class GlyphSubstitutionTable(TTFTable):
         script_list, feature_records, lookup_tables = self._get_upstream_model()
         if script_tag is None:
             if self._gsub_data is None:
-                self._gsub_data = GlyphSubstitutionDataExtractor().get_gsub_data(
-                    script_list, feature_records, lookup_tables
-                )
+                self._gsub_data = GlyphSubstitutionDataExtractor(
+                    self.get_max_substitutions()
+                ).get_gsub_data(script_list, feature_records, lookup_tables)
             return self._gsub_data
 
         script_table = script_list.get(script_tag)
         if script_table is None:
             return None
-        return GlyphSubstitutionDataExtractor().get_gsub_data_for_script(
+        return GlyphSubstitutionDataExtractor(
+            self.get_max_substitutions()
+        ).get_gsub_data_for_script(
             script_tag, script_table, feature_records, lookup_tables
         )
 
@@ -811,7 +916,7 @@ class GlyphSubstitutionTable(TTFTable):
         gid = self._glyph_name_to_gid.get(glyph_name)
         if gid is not None:
             return gid
-        return int(self._tt_font.getGlyphID(glyph_name))
+        return int(cast("Any", self._tt_font).getGlyphID(glyph_name))
 
     def _convert_lookup_subtable(self, st: Any, lookup_type: int) -> Any | None:
         """Convert one fontTools subtable of ``lookup_type`` (1-4)."""
@@ -1177,7 +1282,7 @@ class GlyphSubstitutionTable(TTFTable):
         applies.
         """
         data.seek(offset)
-        script_count = data.read_unsigned_short()
+        script_count = self.read_count(data)
         script_tags: list[str] = []
         script_offsets: list[int] = []
         result: dict[str, Any] = {}
@@ -1213,7 +1318,7 @@ class GlyphSubstitutionTable(TTFTable):
         """
         data.seek(offset)
         default_lang_sys_offset = data.read_unsigned_short()
-        lang_sys_count = data.read_unsigned_short()
+        lang_sys_count = self.read_count(data)
         lang_sys_tags: list[str] = []
         lang_sys_offsets: list[int] = []
         empty: dict[str, Any] = {
@@ -1268,7 +1373,7 @@ class GlyphSubstitutionTable(TTFTable):
         data.seek(offset)
         lookup_order = data.read_unsigned_short()
         required_feature_index = data.read_unsigned_short()
-        feature_index_count = data.read_unsigned_short()
+        feature_index_count = self.read_count(data)
         feature_indices = [
             data.read_unsigned_short() for _ in range(feature_index_count)
         ]
@@ -1289,7 +1394,7 @@ class GlyphSubstitutionTable(TTFTable):
         [(tag, feature_table_dict), ...]}``.
         """
         data.seek(offset)
-        feature_count = data.read_unsigned_short()
+        feature_count = self.read_count(data)
         feature_tags: list[str] = []
         feature_offsets: list[int] = []
         for i in range(feature_count):
@@ -1334,7 +1439,7 @@ class GlyphSubstitutionTable(TTFTable):
         """
         data.seek(offset)
         feature_params = data.read_unsigned_short()
-        lookup_index_count = data.read_unsigned_short()
+        lookup_index_count = self.read_count(data)
         lookup_list_indices = [
             data.read_unsigned_short() for _ in range(lookup_index_count)
         ]
@@ -1355,7 +1460,7 @@ class GlyphSubstitutionTable(TTFTable):
         Mirrors upstream's PDFBOX-6146 dedup of duplicate lookup offsets.
         """
         data.seek(offset)
-        lookup_count = data.read_unsigned_short()
+        lookup_count = self.read_count(data)
         lookups: list[int] = []
         original_data_size = data.get_original_data_size()
         for i in range(lookup_count):
@@ -1424,7 +1529,7 @@ class GlyphSubstitutionTable(TTFTable):
         data.seek(offset)
         lookup_type = data.read_unsigned_short()
         lookup_flag = data.read_unsigned_short()
-        sub_table_count = data.read_unsigned_short()
+        sub_table_count = self.read_count(data)
         sub_table_offsets: list[int] = []
         original_data_size = data.get_original_data_size()
         for i in range(sub_table_count):
@@ -1532,7 +1637,7 @@ class GlyphSubstitutionTable(TTFTable):
             }
         if subst_format == 2:
             coverage_offset = data.read_unsigned_short()
-            glyph_count = data.read_unsigned_short()
+            glyph_count = self.read_count(data)
             substitute_glyph_ids = [
                 data.read_unsigned_short() for _ in range(glyph_count)
             ]
@@ -1564,7 +1669,7 @@ class GlyphSubstitutionTable(TTFTable):
                 "The expected SubstFormat for LigatureSubstitutionTable is 1"
             )
         coverage = data.read_unsigned_short()
-        sequence_count = data.read_unsigned_short()
+        sequence_count = self.read_count(data)
         sequence_offsets = [
             data.read_unsigned_short() for _ in range(sequence_count)
         ]
@@ -1577,7 +1682,7 @@ class GlyphSubstitutionTable(TTFTable):
         sequence_tables: list[dict[str, Any]] = []
         for i in range(sequence_count):
             data.seek(offset + sequence_offsets[i])
-            glyph_count = data.read_unsigned_short()
+            glyph_count = self.read_count(data)
             substitute_glyph_ids = data.read_unsigned_short_array(glyph_count)
             sequence_tables.append(
                 {
@@ -1608,7 +1713,7 @@ class GlyphSubstitutionTable(TTFTable):
                 "The expected SubstFormat for AlternateSubstitutionTable is 1"
             )
         coverage = data.read_unsigned_short()
-        alt_set_count = data.read_unsigned_short()
+        alt_set_count = self.read_count(data)
         alternate_offsets = [
             data.read_unsigned_short() for _ in range(alt_set_count)
         ]
@@ -1621,7 +1726,7 @@ class GlyphSubstitutionTable(TTFTable):
         alternate_set_tables: list[dict[str, Any]] = []
         for i in range(alt_set_count):
             data.seek(offset + alternate_offsets[i])
-            glyph_count = data.read_unsigned_short()
+            glyph_count = self.read_count(data)
             alternate_glyph_ids = data.read_unsigned_short_array(glyph_count)
             alternate_set_tables.append(
                 {
@@ -1652,7 +1757,7 @@ class GlyphSubstitutionTable(TTFTable):
                 "The expected SubstFormat for LigatureSubstitutionTable is 1"
             )
         coverage = data.read_unsigned_short()
-        lig_set_count = data.read_unsigned_short()
+        lig_set_count = self.read_count(data)
         ligature_offsets = [
             data.read_unsigned_short() for _ in range(lig_set_count)
         ]
@@ -1690,7 +1795,7 @@ class GlyphSubstitutionTable(TTFTable):
         by :meth:`read_ligature_table`.
         """
         data.seek(ligature_set_table_location)
-        ligature_count = data.read_unsigned_short()
+        ligature_count = self.read_count(data)
         ligature_offsets = [
             data.read_unsigned_short() for _ in range(ligature_count)
         ]
@@ -1724,7 +1829,7 @@ class GlyphSubstitutionTable(TTFTable):
         """
         data.seek(ligature_table_location)
         ligature_glyph = data.read_unsigned_short()
-        component_count = data.read_unsigned_short()
+        component_count = self.read_count(data)
         if component_count > 100:
             raise OSError(
                 f"componentCount in ligature table is {component_count},"
@@ -1755,16 +1860,22 @@ class GlyphSubstitutionTable(TTFTable):
         data.seek(offset)
         coverage_format = data.read_unsigned_short()
         if coverage_format == 1:
-            glyph_count = data.read_unsigned_short()
+            glyph_count = self.read_count(data)
+            self._coverage_glyphs += glyph_count
             glyph_array = [
                 data.read_unsigned_short() for _ in range(glyph_count)
             ]
             return CoverageTableFormat1(coverage_format, glyph_array)
         if coverage_format == 2:
-            range_count = data.read_unsigned_short()
+            range_count = self.read_count(data)
             range_records = [
                 self.read_range_record(data) for _ in range(range_count)
             ]
+            for record in range_records:
+                if record.end_glyph_id >= record.start_glyph_id:
+                    self._coverage_glyphs += (
+                        record.end_glyph_id - record.start_glyph_id + 1
+                    )
             return CoverageTableFormat2(coverage_format, range_records)
         raise OSError(f"Unknown coverage format: {coverage_format}")
 
@@ -1783,6 +1894,24 @@ class GlyphSubstitutionTable(TTFTable):
             end_glyph_id=end_glyph_id,
             start_coverage_index=start_coverage_index,
         )
+
+
+def _raw_table_bytes(tt_font: Any, tag: str) -> bytes | None:
+    """The undecoded bytes of table ``tag`` of a fontTools ``TTFont``, or
+    ``None`` when the table was already decompiled or isn't read from a
+    file."""
+    tables = getattr(tt_font, "tables", None)
+    if isinstance(tables, dict) and tag in tables:
+        return None
+    reader = getattr(tt_font, "reader", None)
+    if reader is None:
+        return None
+    try:
+        if tag not in reader:
+            return None
+        return bytes(reader[tag])
+    except Exception:
+        return None
 
 
 __all__ = ["GlyphSubstitutionTable"]

@@ -80,7 +80,9 @@ class PageExtractor:
         Mirrors upstream ``PageExtractor.extract`` **exactly**, including
         its delegation to :class:`Splitter`::
 
-            if (endPage - startPage + 1 <= 0) return new PDDocument();
+            if (endPage - startPage + 1 <= 0
+                    || startPage > sourceDocument.getNumberOfPages())
+                return new PDDocument();
             Splitter splitter = new Splitter();
             splitter.setStartPage(Math.max(startPage, 1));
             splitter.setEndPage(Math.min(endPage, source.getNumberOfPages()));
@@ -94,12 +96,8 @@ class PageExtractor:
         document inherits Splitter's annotation cloning, ``/B`` bead
         removal, structure-tree clone, destination fix-up, and
         inherited-attribute materialisation rather than the partial subset
-        the bespoke walk re-applied. It also restores upstream's edge-case
-        contract: an out-of-document range where ``max(start, 1)`` exceeds
-        ``min(end, N)`` now raises (Splitter's ``set_end_page`` rejects
-        ``end < start_page`` -> ``ValueError``, the Python analogue of
-        Java's ``IllegalArgumentException``) instead of silently returning
-        an empty document.
+        the bespoke walk re-applied. A range starting past the last page
+        returns an empty document (PDFBOX-6321).
         """
         # Local import to dodge an import cycle: ``pypdfbox.pdmodel``
         # transitively imports lots of submodules and we don't want
@@ -111,10 +109,12 @@ class PageExtractor:
         # Degenerate range -- return a fresh empty document. Mirrors
         # upstream's ``if (endPage - startPage + 1 <= 0) return new
         # PDDocument();`` early-return (uses the RAW, unclamped bounds).
-        if self._end_page - self._start_page + 1 <= 0:
+        # PDFBOX-6321: a start page past the end of the source also yields an
+        # empty document instead of an invalid Splitter range.
+        n = self._source_document.get_number_of_pages()
+        if self._end_page - self._start_page + 1 <= 0 or self._start_page > n:
             return PDDocument()
 
-        n = self._source_document.get_number_of_pages()
         splitter = Splitter()
         splitter.set_start_page(max(self._start_page, 1))
         splitter.set_end_page(min(self._end_page, n))

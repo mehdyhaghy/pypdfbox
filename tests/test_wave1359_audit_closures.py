@@ -189,13 +189,12 @@ def test_pd_lab_to_rgb_neutral_grey_round_trips() -> None:
     assert 0.9 <= b <= 1.0
 
 
-# ---------- Site 3: ImportFDF /NeedAppearances workaround stays ----------
+# ---------- Site 3: ImportFDF builds appearances (PDFBOX-6376) ----------
 
 
-def test_import_fdf_sets_need_appearances() -> None:
-    """The wave-1286 / wave-1359-audited workaround: importing an FDF
-    must leave /NeedAppearances = true so viewers regenerate the
-    appearance streams."""
+def test_import_fdf_does_not_set_need_appearances() -> None:
+    """PDFBOX-6376: upstream dropped the ``/NeedAppearances true``
+    workaround; importing an FDF leaves the flag alone."""
     from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
     from pypdfbox.pdmodel.interactive.form.pd_acro_form import PDAcroForm
     from pypdfbox.pdmodel.pd_document import PDDocument
@@ -208,13 +207,62 @@ def test_import_fdf_sets_need_appearances() -> None:
 
     fdf = FDFDocument()
     try:
-        # Empty FDF — import_fdf path executes the catalog walk and
-        # falls through to the /NeedAppearances toggle.
         ImportFDF().import_fdf(pdf, fdf)
     finally:
         fdf.close()
-    assert acro_form.is_need_appearances() is True
+    assert acro_form.is_need_appearances() is False
     pdf.close()
+
+
+def test_import_fdf_text_field_gets_appearance() -> None:
+    """PDFBOX-6376: the imported value's appearance stream is built while
+    importing, so no viewer-side regeneration is requested."""
+    from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
+    from pypdfbox.pdmodel.fdf.fdf_field import FDFField
+    from pypdfbox.pdmodel.font import PDFontFactory, Standard14Fonts
+    from pypdfbox.pdmodel.interactive.form.pd_acro_form import PDAcroForm
+    from pypdfbox.pdmodel.interactive.form.pd_text_field import PDTextField
+    from pypdfbox.pdmodel.pd_document import PDDocument
+    from pypdfbox.pdmodel.pd_page import PDPage
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
+    from pypdfbox.pdmodel.pd_resources import PDResources
+    from pypdfbox.tools.import_fdf import ImportFDF
+
+    pdf = PDDocument()
+    fdf = FDFDocument()
+    try:
+        page = PDPage()
+        pdf.add_page(page)
+        acro_form = PDAcroForm(pdf)
+        pdf.get_document_catalog().set_acro_form(acro_form)
+        resources = PDResources()
+        font_name = resources.add(
+            PDFontFactory.create_default_font(Standard14Fonts.FontName.HELVETICA.value)
+        )
+        acro_form.set_default_resources(resources)
+        acro_form.set_default_appearance(f"/{font_name.get_name()} 0 Tf 0 g")
+        field = PDTextField(acro_form)
+        field.set_partial_name("name")
+        widget = field.get_widgets()[0]
+        widget.set_rectangle(PDRectangle(50, 700, 250, 720))
+        widget.set_page(page)
+        page.set_annotations([widget])
+        acro_form.set_fields([field])
+
+        fdf_field = FDFField()
+        fdf_field.set_partial_field_name("name")
+        fdf_field.set_value("Hello")
+        fdf.get_catalog().get_fdf().set_fields([fdf_field])
+
+        ImportFDF().import_fdf(pdf, fdf)
+
+        assert field.get_value() == "Hello"
+        assert acro_form.is_need_appearances() is False
+        normal = widget.get_appearance().get_normal_appearance().get_appearance_stream()
+        assert b"(Hello) Tj" in normal.get_cos_object().to_byte_array()
+    finally:
+        fdf.close()
+        pdf.close()
 
 
 # ---------- Misc: confirm COSStream form-XObject still dispatches ----------

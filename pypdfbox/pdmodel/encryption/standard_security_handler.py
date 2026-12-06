@@ -28,7 +28,7 @@ import logging
 import os
 import struct
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -429,7 +429,7 @@ class StandardSecurityHandler(SecurityHandler):
     def is_user_password(
         cls,
         password: bytes | str,
-        *args: object,
+        *args: Any,
     ) -> bool:
         """Return True if ``password`` validates as the user password.
 
@@ -451,7 +451,7 @@ class StandardSecurityHandler(SecurityHandler):
         if len(args) == 2:
             encryption, document_id = args
             return cls._is_user_password_via_encryption(
-                password, encryption, bytes(document_id or b"")  # type: ignore[arg-type]
+                password, encryption, bytes(document_id or b"")
             )
         if len(args) == 7:
             (
@@ -465,12 +465,12 @@ class StandardSecurityHandler(SecurityHandler):
             ) = args
             return cls._is_user_password_explicit(
                 password,
-                bytes(user),  # type: ignore[arg-type]
-                bytes(owner),  # type: ignore[arg-type]
-                int(permissions),  # type: ignore[arg-type]
-                bytes(id_bytes),  # type: ignore[arg-type]
-                int(enc_revision),  # type: ignore[arg-type]
-                int(key_length_in_bytes),  # type: ignore[arg-type]
+                bytes(user),
+                bytes(owner),
+                int(permissions),
+                bytes(id_bytes),
+                int(enc_revision),
+                int(key_length_in_bytes),
                 bool(encrypt_metadata),
             )
         raise TypeError(
@@ -482,7 +482,7 @@ class StandardSecurityHandler(SecurityHandler):
     def is_owner_password(
         cls,
         password: bytes | str,
-        *args: object,
+        *args: Any,
     ) -> bool:
         """Return True if ``password`` validates as the owner password.
 
@@ -499,7 +499,7 @@ class StandardSecurityHandler(SecurityHandler):
         if len(args) == 2:
             encryption, document_id = args
             return cls._is_owner_password_via_encryption(
-                password, encryption, bytes(document_id or b"")  # type: ignore[arg-type]
+                password, encryption, bytes(document_id or b"")
             )
         if len(args) == 7:
             (
@@ -513,12 +513,12 @@ class StandardSecurityHandler(SecurityHandler):
             ) = args
             return cls._is_owner_password_explicit(
                 password,
-                bytes(user),  # type: ignore[arg-type]
-                bytes(owner),  # type: ignore[arg-type]
-                int(permissions),  # type: ignore[arg-type]
-                bytes(id_bytes),  # type: ignore[arg-type]
-                int(enc_revision),  # type: ignore[arg-type]
-                int(key_length_in_bytes),  # type: ignore[arg-type]
+                bytes(user),
+                bytes(owner),
+                int(permissions),
+                bytes(id_bytes),
+                int(enc_revision),
+                int(key_length_in_bytes),
                 bool(encrypt_metadata),
             )
         raise TypeError(
@@ -720,12 +720,12 @@ class StandardSecurityHandler(SecurityHandler):
     # ------------------------------------------------- /CF dispatch helpers
 
     @staticmethod
-    def get_stream_filter_name(encryption: PDEncryption) -> str | None:
+    def get_stream_filter_name(encryption: PDEncryption) -> str | None:  # type: ignore[override]
         """Return /StmF — name of the default crypt filter for streams."""
         return encryption.get_stm_f()
 
     @staticmethod
-    def get_string_filter_name(encryption: PDEncryption) -> str | None:
+    def get_string_filter_name(encryption: PDEncryption) -> str | None:  # type: ignore[override]
         """Return /StrF — name of the default crypt filter for strings."""
         return encryption.get_str_f()
 

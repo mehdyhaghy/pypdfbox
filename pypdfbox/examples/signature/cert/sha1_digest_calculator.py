@@ -8,6 +8,7 @@ implementation) so we don't reimplement SHA-1.
 
 import hashlib
 import io
+from typing import Any
 
 
 class SHA1DigestCalculator:
@@ -40,13 +41,13 @@ class SHA1DigestCalculator:
 class _DigestStream(io.RawIOBase):
     """Tiny ``write``-only adapter that forwards bytes into a hasher."""
 
-    def __init__(self, hasher) -> None:
+    def __init__(self, hasher: Any) -> None:
         super().__init__()
         self._hasher = hasher
 
     def writable(self) -> bool:  # pragma: no cover - trivial
         return True
 
-    def write(self, b) -> int:  # type: ignore[override]
+    def write(self, b: Any) -> int:
         self._hasher.update(b)
         return len(b)

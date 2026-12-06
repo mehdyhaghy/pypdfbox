@@ -5,9 +5,10 @@ import re
 import sys
 from array import array
 from collections import OrderedDict
+from collections.abc import Iterable
 from itertools import chain, islice, repeat
 from operator import itemgetter
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -30,7 +31,13 @@ from pypdfbox.io import (
     RandomAccessReadBufferedFile,
 )
 
-from .base_parser import _FAST_ENABLED, _FAST_MAX_DIGITS, BaseParser, _fast_paths_apply
+from .base_parser import (
+    _FAST_ENABLED,
+    _FAST_MAX_DIGITS,
+    BaseParser,
+    _fast_paths_apply,
+    _MatchAt,
+)
 from .base_parser import _FAST_WS as _BASE_FAST_WS
 from .cos_parser import (
     _FP_MAX_WINDOW,
@@ -100,6 +107,9 @@ _TAIL_SCAN_BYTES: int = 4096
 # captures nearly all repeat hits while bounding retained decoded bytes.
 _OBJSTM_CACHE_MAX: int = 16
 
+# Marks an ObjStm absent from ``PDFParser._objstm_members`` (not read yet).
+_OBJSTM_UNREAD: Any = object()
+
 # Minimum bytes kept buffered past an xref offset when checking its object
 # header (see :meth:`PDFParser._find_object_keys`). Comfortably larger than
 # any real header (``999999 65535 obj`` is 18 bytes); anything the buffered
@@ -130,7 +140,9 @@ _FAST_FILE_OBJ_HEADER = re.compile(
     + rb"([A-Za-z][^\x00\t\n\x0c\r ()<>\[\]{}/%]*+)"
 ).match
 # ``skip_whitespace`` + ``read_string`` after an indirect object's body.
-_FAST_END_TOKEN = re.compile(_FAST_WS_PATTERN + rb"([^\x00\t\n\x0c\r ]*+)").match
+_FAST_END_TOKEN = cast(
+    "_MatchAt", re.compile(_FAST_WS_PATTERN + rb"([^\x00\t\n\x0c\r ]*+)").match
+)
 # First window scanned for a whole indirect object (header, body, ``endobj``).
 _FAST_OBJECT_WINDOW = 4096
 # ``COSObjectKey(num, gen)`` for the numbers of an existing ``COSObject``.
@@ -233,6 +245,24 @@ class _XrefEntryLoader:
         return self._parser._offset_loader(entry.offset, obj, True)
 
 
+class _MissingObjectLoader:
+    """Lazy loader for a pooled key with no in-use xref entry: the lenient
+    brute-force fallback of upstream ``COSParser.parseObjectDynamically``.
+    Installed on the ``COSDocument`` so ``get_object_from_pool`` backs every
+    new placeholder with the parser, as upstream's ``COSObject(key, parser)``
+    does."""
+
+    __slots__ = ("_parser",)
+
+    def __init__(self, parser: PDFParser) -> None:
+        self._parser = parser
+
+    def __call__(self, obj: COSObject) -> COSBase | None:
+        return self._parser._resolve_missing_object(
+            COSObjectKey(obj.get_object_number(), obj.get_generation_number())
+        )
+
+
 class PDFParser:
     """
     Top-level PDF document parser.
@@ -299,6 +329,10 @@ class PDFParser:
         # trailer's ``/Encrypt`` is in scope. Reused for every subsequent
         # xref-stream object in the chain.
         self._security_handler: Any | None = None
+        # The ``PDEncryption`` the handler above was prepared against. Mirrors
+        # upstream ``COSParser.encryption``; the Loader hands both to the
+        # ``PDDocument`` so the file key is derived once.
+        self._encryption: Any | None = None
         # Set to ``True`` whenever the parser observes an indirect object
         # whose dictionary advertises ``/Type /XRef`` while the document
         # carries an ``/Encrypt`` entry. Diagnostic surface for callers
@@ -359,6 +393,14 @@ class PDFParser:
         # stream reuse it instead of building a reader + ``COSParser`` per
         # member; ``busy`` hands a re-entrant resolve a fresh pair.
         self._objstm_member_parser: list[Any] | None = None
+        # Object numbers of every ObjStm read so far, kept for the parser's
+        # lifetime (``None`` once its header could not be read). Mirrors
+        # upstream ``COSParser.decompressedObjects`` (PDFBOX-6388): each
+        # object stream is read only once, so a member the xref assigns to a
+        # stream that does not hold it (an xref stream may list a huge number
+        # of those) resolves to null without decoding the stream again, even
+        # after the decoded bytes left the LRU cache above.
+        self._objstm_members: dict[int, frozenset[int] | None] = {}
         # List the body fast path of ``_fast_load_indirect_object`` appends
         # the update states of the containers it builds to, or ``None``; set
         # by ``_offset_loader`` while it loads an object.
@@ -575,6 +617,11 @@ class PDFParser:
             if section_type is XrefType.STREAM:
                 self._document.set_is_xref_stream(True)
         self.populate_document()
+        # Upstream ``COSParser.retrieveTrailer`` calls ``prepareDecryption``
+        # once the whole xref is known, so the /Encrypt dictionary and any
+        # indirect /CF entries resolve. Xref streams are never encrypted
+        # (PDF 32000-1 §7.6.1), so nothing during the walk needs the handler.
+        self._prepare_security_handler_if_needed()
         if full_rebuild:
             # Upstream BruteForceParser.searchForTrailerItems (driven by
             # rebuildTrailer) eagerly DEREFERENCES every recovered object
@@ -637,7 +684,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             raise PDFParseError("Missing trailer; cannot run initial_parse")
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             raise PDFParseError("Missing root object specification in trailer.")
         # In some pdfs the type value "Catalog" is missing in the root
@@ -722,7 +769,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return None
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         return root if isinstance(root, COSDictionary) else None
 
     def get_xref_trailer_resolver(self) -> XrefTrailerResolver:
@@ -1092,7 +1139,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return None
-        enc = trailer.get_dictionary_object(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        enc = trailer.get_dictionary_object(COSName.ENCRYPT)
         return enc if isinstance(enc, COSDictionary) else None
 
     def get_document_id(self) -> bytes | None:
@@ -1114,10 +1161,10 @@ class PDFParser:
     # ---------- early-decryption surface (PDF 1.5+ encrypted xref streams) ----------
 
     def set_password(self, password: str | bytes | None) -> None:
-        """Stage a password so the parser can instantiate a security
-        handler the moment the trailer's ``/Encrypt`` becomes available.
-        Required for documents whose xref *itself* is an encrypted stream
-        — the handler must decipher the body before entries can be parsed.
+        """Stage a password so the parser prepares the security handler
+        once the xref is known, as upstream ``COSParser.prepareDecryption``
+        does. ``Loader.load_pdf`` hands that handler to the ``PDDocument``,
+        so the file key is derived once.
 
         Pass ``None`` (the default) to keep the legacy flow where loading
         finishes first and ``PDDocument.decrypt`` walks the pool to attach
@@ -1131,8 +1178,17 @@ class PDFParser:
     def get_security_handler(self) -> Any | None:
         """Return the security handler instantiated by the eager-decrypt
         path (see :meth:`set_password`), or ``None`` when no password was
-        supplied or the document is not encrypted."""
+        supplied or the document is not encrypted. The Loader hands this
+        instance to the ``PDDocument``, so it is also the document's
+        ``get_encryption().get_security_handler()``."""
         return self._security_handler
+
+    def get_encryption(self) -> Any | None:
+        """Return the ``PDEncryption`` the security handler was prepared
+        against, or ``None`` when no handler was prepared. Mirrors upstream
+        ``COSParser.getEncryption()``, whose instance ``PDFParser.parse``
+        hands to the document via ``setEncryptionDictionary``."""
+        return self._encryption
 
     def has_encrypted_xref_streams(self) -> bool:
         """``True`` when the parser saw at least one xref-stream object in
@@ -1143,8 +1199,8 @@ class PDFParser:
     def _prepare_security_handler_if_needed(self) -> Any | None:
         """If the trailer carries ``/Encrypt`` and a password has been
         staged via :meth:`set_password`, build (and cache) a
-        ``StandardSecurityHandler`` ready to decipher subsequent xref-stream
-        bodies / objects. Returns the cached handler on subsequent calls."""
+        ``StandardSecurityHandler`` ready to decipher the document's
+        objects. Returns the cached handler on subsequent calls."""
         if self._security_handler is not None:
             return self._security_handler
         if self._password is None:
@@ -1157,7 +1213,22 @@ class PDFParser:
         # ``populate_document`` runs after the xref chain is fully walked.
         # Resolve it manually here so the handler can stand up before any
         # downstream xref-stream body is touched.
-        enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)  # type: ignore[attr-defined]
+        encrypt_ref = trailer.get_item(COSName.ENCRYPT)
+        if isinstance(encrypt_ref, COSObject) and encrypt_ref.has_loader():
+            # Pool populated: resolve like upstream's
+            # ``document.getEncryptionDictionary()``.
+            enc_dict = encrypt_ref.get_object()
+        else:
+            enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)
+            # Pin the dictionary just read into the pooled reference so the
+            # document's /Encrypt is this very instance; the handler and its
+            # ``PDEncryption`` are handed to the ``PDDocument``.
+            if (
+                isinstance(encrypt_ref, COSObject)
+                and not encrypt_ref.is_dereferenced()
+                and isinstance(enc_dict, COSDictionary)
+            ):
+                encrypt_ref.set_object(enc_dict)
         if not isinstance(enc_dict, COSDictionary):
             return None
         # Local imports — pdfparser must not depend on pdmodel at import
@@ -1197,6 +1268,7 @@ class PDFParser:
             StandardDecryptionMaterial(password_material),
         )
         self._security_handler = handler
+        self._encryption = encryption
         return handler
 
     def _resolve_dict_entry(
@@ -1476,7 +1548,7 @@ class PDFParser:
             if self._base.peek_byte() != 0x3C:  # '<'
                 return False
             body = self._cos_parser.parse_cos_dictionary()
-            type_obj = body.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+            type_obj = body.get_dictionary_object(COSName.TYPE)
             return isinstance(type_obj, COSName) and type_obj.name == "XRef"
         except PDFParseError:
             return False
@@ -1521,11 +1593,6 @@ class PDFParser:
                             "failed to parse hybrid /XRefStm at offset %d",
                             stm_obj.value,
                         )
-            # Once the trailer has been merged, eagerly stand up the
-            # security handler if the caller staged a password — the next
-            # iteration of /Prev may land on an xref STREAM, and that
-            # body has to be deciphered before its entries decode.
-            self._prepare_security_handler_if_needed()
         else:
             # PDF 1.5+ xref-stream (an indirect object whose dict carries
             # /Type /XRef and whose body holds packed xref entries).
@@ -1540,19 +1607,16 @@ class PDFParser:
         predictor — are unwound), and register one xref entry per packed
         record.
 
-        Also doubles as the early-decryption surface: when the stream
-        dictionary carries ``/Encrypt`` (which can only happen in a
-        hybrid layout, since the stream itself can't reference the
-        document's own /Encrypt), or when the trailer of a previous
-        section already had it, the staged password (see
-        :meth:`set_password`) is used to attach a security handler to
-        the stream before the body is decoded.
+        Xref streams are never encrypted (PDF 32000-1 §7.6.1), so the body
+        decodes without a security handler; the parser prepares one with the
+        staged password (see :meth:`set_password`) once the whole xref is
+        known.
 
         ``is_hybrid=True`` is the PDF 1.5 hybrid path (xref stream
         supplementing a traditional xref table within the same section).
-        In that mode we skip the trailer-set / encrypt-bootstrap branches
-        — the traditional table already supplied them — and only add the
-        stream's entries to the current section."""
+        In that mode we skip the trailer-set branch (the traditional table
+        already supplied the trailer) and only add the stream's entries to
+        the current section."""
         # Reset cursor to the indirect-object header and parse the
         # ``n g obj`` line + dictionary + ``stream`` body.
         self._src.seek(offset)
@@ -1574,7 +1638,7 @@ class PDFParser:
                 "xref-stream object body is not a dictionary",
                 position=self._base.position,
             )
-        type_obj = body.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        type_obj = body.get_dictionary_object(COSName.TYPE)
         if not (isinstance(type_obj, COSName) and type_obj.name == "XRef"):
             raise PDFParseError(
                 "xref-stream dict missing /Type /XRef",
@@ -1622,7 +1686,7 @@ class PDFParser:
             # still win — the resolver merges newest-first.
             self._resolver.set_trailer(stream)
             # Diagnostic flag for callers / tests.
-            if stream.contains_key(COSName.ENCRYPT):  # type: ignore[attr-defined]
+            if stream.contains_key(COSName.ENCRYPT):
                 self._has_encrypted_xref_streams = True
         # Decode the body and walk the packed entries — this populates
         # the resolver with byte offsets for every object, including the
@@ -1630,16 +1694,6 @@ class PDFParser:
         # because ``_prepare_security_handler_if_needed`` resolves
         # ``/Encrypt`` through the resolver to grab its dict.
         self._decode_xref_stream_entries(stream)
-        if is_hybrid:
-            return
-        # Now that entries are registered, eagerly stand up the security
-        # handler if /Encrypt is in scope and a password was staged. The
-        # handler isn't used to decrypt THIS stream (xref streams are
-        # exempt — see set_skip_encryption above), but it must exist
-        # before subsequent /Prev-chained sections or downstream pool
-        # objects are touched.
-        if stream.contains_key(COSName.ENCRYPT):  # type: ignore[attr-defined]
-            self._prepare_security_handler_if_needed()
 
     def _decode_xref_stream_entries(self, stream: COSStream) -> None:
         """Decode an xref stream's body and register one xref entry per
@@ -1676,7 +1730,7 @@ class PDFParser:
                 _validate_xref_index_pair(first, count)
                 index_pairs.append((first, count))
         else:
-            size_obj = stream.get_dictionary_object(COSName.SIZE)  # type: ignore[attr-defined]
+            size_obj = stream.get_dictionary_object(COSName.SIZE)
             if not isinstance(size_obj, COSInteger):
                 raise PDFParseError("xref stream missing /Size and /Index")
             _validate_xref_index_pair(0, size_obj.value)
@@ -1723,6 +1777,7 @@ class PDFParser:
                 if w3 == 0
                 else _xref_stream_column(body, span, record_size, w1 + w2, w3)
             )
+            obj_nums: Iterable[int]
             if len(index_pairs) == 1:
                 first = index_pairs[0][0]
                 obj_nums = range(first, first + n)
@@ -2094,7 +2149,21 @@ class PDFParser:
         # Same as ``get_object_from_pool(key).set_loader(...)`` per entry.
         self._document._pool_with_loaders(pooled_keys, loaders)
         if offset_table:
-            self._document.add_xref_table(offset_table)
+            self._document.add_xref_table(
+                cast("dict[COSObjectKey | None, int]", offset_table)
+            )
+        # Remember the highest xref object number so it is not reused when
+        # saving. Mirrors upstream ``COSParser.parseXref`` and
+        # ``BruteForceParser.rebuildTrailer``, which both take the max object
+        # number over ``document.getXrefTable()`` right after
+        # ``addXRefTable`` (0 for an empty table). Free entries never reach
+        # the table, so a trailing free slot does not count.
+        self._document.set_highest_xref_object_number(
+            max(
+                (key.get_number() for key in self._document.get_xref_table()),
+                default=0,
+            )
+        )
         # Install the lenient free/missing-key resolution fallback so a
         # reference to a free (or absent) xref slot whose ``n g obj`` body
         # still exists in the file resolves on demand. Mirrors upstream
@@ -2104,6 +2173,8 @@ class PDFParser:
             self._cos_parser.set_missing_object_resolver(
                 self._resolve_missing_object
             )
+        if self._lenient:
+            self._document._missing_object_loader = _MissingObjectLoader(self)
 
     def _resolve_missing_object(self, key: COSObjectKey) -> COSBase | None:
         """Brute-force-resolve a referenced object that the consolidated xref
@@ -2123,8 +2194,9 @@ class PDFParser:
             return None
         # Upstream getObjectOffset records the recovered value in the
         # document's xref table before parsing the object.
-        self._document.get_xref_table()[key] = offset
-        cos_obj = self._document.get_object_from_pool(key)
+        document = cast("COSDocument", self._document)
+        document.get_xref_table()[key] = offset
+        cos_obj = document.get_object_from_pool(key)
         if offset <= 0:
             # Object-stream member found by bfSearchForObjStreams
             # (upstream parseObjectStreamObject).
@@ -2559,7 +2631,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         root: COSBase | None = None
         if trailer is not None:
-            root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+            root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             raise PDFParseError("Missing root object specification in trailer.")
 
@@ -2578,7 +2650,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             return
         if self._lenient and not root.contains_key(COSName.TYPE):
@@ -2870,7 +2942,7 @@ class PDFParser:
         # loaded would see the in-flight (still unresolved) placeholder.
         trailer = document.get_trailer()  # type: ignore[union-attr]
         encrypt_ref = (
-            trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            trailer.get_item(COSName.ENCRYPT)
             if trailer is not None
             else None
         )
@@ -2919,6 +2991,14 @@ class PDFParser:
         of a plain ``COSDocument``, which is linked when it is pooled, so
         the walk would skip it."""
         assert self._document is not None
+        # Upstream ``parseObjectStreamObject`` (PDFBOX-6388): an object stream
+        # that was already read is not read again for an object it does not
+        # hold, and one whose read failed is not retried (nor logged again).
+        members = self._objstm_members.get(objstm_obj_num, _OBJSTM_UNREAD)
+        if members is not _OBJSTM_UNREAD and (
+            members is None or obj._object_number not in members
+        ):
+            return None
         objstm = self._document._get_object_from_pool_by_number(objstm_obj_num, 0)
         objstm_body = objstm.get_object()
         if not isinstance(objstm_body, COSStream):
@@ -2941,13 +3021,17 @@ class PDFParser:
             # member resolves from the LRU cache — every member of the
             # stream needs the same ``(decoded, pairs, first)`` triple, and
             # recomputing it per member made resolution quadratic in the
-            # stream's /N. Parse failures are deliberately NOT cached so
-            # lenient-mode logging fires per member exactly as before.
+            # stream's /N. A failed read is recorded in ``_objstm_members``
+            # so the stream is not read (or logged) again (PDFBOX-6388).
             cached = self._objstm_offsets_cache.get(objstm_obj_num)
             if cached is None:
-                decoded, pairs, first = _read_object_stream_offsets(
-                    objstm_body, objstm_obj_num
-                )
+                try:
+                    decoded, pairs, first = _read_object_stream_offsets(
+                        objstm_body, objstm_obj_num
+                    )
+                except PDFParseError:
+                    self._objstm_members[objstm_obj_num] = None
+                    raise
                 # Prebuild the stored-number -> header-pair index once so
                 # every subsequent member resolves in O(1) rather than
                 # rescanning all N pairs (the linear scan below made
@@ -2958,6 +3042,7 @@ class PDFParser:
                         (pair_index, off)
                     )
                 cached = (decoded, pairs, first, num_index)
+                self._objstm_members[objstm_obj_num] = frozenset(num_index)
                 self._objstm_offsets_cache[objstm_obj_num] = cached
                 if len(self._objstm_offsets_cache) > _OBJSTM_CACHE_MAX:
                     self._objstm_offsets_cache.popitem(last=False)
@@ -3030,7 +3115,7 @@ class PDFParser:
             ):
                 body_parser._fp_origin = obj._update_state._origin_document_state
             try:
-                obj_body = body_parser._parse_direct_object_at(
+                obj_body: Any = body_parser._parse_direct_object_at(
                     first + target_byte_offset
                 )
                 # A compressed object's body is the indirect object itself —
@@ -3050,7 +3135,7 @@ class PDFParser:
                     obj_body.set_key(
                         COSObjectKey(obj.object_number, obj.generation_number)
                     )
-                return obj_body
+                return cast("COSBase | None", obj_body)
             finally:
                 body_parser._fp_origin = None
                 member[3] = False
@@ -3262,7 +3347,8 @@ class PDFParser:
             if (tail.end() < len(data) or complete) and tail.group(1).startswith(
                 b"endobj"
             ):
-                self._src._buf.seek(chunk_base + tail.end())  # type: ignore[attr-defined]
+                src: Any = self._src
+                src._buf.seek(chunk_base + tail.end())
                 return body
         return self._read_indirect_object_tail(body, on, gn, offset)
 
@@ -3522,7 +3608,7 @@ class PDFParser:
         returned as-is so ``validate_stream_length`` can reject it and the
         caller falls back to the endstream scan, matching upstream where a
         negative ``longValue()`` simply fails ``validateStreamLength``."""
-        length_base = stream.get_item(COSName.LENGTH)  # type: ignore[attr-defined]
+        length_base = stream.get_item(COSName.LENGTH)
         if length_base is None:
             return None
         # Indirect reference: resolve through the COSObject loader.

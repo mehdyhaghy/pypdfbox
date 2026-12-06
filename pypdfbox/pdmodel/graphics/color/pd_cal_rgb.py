@@ -191,7 +191,7 @@ class PDCalRGB(PDColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(self, values: list[float]) -> tuple[float, float, float]:
+    def to_rgb(self, values: list[float]) -> tuple[float, float, float]:  # type: ignore[override]
         """Convert a 3-component CalRGB sample to clamped sRGB.
 
         Per PDF 32000-1 §8.6.5.3:

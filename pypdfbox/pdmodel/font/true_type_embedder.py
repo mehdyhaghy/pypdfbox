@@ -107,6 +107,10 @@ class TrueTypeEmbedder(Subsetter):
         self._document: PDDocument = document
         self._embed_subset: bool = embed_subset
         self._ttf: Any = ttf
+        # PDFBOX-6370: a crafted cmap mustn't stall fontTools' glyph naming
+        from pypdfbox.fontbox.ttf._cmap_limits import install_glyph_name_guard
+
+        install_glyph_name_guard(ttf)
         self.font_descriptor: PDFontDescriptor = self._create_font_descriptor(ttf)
         if not self.is_embedding_permitted(ttf):
             raise OSError("This font does not permit embedding")
@@ -208,7 +212,7 @@ class TrueTypeEmbedder(Subsetter):
         if not self._embed_subset:
             raise RuntimeError("Subsetting is disabled")
         try:
-            from fontTools.subset import Options
+            from fontTools.subset import Options  # type: ignore[import-untyped]
             from fontTools.subset import Subsetter as FTSubsetter
         except ImportError as ex:
             raise OSError("fontTools is required for subsetting") from ex
@@ -226,6 +230,10 @@ class TrueTypeEmbedder(Subsetter):
                 [*options.no_subset_tables, *self._no_subset_tables]
             )
         )
+        # PDFBOX-6370: the fontTools subsetter decodes the whole cmap
+        from pypdfbox.fontbox.ttf._cmap_limits import install_limited_cmap
+
+        install_limited_cmap(self._ttf)
         subsetter = FTSubsetter(options=options)
         if self._subset_code_points:
             subsetter.populate(unicodes=list(self._subset_code_points))
