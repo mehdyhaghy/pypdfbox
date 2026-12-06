@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSObject, COSStream
 
@@ -23,8 +23,8 @@ _DESCENDANT_FONTS: COSName = COSName.get_pdf_name("DescendantFonts")
 _ENCODING: COSName = COSName.get_pdf_name("Encoding")
 _TO_UNICODE: COSName = COSName.get_pdf_name("ToUnicode")
 _BASE_FONT: COSName = COSName.get_pdf_name("BaseFont")
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 _FONT: COSName = COSName.get_pdf_name("Font")
 
 # PDF 32000-1 §9.2.4: composite-font /FontMatrix maps glyph coordinates
@@ -147,7 +147,9 @@ class PDType0Font(PDFont):
         first = arr.get_object(0)
         if not isinstance(first, COSDictionary):
             return None
-        cached = getattr(self, "_descendant_font_cache", None)
+        cached: tuple[COSDictionary, PDCIDFont | None] | None = getattr(
+            self, "_descendant_font_cache", None
+        )
         if cached is not None and cached[0] is first:
             return cached[1]
         cache = self._resource_cache
@@ -160,7 +162,9 @@ class PDType0Font(PDFont):
             descendant = PDType0Font._wrap_descendant(first, cache)
             if descendant is not None and cache is not None and indirect is not None:
                 cache.put_cid_font(indirect, descendant)
-        self._descendant_font_cache = (first, descendant)
+        self._descendant_font_cache: (
+            tuple[COSDictionary, PDCIDFont | None] | None
+        ) = (first, descendant)
         return descendant
 
     def get_cid_font(self) -> PDCIDFont | None:
@@ -177,7 +181,7 @@ class PDType0Font(PDFont):
         from .pd_cid_font_type0 import PDCIDFontType0
         from .pd_cid_font_type2 import PDCIDFontType2
 
-        sub_type = font_dict.get_name(COSName.SUBTYPE)  # type: ignore[attr-defined]
+        sub_type = font_dict.get_name(COSName.SUBTYPE)
         if sub_type == PDCIDFontType0.SUB_TYPE:
             return PDCIDFontType0(font_dict, resource_cache)
         if sub_type == PDCIDFontType2.SUB_TYPE:
@@ -653,7 +657,9 @@ class PDType0Font(PDFont):
 
     # ---------- read_code (PDF 32000-1 §9.7.6.2) ----------
 
-    def read_code(self, input_bytes: bytes, offset: int = 0) -> tuple[int, int]:
+    def read_code(  # type: ignore[override]
+        self, input_bytes: bytes, offset: int = 0
+    ) -> tuple[int, int]:
         """Read one character code from ``input_bytes`` starting at
         ``offset``. Returns ``(code, bytes_consumed)``.
 
@@ -728,7 +734,7 @@ class PDType0Font(PDFont):
 
     # ---------- to_unicode ----------
 
-    def to_unicode(self, code: int) -> str | None:
+    def to_unicode(self, code: int) -> str | None:  # type: ignore[override]
         """Return the Unicode string for ``code``.
 
         Tries the ``/ToUnicode`` CMap first, then the encoding CMap's own
@@ -1392,7 +1398,7 @@ class PDType0Font(PDFont):
             return encoded
         if use_predefined:
             try:
-                encoded = self.get_descendant_font().encode(cp, self)
+                encoded = cast("PDCIDFont", self.get_descendant_font()).encode(cp, self)
             except ValueError:
                 # Lenient .notdef substitution (intentional divergence):
                 # upstream raises when the substitute has no glyph.
@@ -1733,7 +1739,7 @@ class PDType0Font(PDFont):
         """
         return self._will_be_subset
 
-    def subset(
+    def subset(  # type: ignore[override]
         self,
         text_or_codepoints: str | Iterable[int] | None = None,
         *,

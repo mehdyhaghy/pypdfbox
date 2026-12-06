@@ -24,7 +24,7 @@ Usage modes:
   :meth:`get_region_bitmap`.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_decoder import ArithmeticDecoder
 from pypdfbox.jbig2.decoder.arithmetic.cx import CX
@@ -41,6 +41,7 @@ from pypdfbox.jbig2.util.combination_operator import CombinationOperator
 if TYPE_CHECKING:
     from pypdfbox.jbig2.bitmap import Bitmap
     from pypdfbox.jbig2.io.sub_input_stream import SubInputStream
+    from pypdfbox.jbig2.region import Region
     from pypdfbox.jbig2.segment_header import SegmentHeader
 
 
@@ -84,6 +85,9 @@ class GenericRefinementRegion(Region):
         * 7.4.7.2 Generic refinement region segment flags
         * 7.4.7.3 Generic refinement region segment AT flags
         """
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         self.region_info.parse_header()
 
         # Bit 2-7
@@ -102,6 +106,8 @@ class GenericRefinementRegion(Region):
             pass
 
     def _read_at_pixels(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # 7.4.7.3 Generic refinement region segment AT flags
         self.gr_at_x = [0, 0]
         self.gr_at_y = [0, 0]
@@ -123,6 +129,9 @@ class GenericRefinementRegion(Region):
         :raises IntegerMaxValueException: if the maximum value limit of an integer
             is exceeded.
         """
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         if self.reference_bitmap is None:
             # Get the reference bitmap, which is the base of refinement process
             self.reference_bitmap = self._get_gr_reference()
@@ -152,6 +161,10 @@ class GenericRefinementRegion(Region):
         self.page_bitmap = page_bitmap
 
     def _get_gr_reference(self) -> Bitmap:
+        if TYPE_CHECKING:
+            assert self.page_bitmap is not None
+            assert self.region_info is not None
+            assert self.segment_header is not None
         segments = self.segment_header.get_rt_segments()
         if segments is None:
             if (
@@ -181,7 +194,7 @@ class GenericRefinementRegion(Region):
                 self.region_info.get_bitmap_height(),
             )
             return Bitmaps.extract(roi, self.page_bitmap)
-        region = segments[0].get_segment_data()
+        region = cast("Region", cast("SegmentHeader", segments[0]).get_segment_data())
 
         return region.get_region_bitmap()
 
@@ -205,6 +218,8 @@ class GenericRefinementRegion(Region):
         gr_at_x: list[int] | None,
         gr_at_y: list[int] | None,
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         if cx is not None:
             self.cx = cx
 
@@ -226,4 +241,6 @@ class GenericRefinementRegion(Region):
         self.gr_at_y = gr_at_y
 
     def get_region_info(self) -> RegionSegmentInformation:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         return self.region_info

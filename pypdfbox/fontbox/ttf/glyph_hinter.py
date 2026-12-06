@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from pypdfbox.fontbox.ttf.bytecode_stream import BytecodeStream
 from pypdfbox.fontbox.ttf.execution_context import ExecutionContext
@@ -326,9 +326,11 @@ class GlyphHinter:
                 maxp.get_max_twilight_points(),
                 self._units_per_em,
             )
-            interpreter.set_font_program(bytes(fpgm.get_program()) if fpgm is not None else None)
+            interpreter.set_font_program(
+                bytes(cast("bytes", fpgm.get_program())) if fpgm is not None else None
+            )
             interpreter.set_control_value_program(
-                bytes(prep.get_program()) if prep is not None else None
+                bytes(cast("bytes", prep.get_program())) if prep is not None else None
             )
             interpreter.set_control_values(cvt.get_values() if cvt is not None else None)
             self._interpreter = interpreter

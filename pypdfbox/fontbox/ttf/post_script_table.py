@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from . import wgl4_names
 from .ttf_table import TTFTable
@@ -45,7 +45,9 @@ class PostScriptTable(TTFTable):
         if data.get_current_position() == data.get_original_data_size():
             _LOG.warning("No PostScript name data is provided for the font %s", ttf.get_name())
         elif self._format_type == 1.0:
-            self._glyph_names = wgl4_names.get_all_names()
+            self._glyph_names = cast(
+                "list[str | None]", wgl4_names.get_all_names()
+            )
         elif self._format_type == 2.0:
             self._read_format_2(ttf, data)
         elif self._format_type == 2.5:
@@ -143,7 +145,7 @@ class PostScriptTable(TTFTable):
         convention upstream uses for these glyphs.
         """
         num_glyphs = ttf.get_number_of_glyphs()
-        names: list[str] = [".undefined"] * num_glyphs
+        names: list[str | None] = [".undefined"] * num_glyphs
         for i in range(num_glyphs):
             try:
                 cid = data.read_unsigned_short()

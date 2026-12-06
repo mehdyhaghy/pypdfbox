@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSFloat, COSInteger
 
@@ -7,6 +7,7 @@ from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 
 if TYPE_CHECKING:
     from ....pd_document import PDDocument
+    from ....pd_rectangle import PDRectangle
     from ..pd_annotation import PDAnnotation
 
 
@@ -56,7 +57,7 @@ class PDLinkAppearanceHandler(PDAbstractAppearanceHandler):
                 line_width, annotation.get_border_style(), annotation.get_border()
             )
             border_edge = self.get_padded_rectangle(
-                self.get_rectangle(), line_width / 2
+                cast("PDRectangle", self.get_rectangle()), line_width / 2
             )
             paths_array = annotation.get_quad_points()
             if paths_array is not None:
@@ -119,7 +120,7 @@ class PDLinkAppearanceHandler(PDAbstractAppearanceHandler):
     def get_line_width(self) -> float:
         """Mirrors upstream's package-private ``getLineWidth``
         (PDLinkAppearanceHandler.java:175)."""
-        annotation = self.get_annotation()
+        annotation: Any = self.get_annotation()
         bs = annotation.get_border_style()
         if bs is not None:
             return float(bs.get_width())

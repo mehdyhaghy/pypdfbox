@@ -11,8 +11,9 @@ existing pypdfbox graphics engine + Pillow.
 import argparse
 import contextlib
 import sys
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.contentstream.pdf_graphics_stream_engine import PDFGraphicsStreamEngine
 from pypdfbox.cos import COSDocument
@@ -21,6 +22,12 @@ from pypdfbox.loader import Loader
 from pypdfbox.pdmodel.graphics.image.pd_image_x_object import PDImageXObject
 from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.tools.imageio.image_io_util import ImageIOUtil
+
+if TYPE_CHECKING:
+    from pypdfbox.contentstream.pd_content_stream import PDContentStream
+    from pypdfbox.pdmodel.graphics.state.pd_extended_graphics_state import (
+        PDExtendedGraphicsState,
+    )
 
 JPEG = ["DCTDecode", "DCT"]
 JPX = "JPXDecode"
@@ -63,9 +70,10 @@ def _color_space_name(pd_image: Any) -> str | None:
     if cs is None:
         return None
     try:
-        return cs.get_name()
+        name: str | None = cs.get_name()
     except (AttributeError, NotImplementedError):
         return None
+    return name
 
 
 def _is_device_gray(pd_image: Any) -> bool:
@@ -75,7 +83,7 @@ def _is_device_gray(pd_image: Any) -> bool:
 
 
 @contextlib.contextmanager
-def _open_doc(infile, password):
+def _open_doc(infile: Any, password: str | None) -> Iterator[PDDocument]:
     """Open ``infile`` and yield a :class:`PDDocument`. See
     :func:`pypdfbox.tools.extract_text._open_doc`."""
     result = Loader.load_pdf(infile, password)
@@ -123,14 +131,16 @@ class ImageGraphicsEngine(PDFGraphicsStreamEngine):
             ext_g_state = res.get_ext_g_state(name)
             if ext_g_state is None:
                 continue
-            soft_mask = ext_g_state.get_soft_mask()
+            soft_mask = ext_g_state.get_soft_mask_typed()
             if soft_mask is None:
                 continue
             group = soft_mask.get_group()
             if group is None:
                 continue
             try:
-                res.get_ext_g_state(name).copy_into_graphics_state(self.get_graphics_state())
+                cast("PDExtendedGraphicsState", res.get_ext_g_state(name)).copy_into_graphics_state(
+                    self.get_graphics_state()
+                )
                 self.process_soft_mask(group)
             except (AttributeError, NotImplementedError):
                 pass
@@ -150,7 +160,13 @@ class ImageGraphicsEngine(PDFGraphicsStreamEngine):
         self.write2file(pd_image, name, self._outer.use_direct_jpeg, self._outer.no_color_convert)
 
     # --- empty overrides (mirror upstream "Empty: ..." stubs) ----------
-    def append_rectangle(self, p0, p1, p2, p3) -> None: ...
+    def append_rectangle(
+        self,
+        p0: tuple[float, float],
+        p1: tuple[float, float],
+        p2: tuple[float, float],
+        p3: tuple[float, float],
+    ) -> None: ...
     def clip(self, winding_rule: int) -> None: ...  # noqa: E704
     def move_to(self, x: float, y: float) -> None: ...  # noqa: E704
     def line_to(self, x: float, y: float) -> None: ...  # noqa: E704
@@ -165,7 +181,9 @@ class ImageGraphicsEngine(PDFGraphicsStreamEngine):
     def end_path(self) -> None: ...  # noqa: E704
     def shading_fill(self, shading_name: COSName) -> None: ...  # noqa: E704
 
-    def show_glyph(self, text_rendering_matrix, font, code: int, displacement) -> None:
+    def show_glyph(
+        self, text_rendering_matrix: Any, font: Any, code: int, displacement: Any
+    ) -> None:
         try:
             state = self.get_graphics_state()
             rm = state.get_text_state().get_rendering_mode()
@@ -199,7 +217,7 @@ class ImageGraphicsEngine(PDFGraphicsStreamEngine):
         if isinstance(cs, PDPattern):
             abstract = cs.get_pattern(color)
             if isinstance(abstract, PDTilingPattern):
-                self.process_tiling_pattern(abstract, None, None)
+                self.process_tiling_pattern(cast("PDContentStream", abstract), None, None)
 
     def write2file(
         self, pd_image: Any, prefix: str, direct_jpeg: bool, no_color_convert: bool,
@@ -313,7 +331,7 @@ class ExtractImages:
         self.use_direct_jpeg: bool = False
         self.no_color_convert: bool = False
         self.infile: Path | None = None
-        self._seen: set = set()
+        self._seen: set[Any] = set()
         self.image_counter: int = 1
 
     def call(self) -> int:

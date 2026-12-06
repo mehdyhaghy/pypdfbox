@@ -1,6 +1,6 @@
 from typing import Protocol, runtime_checkable
 
-from .resource_cache import ResourceCache
+from .pd_resource_cache import PDResourceCache
 
 
 @runtime_checkable
@@ -13,7 +13,7 @@ class ResourceCacheCreateFunction(Protocol):
     per document.
     """
 
-    def create(self) -> ResourceCache:
+    def create(self) -> PDResourceCache:
         """Return a fresh :class:`ResourceCache` instance."""
         ...
 

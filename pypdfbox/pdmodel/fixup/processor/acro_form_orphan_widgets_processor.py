@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 from .abstract_processor import AbstractProcessor
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSDictionary
+    from pypdfbox.pdmodel.interactive.form.pd_acro_form import PDAcroForm
     from pypdfbox.pdmodel.pd_document import PDDocument
 
 _log = logging.getLogger(__name__)
@@ -46,17 +48,17 @@ class AcroFormOrphanWidgetsProcessor(AbstractProcessor):
         if acro_form is not None:
             self.resolve_fields_from_widgets(acro_form)
 
-    def resolve_fields_from_widgets(self, acro_form: object) -> None:
+    def resolve_fields_from_widgets(self, acro_form: PDAcroForm) -> None:
         """Rebuild ``/AcroForm/Fields`` from per-page widgets. Mirrors
         upstream's private ``resolveFieldsFromWidgets`` (Java line 85)."""
         _log.debug("rebuilding fields from widgets")
-        resources = acro_form.get_default_resources()  # type: ignore[attr-defined]
+        resources = acro_form.get_default_resources()
         if resources is None:
             _log.debug("AcroForm default resources is null")
             return
 
         fields: list[Any] = []
-        non_terminal_fields_map: dict[str, Any] = {}
+        non_terminal_fields_map: dict[str | None, Any] = {}
         for page in self.document.get_pages():
             try:
                 annotations = page.get_annotations()
@@ -82,11 +84,11 @@ class AcroFormOrphanWidgetsProcessor(AbstractProcessor):
 
     def handle_annotations(
         self,
-        acro_form: object,
+        acro_form: PDAcroForm,
         acro_form_resources: object,
         fields: list[Any],
         annotations: list[Any],
-        non_terminal_fields_map: dict[str, Any],
+        non_terminal_fields_map: dict[str | None, Any],
     ) -> None:
         """Walk a single page's annotations and rebuild field entries.
         Mirrors upstream's private ``handleAnnotations`` (Java line 120)."""
@@ -157,9 +159,9 @@ class AcroFormOrphanWidgetsProcessor(AbstractProcessor):
 
     def resolve_non_root_field(
         self,
-        acro_form: object,
-        parent: object,
-        non_terminal_fields_map: dict[str, Any],
+        acro_form: PDAcroForm,
+        parent: COSDictionary,
+        non_terminal_fields_map: dict[str | None, Any],
     ) -> Any | None:
         """Walk up to the nearest field root and instantiate it as the
         non-terminal parent. Mirrors upstream's private
@@ -180,15 +182,16 @@ class AcroFormOrphanWidgetsProcessor(AbstractProcessor):
         # override equals/hashCode, so membership is identity-based — ``id()``
         # is the faithful Python equivalent.
         visited: set[int] = set()
-        while parent.contains_key(COSName.PARENT):  # type: ignore[attr-defined]
+        while parent.contains_key(COSName.PARENT):
             if id(parent) in visited:
                 _log.warning("Field ignored: %s", parent)
                 return None  # Cycle detected
             visited.add(id(parent))
-            parent = parent.get_cos_dictionary(COSName.PARENT)  # type: ignore[attr-defined]
-            if parent is None:
+            next_parent = parent.get_cos_dictionary(COSName.PARENT)
+            if next_parent is None:
                 return None
-        key = parent.get_string(COSName.T)  # type: ignore[attr-defined]
+            parent = next_parent
+        key = parent.get_string(COSName.T)
         if non_terminal_fields_map.get(key) is None:
             field = PDFieldFactory.create_field(acro_form, parent, None)
             if field is not None:

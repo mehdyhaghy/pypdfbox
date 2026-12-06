@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSFloat, COSInteger
 
@@ -8,6 +8,7 @@ from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 if TYPE_CHECKING:
     from ....pd_document import PDDocument
     from ..pd_annotation import PDAnnotation
+    from ..pd_appearance_content_stream import PDAppearanceContentStream
 
 
 class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
@@ -65,10 +66,10 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
         fill_components = self._interior_components(annotation)
         with self.get_normal_appearance_as_content_stream() as cs:
             has_stroke = stroke_components is not None
-            if has_stroke:
+            if stroke_components is not None:
                 cs.set_stroking_color(stroke_components)
             has_background = fill_components is not None
-            if has_background:
+            if fill_components is not None:
                 cs.set_non_stroking_color(fill_components)
             self.set_opacity(cs, annotation.get_constant_opacity())
             cs.set_border_line(
@@ -97,7 +98,7 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
             cs.draw_shape(line_width, has_stroke, has_background)
 
     @staticmethod
-    def _emit_polygon(cs, path_array: list[list[float]]) -> None:
+    def _emit_polygon(cs: PDAppearanceContentStream, path_array: list[list[float]]) -> None:
         for i, points_array in enumerate(path_array):
             if i == 0 and len(points_array) == 2:
                 cs.move_to(points_array[0], points_array[1])
@@ -112,13 +113,14 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
                     )
         cs.close_path()
 
-    def get_path_array(self, annotation) -> list[list[float]] | None:
+    def get_path_array(self, annotation: Any) -> list[list[float]] | None:
         """Mirrors upstream's private ``getPathArray``
         (PDPolygonAppearanceHandler.java:157). PDF 2.0 ``/Path`` takes
         priority over PDF 1.x ``/Vertices``."""
         path = annotation.get_path() if hasattr(annotation, "get_path") else None
         if path is not None:
-            return path
+            path_array: list[list[float]] = path
+            return path_array
         vertices = annotation.get_vertices()
         if vertices is None:
             return None
@@ -136,7 +138,7 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
     def get_line_width(self) -> float:
         """Mirrors upstream's package-private ``getLineWidth``
         (PDPolygonAppearanceHandler.java:207)."""
-        annotation = self.get_annotation()
+        annotation: Any = self.get_annotation()
         bs = annotation.get_border_style()
         if bs is not None:
             return float(bs.get_width())
@@ -148,7 +150,7 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
         return 1.0
 
     @staticmethod
-    def _interior_components(annotation) -> list[float] | None:
+    def _interior_components(annotation: Any) -> list[float] | None:
         interior = getattr(annotation, "get_interior_color", lambda: None)()
         if interior is None:
             return None
@@ -158,7 +160,8 @@ class PDPolygonAppearanceHandler(PDAbstractAppearanceHandler):
         if hasattr(interior, "size"):
             if interior.size() == 0:
                 return None
-            return interior.to_float_array()
+            floats: list[float] = interior.to_float_array()
+            return floats
         seq = list(interior)
         return seq if seq else None
 

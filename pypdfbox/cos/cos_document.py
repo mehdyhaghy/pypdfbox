@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.io import RandomAccessRead, ScratchFile
 
@@ -138,7 +138,7 @@ class COSDocument(COSBase):
         ``pool.computeIfAbsent(null, ...)`` yields ``null`` for a null key
         (oracle-confirmed, wave 1537)."""
         if key is None:
-            return None  # type: ignore[return-value]
+            return None
         packed = key._number_and_generation
         existing = self._pool.get(packed)
         missing_loader = self._missing_object_loader
@@ -215,7 +215,7 @@ class COSDocument(COSBase):
     def get_object_keys(self) -> list[COSObjectKey]:
         return list(self._pool_keys.values())
 
-    def get_key(self, base_object: COSBase) -> COSObjectKey | None:
+    def get_key(self, base_object: COSBase) -> COSObjectKey | None:  # type: ignore[override]
         """Return the object-pool key for ``base_object``, or ``None``.
 
         Mirrors PDFBox ``getKey(COSBase)``: this is a linear scan over the
@@ -254,12 +254,13 @@ class COSDocument(COSBase):
                     get_object_from_pool(key)
                 xref_table[key] = offset
             return
-        for key in table:
+        no_none = cast("dict[COSObjectKey, int]", table)
+        for key in no_none:
             if key._number_and_generation not in pool:
                 get_object_from_pool(key)
         # A dict-to-dict update reuses the stored hashes: no per-key
         # ``COSObjectKey.__hash__`` call.
-        self._xref_table.update(table)
+        self._xref_table.update(no_none)
 
     def add_x_ref_table(self, table: dict[COSObjectKey | None, int]) -> None:
         """Alias for :meth:`add_xref_table` matching the parity-audit's
@@ -333,7 +334,7 @@ class COSDocument(COSBase):
                 continue
             resolved = cos_obj.get_object()
             if isinstance(resolved, COSDictionary):
-                t = resolved.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+                t = resolved.get_dictionary_object(COSName.TYPE)
                 if isinstance(t, COSName) and (
                     t == target or (target_alt is not None and t == target_alt)
                 ):
@@ -404,7 +405,7 @@ class COSDocument(COSBase):
         document-graph traversal one method away."""
         if self._trailer is None:
             return None
-        catalog = self._trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        catalog = self._trailer.get_dictionary_object(COSName.ROOT)
         return catalog if isinstance(catalog, COSDictionary) else None
 
     def get_document_id(self) -> COSArray | None:
@@ -413,7 +414,7 @@ class COSDocument(COSBase):
         array. Mirrors upstream ``getDocumentID()`` (Java line 367)."""
         if self._trailer is None:
             return None
-        return self._trailer.get_cos_array(COSName.ID)  # type: ignore[attr-defined]
+        return self._trailer.get_cos_array(COSName.ID)
 
     def set_document_id(self, ids: COSArray) -> None:
         """Write ``trailer/ID``. The trailer is auto-created when absent —
@@ -422,19 +423,19 @@ class COSDocument(COSBase):
         scratch."""
         if self._trailer is None:
             self.set_trailer(COSDictionary())
-        self._trailer.set_item(COSName.ID, ids)  # type: ignore[attr-defined]
+        cast("COSDictionary", self._trailer).set_item(COSName.ID, ids)
 
     def is_encrypted(self) -> bool:
         """Mirrors upstream ``isEncrypted()`` (Java line 335)."""
         if self._trailer is None:
             return False
-        return self._trailer.contains_key(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        return self._trailer.contains_key(COSName.ENCRYPT)
 
     def get_encryption_dictionary(self) -> COSDictionary | None:
         """Mirrors upstream ``getEncryptionDictionary()`` (Java line 346)."""
         if self._trailer is None:
             return None
-        enc = self._trailer.get_dictionary_object(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        enc = self._trailer.get_dictionary_object(COSName.ENCRYPT)
         return enc if isinstance(enc, COSDictionary) else None
 
     def set_encryption_dictionary(self, enc_dictionary: COSDictionary) -> None:
@@ -445,7 +446,7 @@ class COSDocument(COSBase):
         building a document from scratch do not have to seed it first."""
         if self._trailer is None:
             self.set_trailer(COSDictionary())
-        self._trailer.set_item(COSName.ENCRYPT, enc_dictionary)  # type: ignore[attr-defined]
+        cast("COSDictionary", self._trailer).set_item(COSName.ENCRYPT, enc_dictionary)
 
     def is_decrypted(self) -> bool:
         """``True`` once the parser has run the security handler over every

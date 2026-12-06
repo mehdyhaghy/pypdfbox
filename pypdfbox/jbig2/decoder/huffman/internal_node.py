@@ -3,10 +3,15 @@
 Port of ``org.apache.pdfbox.jbig2.decoder.huffman.InternalNode``.
 """
 
+from typing import TYPE_CHECKING, cast
+
 from pypdfbox.jbig2.decoder.huffman.node import Node
 from pypdfbox.jbig2.decoder.huffman.out_of_band_node import OutOfBandNode
 from pypdfbox.jbig2.decoder.huffman.value_node import ValueNode
 from pypdfbox.jbig2.io.image_input_stream import ImageInputStream
+
+if TYPE_CHECKING:
+    from pypdfbox.jbig2.decoder.huffman.huffman_table import Code
 
 
 class InternalNode(Node):
@@ -17,7 +22,7 @@ class InternalNode(Node):
         self.zero: Node | None = None
         self.one: Node | None = None
 
-    def append(self, c: object) -> None:
+    def append(self, c: Code) -> None:
         # ignore unused codes
         if c.prefix_length == 0:
             return
@@ -54,15 +59,17 @@ class InternalNode(Node):
             if bit == 1:
                 if self.one is None:
                     self.one = InternalNode(self.depth + 1)
-                self.one.append(c)
+                cast("InternalNode", self.one).append(c)
             else:
                 if self.zero is None:
                     self.zero = InternalNode(self.depth + 1)
-                self.zero.append(c)
+                cast("InternalNode", self.zero).append(c)
 
     def decode(self, iis: ImageInputStream) -> int:
         b = iis.read_bit()
         n = self.zero if b == 0 else self.one
+        if TYPE_CHECKING:
+            assert n is not None
         return n.decode(iis)
 
     def __str__(self) -> str:

@@ -1,4 +1,5 @@
 import math
+from typing import cast
 
 from pypdfbox.cos import COSArray, COSFloat, COSInteger
 
@@ -123,7 +124,7 @@ class PDLineDashPattern:
     def get_phase(self) -> int:
         # Upstream ``getPhase()`` returns ``int`` (the field is ``int``); the
         # stored phase is always an int, so this returns one too.
-        return self._phase
+        return cast("int", self._phase)
 
     def get_phase_int(self) -> int:
         """Return the dash phase as ``int``, matching upstream's

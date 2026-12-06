@@ -27,7 +27,7 @@ import logging
 import tkinter as tk
 import webbrowser
 from tkinter import ttk
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.debugger.pagepane.debug_text_overlay import DebugTextOverlay
 
@@ -204,9 +204,9 @@ class PagePane:
         except ImportError:
             # Action/destination machinery isn't loadable — fall back to
             # the URI-only path used by the original code.
-            PDActionGoTo = None  # noqa: N806
-            PDNamedDestination = None  # noqa: N806
-            PDPageDestination = None  # noqa: N806
+            PDActionGoTo = None  # type: ignore[misc, assignment]  # noqa: N806
+            PDNamedDestination = None  # type: ignore[misc, assignment]  # noqa: N806
+            PDPageDestination = None  # type: ignore[misc, assignment]  # noqa: N806
             try:
                 from pypdfbox.pdmodel.interactive.action.pd_action_uri import (
                     PDActionURI,
@@ -670,7 +670,7 @@ class PagePane:
         if self._statuslabel is None:
             return
         with contextlib.suppress(tk.TclError):
-            self._statuslabel.configure(text=text)
+            cast("Any", self._statuslabel).configure(text=text)
 
     # ------------------------------------------------------------------
     # Back-compat private aliases (wave 1308 promoted these to public)

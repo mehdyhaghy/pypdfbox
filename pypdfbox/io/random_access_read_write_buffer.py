@@ -28,7 +28,7 @@ class RandomAccessReadWriteBuffer(RandomAccessReadBuffer, RandomAccess):
     # RandomAccessWrite contract
     # ------------------------------------------------------------------
 
-    def write(self, b: int | bytes | bytearray | memoryview) -> None:  # type: ignore[override]
+    def write(self, b: int | bytes | bytearray | memoryview) -> None:
         """Write a single byte (``int``) or a bytes-like object.
 
         Mirrors upstream ``write(int)`` / ``write(byte[], int, int)`` /

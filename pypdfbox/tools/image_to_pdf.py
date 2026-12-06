@@ -7,6 +7,7 @@ Upstream Java reference:
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 from pypdfbox.pdmodel.graphics.image.pd_image_x_object import PDImageXObject
 from pypdfbox.pdmodel.pd_document import PDDocument
@@ -14,10 +15,14 @@ from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 
+# The paper-size constants are attached to ``PDRectangle`` after its class
+# body runs, so the type checker reads them through this alias.
+_PAPER: Any = PDRectangle
+
 
 class ImageToPDF:
     def __init__(self) -> None:
-        self.media_box: PDRectangle = PDRectangle.LETTER
+        self.media_box: PDRectangle = _PAPER.LETTER
         self.auto_orientation: bool = False
         self.landscape: bool = False
         self.page_size: str = "Letter"
@@ -67,18 +72,19 @@ class ImageToPDF:
     @staticmethod
     def create_rectangle(paper_size: str) -> PDRectangle:
         """Mirror of upstream private static ``createRectangle``."""
-        table = {
-            "letter": PDRectangle.LETTER,
-            "legal": PDRectangle.LEGAL,
-            "a0": PDRectangle.A0,
-            "a1": PDRectangle.A1,
-            "a2": PDRectangle.A2,
-            "a3": PDRectangle.A3,
-            "a4": PDRectangle.A4,
-            "a5": PDRectangle.A5,
-            "a6": PDRectangle.A6,
+        table: dict[str, PDRectangle] = {
+            "letter": _PAPER.LETTER,
+            "legal": _PAPER.LEGAL,
+            "a0": _PAPER.A0,
+            "a1": _PAPER.A1,
+            "a2": _PAPER.A2,
+            "a3": _PAPER.A3,
+            "a4": _PAPER.A4,
+            "a5": _PAPER.A5,
+            "a6": _PAPER.A6,
         }
-        return table.get(paper_size.lower(), PDRectangle.LETTER)
+        result: PDRectangle = table.get(paper_size.lower(), _PAPER.LETTER)
+        return result
 
     def get_media_box(self) -> PDRectangle:
         return self.media_box

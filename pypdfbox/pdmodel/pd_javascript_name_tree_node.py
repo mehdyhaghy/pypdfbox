@@ -1,7 +1,7 @@
 from pypdfbox.cos import COSBase, COSDictionary, COSName, COSStream, COSString
 from pypdfbox.pdmodel.common.pd_name_tree_node import PDNameTreeNode
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _ACTION: COSName = COSName.get_pdf_name("Action")
 _S: COSName = COSName.get_pdf_name("S")
 _JS: COSName = COSName.get_pdf_name("JS")

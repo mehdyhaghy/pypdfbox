@@ -934,7 +934,11 @@ class DomXmpParser:
                 # validate the declarations and register the custom
                 # namespaces, properties and value types in the TypeMapping.
                 # Invalid declarations raise in both modes, as upstream.
-                _populate_schema_types(metadata, items, self._strict_parsing)
+                _populate_schema_types(
+                    metadata,
+                    cast("list[PDFASchemaType]", items),
+                    self._strict_parsing,
+                )
         return declared
 
     def _validate_defined_type_fields(
@@ -1187,7 +1191,11 @@ class DomXmpParser:
                         {
                             name: value
                             for name in JobType._FIELD_TYPES
-                            if (value := instance.get_property_value_as_string(name))
+                            if (
+                                value := cast(
+                                    "AbstractStructuredType", instance
+                                ).get_property_value_as_string(name)
+                            )
                             is not None
                         }
                     )

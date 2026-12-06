@@ -13,6 +13,8 @@ fontTools (``fontTools.cffLib.cffStandardStrings``).
 """
 
 
+from typing import cast
+
 from pypdfbox._lazy_exports import lazy_modules
 from pypdfbox.fontbox.encoding.encoding import Encoding
 
@@ -25,7 +27,7 @@ class CFFEncoding(Encoding):
 
     # -- construction helpers --------------------------------------------
 
-    def add(self, *args: object) -> None:  # type: ignore[override]
+    def add(self, *args: object) -> None:
         """Add a (code, sid[, name]) entry to the encoding.
 
         Python lacks the static-method overloading the Java upstream
@@ -83,10 +85,12 @@ def _name_for_sid(sid: int) -> str:
     ``CFFStandardString.getName(int)`` which throws on negative SIDs but
     we follow Python conventions here.
     """
-    from fontTools.cffLib import cffStandardStrings
+    from fontTools.cffLib import (  # type: ignore[import-untyped]
+        cffStandardStrings,
+    )
 
     if 0 <= sid < len(cffStandardStrings):
-        return cffStandardStrings[sid]
+        return cast("str", cffStandardStrings[sid])
     return ".notdef"
 
 

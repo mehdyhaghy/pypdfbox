@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -16,6 +16,9 @@ from pypdfbox.io.io_utils import close_quietly
 
 if TYPE_CHECKING:
     from pypdfbox.io import MemoryUsageSetting
+    from pypdfbox.pdmodel.interactive.annotation.pd_annotation_popup import (
+        PDAnnotationPopup,
+    )
     from pypdfbox.pdmodel.pd_document import PDDocument
     from pypdfbox.pdmodel.pd_page import PDPage
 
@@ -882,7 +885,7 @@ class Splitter:
                             cloned_action_dict = _shallow_copy(
                                 action.get_cos_object()
                             )
-                            dst_action = PDActionFactory.create_action(
+                            dst_action: Any = PDActionFactory.create_action(
                                 cloned_action_dict
                             )
                             dst_action.set_destination(dst_destination)
@@ -919,10 +922,11 @@ class Splitter:
                             list(popup_dict.entry_set())
                         )
                         self._annot_dict_map[id(popup_dict)] = cloned_popup_dict
-                        annotation_popup_clone = PDAnnotation.create_annotation(
-                            cloned_popup_dict
+                        annotation_popup_clone = cast(
+                            "PDAnnotationPopup",
+                            PDAnnotation.create_annotation(cloned_popup_dict),
                         )
-                        annotation_popup_clone.set_parent(annotation)
+                        annotation_popup_clone.set_parent(cast("Any", annotation))
                         annotation.set_popup(annotation_popup_clone)
                         if annotation_popup_clone.get_page() is not None:
                             annotation_popup_clone.set_page(imported)
@@ -1066,7 +1070,8 @@ class Splitter:
         snapshotted by :meth:`_ensure_chunk_page_ids`."""
         if page_tree is self._chunk_page_tree:
             return id(page_dict) in self._chunk_page_ids
-        return page_tree.index_of(page_dict) >= 0
+        found: bool = page_tree.index_of(page_dict) >= 0
+        return found
 
     # ---------- structure-tree cloning ----------
 
@@ -1163,6 +1168,7 @@ class Splitter:
         src_dict = src_root.get_cos_object().get_dictionary_object(_CLASS_MAP)
         dst_dict = COSDictionary()
         if isinstance(src_dict, COSDictionary):
+            value: COSBase | None
             for key, value in src_dict.entry_set():
                 if isinstance(value, COSObject):
                     value = value.get_object()
@@ -1208,10 +1214,11 @@ class Splitter:
         memo = self._k_array_clones.get(key)
         if memo is not None:
             # None while the array is being cloned, i.e. for a cycle
-            return memo[3]
+            return cast("COSBase | None", memo[3])
         memo = [src, dst_parent, current_page_dict, None]
         self._k_array_clones[key] = memo
         dst = COSArray()
+        entry: COSBase | None
         for i in range(src.size()):
             entry = src.get(i)
             if isinstance(entry, COSObject):
@@ -1619,7 +1626,8 @@ class Splitter:
     def _get_id_tree_as_map(node: Any) -> dict[str, Any]:
         """Flatten an ID name tree. Mirrors upstream ``getTreeAsMap`` on the
         source ``/IDTree``."""
-        return node.get_tree_as_map()
+        tree: dict[str, Any] = node.get_tree_as_map()
+        return tree
 
     # ---------- resource walking ----------
 

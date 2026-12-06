@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSDictionary, COSName
 from pypdfbox.fontbox.cff._subr_limits import SubrLimitError
@@ -12,6 +12,7 @@ from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 from .pd_cid_font import PDCIDFont
 
 if TYPE_CHECKING:
+    from pypdfbox.fontbox.cff.type2_char_string import Type2CharString
     from pypdfbox.pdmodel.pd_resource_cache import PDResourceCache
 
     from .pd_type0_font import PDType0Font
@@ -50,7 +51,7 @@ def _uni_name_of_code_point(code_point: int) -> str:
 def _safe_font_name(font: Any) -> str | None:
     """``font.getName()`` that never raises."""
     try:
-        return font.get_name()
+        return cast("str | None", font.get_name())
     except Exception:
         return None
 
@@ -68,7 +69,7 @@ def _warn_fallback(font: Any, base_font: str | None) -> None:
     _LOG.warning("Using fallback %s for CID-keyed font %s", key[0], base_font)
 
 
-def _font_box_font_path(font: Any, name: str) -> list[tuple]:
+def _font_box_font_path(font: Any, name: str) -> list[tuple[Any, ...]]:
     """``t1Font.getPath(name)`` for a substitute FontBox font, in the shared
     path-command format and in font units. A TrueType (``glyf``) substitute
     is drawn by GID, so a name that resolves to ``.notdef`` draws the
@@ -352,7 +353,7 @@ class PDCIDFontType0(PDCIDFont):
 
     # ---------- /FontFile3 + /Subtype /CIDFontType0C wiring ----------
 
-    def is_embedded(self) -> bool:  # type: ignore[override]
+    def is_embedded(self) -> bool:
         """``True`` when the font carries a usable embedded CFF program.
 
         Mirrors upstream ``PDCIDFontType0.isEmbedded``: the font counts as
@@ -382,7 +383,7 @@ class PDCIDFontType0(PDCIDFont):
         font_file3 = descriptor.get_font_file3()
         if font_file3 is None:
             return False
-        subtype = font_file3.get_cos_object().get_name(COSName.SUBTYPE)  # type: ignore[attr-defined]
+        subtype = font_file3.get_cos_object().get_name(COSName.SUBTYPE)
         return subtype in (_CID_FONT_TYPE0C, _OPEN_TYPE)
 
     def is_damaged(self) -> bool:
@@ -493,7 +494,7 @@ class PDCIDFontType0(PDCIDFont):
             # (e.g. 250), not 0. Mirrors upstream
             # ``PDCIDFontType0.getWidthFromFont`` /
             # ``cidFont.getType2CharString(cid).getWidth()`` (no hasGlyph gate).
-            advance = program.get_width(cid)
+            advance = cast("CFFCIDFont", program).get_width(cid)
         else:
             # Name-keyed CFF descendant (rare): look the glyph up by name,
             # returning ``None`` when the program has no such glyph.
@@ -505,7 +506,7 @@ class PDCIDFontType0(PDCIDFont):
             return None
         return advance * 1000.0 / units_per_em
 
-    def get_glyph_width(self, cid: int) -> float:  # type: ignore[override]
+    def get_glyph_width(self, cid: int) -> float:
         """Width of ``cid`` in 1/1000 em.
 
         Resolution order, mirroring upstream ``PDCIDFontType0``:
@@ -553,7 +554,9 @@ class PDCIDFontType0(PDCIDFont):
                 width = float(cid_font.get_width(cid))
             elif self.is_embedded():
                 # embedded name-keyed CFF: the CID is the GID
-                width = float(self.get_type2_char_string(cid).get_width())
+                width = float(
+                    cast("Type2CharString", self.get_type2_char_string(cid)).get_width()
+                )
             else:
                 t1_font = self._get_t1_font()
                 if t1_font is None:
@@ -570,7 +573,7 @@ class PDCIDFontType0(PDCIDFont):
         # fontMatrixTransform = fontMatrix.createAffineTransform().scale(1000, 1000)
         return matrix[0] * width * 1000.0 + matrix[4]
 
-    def get_average_font_width(self) -> float:  # type: ignore[override]
+    def get_average_font_width(self) -> float:
         """Mean glyph advance for this CID font in 1/1000 em.
 
         Mirrors upstream ``PDCIDFontType0.getAverageFontWidth``, which
@@ -643,7 +646,9 @@ class PDCIDFontType0(PDCIDFont):
 
     # ---------- font-level metrics ----------
 
-    def get_font_matrix(self) -> tuple[float, float, float, float, float, float]:
+    def get_font_matrix(
+        self,
+    ) -> tuple[float, float, float, float, float, float]:
         """Six-element font matrix.
 
         Mirrors upstream ``PDCIDFontType0.getFontMatrix``: when an
@@ -681,7 +686,7 @@ class PDCIDFontType0(PDCIDFont):
             float(matrix[5]),
         )
 
-    def get_bounding_box(self) -> PDRectangle | None:  # type: ignore[override]
+    def get_bounding_box(self) -> PDRectangle | None:
         """Return the font's bounding box as a :class:`PDRectangle`.
 
         Mirrors upstream ``PDCIDFontType0.getBoundingBox`` — caches the
@@ -765,7 +770,7 @@ class PDCIDFontType0(PDCIDFont):
 
     # ---------- glyph paths ----------
 
-    def get_glyph_path(self, cid: int) -> list[tuple]:
+    def get_glyph_path(self, cid: int) -> list[tuple[Any, ...]]:
         """CFF outline for ``cid``, in font units. Returns ``[]`` when
         the font has no embedded CFF program or the CID is unmapped.
 
@@ -809,7 +814,7 @@ class PDCIDFontType0(PDCIDFont):
             return None
         return self.get_font_box_font()
 
-    def get_type2_char_string(self, cid: int) -> object | None:
+    def get_type2_char_string(self, cid: int) -> Type2CharString | None:
         """Return the Type 2 charstring for ``cid``, or ``None`` when the
         font (embedded or substituted) does not contain Type 2 charstrings.
 
@@ -822,7 +827,7 @@ class PDCIDFontType0(PDCIDFont):
         program = self.get_cff_font()
         if program is not None and not isinstance(program, CFFCIDFont):
             # Embedded name-keyed CFF: CID is GID.
-            return program.get_type2_char_string(int(cid))
+            return cast("Type2CharString", program.get_type2_char_string(int(cid)))
         cid_font = self._get_cid_font()
         if cid_font is not None:
             # Pass the CID straight through: ``CFFCIDFont.get_type2_char_string``
@@ -830,11 +835,11 @@ class PDCIDFontType0(PDCIDFont):
             # ``cidFont.getType2CharString(cid)``). Pre-resolving the GID here
             # and passing *that* would trigger a second CID→GID lookup inside
             # the CFFCIDFont accessor, corrupting the returned wrapper's GID.
-            return cid_font.get_type2_char_string(int(cid))
+            return cast("Type2CharString", cid_font.get_type2_char_string(int(cid)))
         t1_font = self._get_t1_font()
         if isinstance(t1_font, CFFType1Font):
             # Name-keyed CFF: CID is GID.
-            return t1_font.get_type2_char_string(int(cid))
+            return cast("Type2CharString", t1_font.get_type2_char_string(int(cid)))
         return None
 
     # ---------- glyph name / path / hasGlyph (upstream-named) ----------
@@ -863,7 +868,7 @@ class PDCIDFontType0(PDCIDFont):
             return ".notdef"
         return _uni_name_of_code_point(ord(unicodes[0]))
 
-    def get_path(self, code: int, parent: PDType0Font | None) -> list[tuple]:
+    def get_path(self, code: int, parent: PDType0Font | None) -> list[tuple[Any, ...]]:
         """Glyph outline for the character ``code`` in *font units*.
 
         Mirrors upstream trunk ``PDCIDFontType0.getPath(int, PDType0Font)``
@@ -914,7 +919,7 @@ class PDCIDFontType0(PDCIDFont):
 
     def get_normalized_path(
         self, code: int, parent: PDType0Font | None
-    ) -> list[tuple]:
+    ) -> list[tuple[Any, ...]]:
         """Glyph outline for the character ``code``.
 
         Mirrors upstream ``PDCIDFontType0.getNormalizedPath``, which simply
@@ -950,7 +955,7 @@ class PDCIDFontType0(PDCIDFont):
             if t1_font is None:
                 return super().has_glyph(code, parent)
             if self.is_embedded() and isinstance(t1_font, CFFType1Font):
-                return t1_font.get_type2_char_string(cid).get_gid() != 0
+                return bool(t1_font.get_type2_char_string(cid).get_gid() != 0)
             return bool(t1_font.has_glyph(self.get_glyph_name(code, parent)))
         except Exception:
             return False

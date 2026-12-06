@@ -14,7 +14,7 @@ triangulation runs on top of this output.
 """
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .pd_triangle_based_shading_type import PDTriangleBasedShadingType
 
@@ -366,7 +366,7 @@ class PDMeshBasedShadingType(PDTriangleBasedShadingType):
 
         bits_per_coordinate = self.get_bits_per_coordinate()
         bits_per_component = self.get_bits_per_component()
-        bits_per_flag = self.get_bits_per_flag()
+        bits_per_flag = cast("Any", self).get_bits_per_flag()
         if bits_per_coordinate <= 0 or bits_per_component <= 0 or bits_per_flag <= 0:
             return []
 

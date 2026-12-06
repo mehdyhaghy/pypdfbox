@@ -12,6 +12,7 @@ keeps the checkbox creation visible and documents the missing step.
 
 import contextlib
 import sys
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSDictionary
 from pypdfbox.pdmodel.graphics.color.pd_color import PDColor
@@ -27,6 +28,9 @@ from pypdfbox.pdmodel.interactive.form.pd_check_box import PDCheckBox
 from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.interactive.annotation.pd_annotation_widget import PDAnnotationWidget
 
 
 class CreateCheckBox:
@@ -100,7 +104,7 @@ class CreateCheckBox:
             document.save(filename)
 
     @staticmethod
-    def get_line_width(widget) -> float:  # type: ignore[no-untyped-def]
+    def get_line_width(widget: PDAnnotationWidget) -> float:
         """Return the widget's border width, defaulting to 1 — promoted
         from the upstream static helper (line 207)."""
         bs = widget.get_border_style()
@@ -110,8 +114,8 @@ class CreateCheckBox:
 
     @staticmethod
     def create_appearance_stream(
-        document, widget, on: bool, font  # type: ignore[no-untyped-def]
-    ):
+        document: PDDocument, widget: PDAnnotationWidget, on: bool, font: Any
+    ) -> None:
         """Build the on/off appearance stream for the checkbox widget —
         promoted from upstream's private static
         ``createAppearanceStream`` (line 120).

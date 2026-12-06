@@ -219,7 +219,7 @@ class StreamPane:
             _LOG.error("%s", exc)
 
     def _rebuild_notebook(self, tabs: Iterable[tuple[Any, str]]) -> None:
-        for tab_id in self._notebook.tabs():
+        for tab_id in self._notebook.tabs():  # type: ignore[no-untyped-call]
             self._notebook.forget(tab_id)
         for widget, label in tabs:
             self._notebook.add(widget, text=label)
@@ -603,7 +603,8 @@ class DocumentCreator:
         try:
             with in_stream as src:
                 raw = src.read()
-            return raw.decode(encoding, errors="replace")
+            text: str = raw.decode(encoding, errors="replace")
+            return text
         except OSError as exc:
             _LOG.error("read stream failed: %s", exc)
             return None

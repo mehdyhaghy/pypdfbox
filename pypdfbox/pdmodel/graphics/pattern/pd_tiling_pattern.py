@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.common.pd_stream import PDStream
     from pypdfbox.pdmodel.pd_resource_cache import PDResourceCache
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _PATTERN: COSName = COSName.get_pdf_name("Pattern")
 _PATTERN_TYPE: COSName = COSName.get_pdf_name("PatternType")
 _PAINT_TYPE: COSName = COSName.get_pdf_name("PaintType")
@@ -23,7 +23,7 @@ _TILING_TYPE: COSName = COSName.get_pdf_name("TilingType")
 _BBOX: COSName = COSName.get_pdf_name("BBox")
 _X_STEP: COSName = COSName.get_pdf_name("XStep")
 _Y_STEP: COSName = COSName.get_pdf_name("YStep")
-_RESOURCES: COSName = COSName.RESOURCES  # type: ignore[attr-defined]
+_RESOURCES: COSName = COSName.RESOURCES
 
 
 class PDTilingPattern(PDAbstractPattern):

@@ -44,7 +44,9 @@ class CFFStandardString:
         per-font STRING INDEX (see upstream ``CFFParser.readString``,
         line 909).
         """
-        from fontTools.cffLib import cffStandardStrings
+        from fontTools.cffLib import (  # type: ignore[import-untyped]
+            cffStandardStrings,
+        )
 
         if 0 <= sid < NUM_STANDARD_STRINGS:
             return str(cffStandardStrings[sid])

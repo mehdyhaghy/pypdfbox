@@ -32,7 +32,7 @@ Type1Font accessors can hand it on.
 import logging
 import re
 import string
-from typing import Any
+from typing import Any, cast
 
 from .type1_font_util import Type1FontUtil
 
@@ -1863,7 +1863,10 @@ class Type1Parser:
 
         len_iv = 4
         for _ in range(length):
-            if not (lex.peek_token() is not None and lex.peek_token()[0] == TOKEN_LITERAL):
+            if not (
+                lex.peek_token() is not None
+                and cast("tuple[str, Any]", lex.peek_token())[0] == TOKEN_LITERAL
+            ):
                 break
             key = self.read(TOKEN_LITERAL)[1]
             if key == "Subrs":

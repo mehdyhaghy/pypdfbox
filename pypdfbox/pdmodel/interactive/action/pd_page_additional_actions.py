@@ -4,7 +4,7 @@ from .pd_action import PDAction
 from .pd_action_factory import PDActionFactory
 
 _O: COSName = COSName.get_pdf_name("O")
-_C: COSName = COSName.C  # type: ignore[attr-defined]
+_C: COSName = COSName.C
 
 
 class PDPageAdditionalActions:

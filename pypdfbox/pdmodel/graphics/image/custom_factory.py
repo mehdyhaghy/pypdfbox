@@ -17,7 +17,7 @@ class CustomFactory:
 
     __slots__ = ("_fn",)
 
-    def __init__(self, fn: Callable[[Any, bytes], Any]) -> None:
+    def __init__(self, fn: Callable[[Any, bytes], PDImageXObject]) -> None:
         self._fn = fn
 
     def create_from_byte_array(

@@ -9,7 +9,7 @@ nodes so callers that introspect a DOM keep working.
 """
 
 import re
-from typing import BinaryIO
+from typing import BinaryIO, cast
 from xml.dom import minidom
 from xml.dom.minidom import Document, Element
 
@@ -61,14 +61,19 @@ class XMLUtil:
             if contains_doctype(data):
                 raise OSError("DOCTYPE declarations are not allowed")
             try:
-                from defusedxml import minidom as _defused_minidom
+                from defusedxml import (  # type: ignore[import-untyped]
+                    minidom as _defused_minidom,
+                )
 
                 # pragma: no cover -- defusedxml is an optional hardening
                 # path; not in pyproject (the project ships permissive-only,
                 # no-new-deps gate) so this branch only fires for downstream
                 # users who add defusedxml themselves.
-                return _defused_minidom.parseString(  # pragma: no cover
-                    data, forbid_dtd=True, forbid_entities=True
+                return cast(  # pragma: no cover
+                    "Document",
+                    _defused_minidom.parseString(
+                        data, forbid_dtd=True, forbid_entities=True
+                    ),
                 )
             except ImportError:
                 return minidom.parseString(data)

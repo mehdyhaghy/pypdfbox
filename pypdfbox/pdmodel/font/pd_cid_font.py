@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     from .pd_font_descriptor import PDFontDescriptor
     from .pd_type0_font import PDType0Font
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 _FONT: COSName = COSName.get_pdf_name("Font")
 _BASE_FONT: COSName = COSName.get_pdf_name("BaseFont")
 _FONT_DESCRIPTOR: COSName = COSName.get_pdf_name("FontDescriptor")
@@ -283,7 +283,7 @@ class PDCIDFont:
         """Return ``/DW`` as a float, defaulting to 1000 per the spec."""
         return self._dict.get_float(_DW, 1000.0)
 
-    def get_widths(self) -> dict[int, float]:  # type: ignore[override]
+    def get_widths(self) -> dict[int, float]:
         """Parse ``/W`` into a ``CID -> width`` map (1/1000 em).
 
         Per PDF 32000-1 §9.7.4.3 the ``/W`` array uses two interleaved
@@ -773,7 +773,7 @@ class PDCIDFont:
 
     def get_hinted_normalized_path(
         self, code: int, ppem: int, parent: PDType0Font | None
-    ) -> list[tuple] | None:
+    ) -> list[tuple[Any, ...]] | None:
         """Hinted normalized outline for ``code`` at ``ppem``; ``None`` here.
 
         Mirrors upstream trunk ``PDCIDFont.getHintedNormalizedPath(int, int,
@@ -885,6 +885,7 @@ class PDCIDFont:
             "subclasses must override."
         )
 
+    @abstractmethod
     def encode(self, unicode_codepoint: int, parent: PDType0Font | None) -> bytes:
         """Encode a Unicode codepoint as PDF content-stream bytes.
 
@@ -935,7 +936,7 @@ class PDCIDFont:
         base has no program and returns ``0.0``."""
         return 0.0
 
-    def get_path(self, code: int, parent: PDType0Font | None) -> list[tuple]:
+    def get_path(self, code: int, parent: PDType0Font | None) -> list[tuple[Any, ...]]:
         """Glyph path for ``code``. Upstream trunk declares
         ``getPath(int, PDType0Font)`` abstract; the base has no program and
         returns an empty path."""
@@ -943,7 +944,7 @@ class PDCIDFont:
 
     def get_normalized_path(
         self, code: int, parent: PDType0Font | None
-    ) -> list[tuple]:
+    ) -> list[tuple[Any, ...]]:
         """Normalized glyph path for ``code``. Upstream trunk declares
         ``getNormalizedPath(int, PDType0Font)`` abstract; the base has no
         program and returns an empty path."""

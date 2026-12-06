@@ -21,6 +21,7 @@ against the live PDFBox 3.0.7 oracle. Notably:
 import base64
 import contextlib
 import io
+from collections.abc import Buffer
 from typing import BinaryIO
 
 
@@ -104,7 +105,7 @@ class ASCII85OutputStream(io.RawIOBase):
                 self._line_break = self._max_line
         self._count = 0
 
-    def write(self, b) -> int:  # type: ignore[override]
+    def write(self, b: int | Buffer) -> int:
         if isinstance(b, int):
             self._write_byte(b)
             return 1

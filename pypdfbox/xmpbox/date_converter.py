@@ -25,9 +25,10 @@ same field names so the port stays a 1:1 read of the Java code.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from typing import ClassVar
+from typing import ClassVar, cast
 
 # Mirrors upstream's regex check that distinguishes a leading-ISO-style date
 # (``YYYY-MM-DDT...``) from the ``D:YYYYMMDD...`` PDF dictionary form.
@@ -204,6 +205,10 @@ class _GregLike:
                 self.minute,
                 self.second,
             )
+
+
+# SimpleDateFormat-shape handler: ``(text) -> (cal | None, consumed_chars)``.
+_Handler = Callable[[str], tuple[_GregLike | None, int]]
 
 
 def _from_iso8601(date_string: str) -> datetime:
@@ -459,7 +464,9 @@ def to_calendar_strict(date_string: str | None) -> datetime | None:
     # normalise through a base UTC moment + timedelta the way Calendar does.
     if zone is None:
         zone = datetime.now().astimezone().tzinfo  # local default zone
-    return _build_lenient(year, month - 1, day, hour, minute, second, zone)
+    return _build_lenient(
+        year, month - 1, day, hour, minute, second, cast("tzinfo", zone)
+    )
 
 
 def _build_lenient(
@@ -826,10 +833,11 @@ class DateConverter:
         elif not had_gmt:
             # try to process as a name; "GMT" / "UTC" already consumed above.
             tz_text = text[initial_where.index :].strip()
-            tz_offset_millis = _lookup_named_tz_offset(tz_text)
-            if tz_offset_millis is None:
+            named_offset = _lookup_named_tz_offset(tz_text)
+            if named_offset is None:
                 # unknown name → no timezone
                 return False
+            tz_offset_millis = named_offset
             where.index = len(text)
 
         DateConverter.adjust_time_zone_nicely(cal, tz_offset_millis)
@@ -1313,7 +1321,7 @@ def _make_handler_mmdd_yyyy(text: str) -> tuple[_GregLike | None, int]:
     return cal, match.end()
 
 
-def _make_handler_locale(fmt: str):
+def _make_handler_locale(fmt: str) -> _Handler:
     """Build a handler that delegates to :func:`parse_with_locale`.
 
     Wave 1387 closes the locale-sensitive parsing divergence; this adapter
@@ -1346,6 +1354,7 @@ def _make_handler_locale(fmt: str):
                 break
         if best_end == -1:
             return None, 0
+        parsed = cast("datetime", parsed)
         cal = DateConverter.new_greg()
         try:
             cal.set_fields(
@@ -1364,7 +1373,7 @@ def _make_handler_locale(fmt: str):
     return handler
 
 
-def _make_handler_locale_split_at_tz(fmt: str):
+def _make_handler_locale_split_at_tz(fmt: str) -> _Handler:
     """Like :func:`_make_handler_locale` but stops before a ``z`` literal.
 
     Patterns that embed a ``z`` (Java TZ-designator) sandwich a TZ token
@@ -1448,7 +1457,7 @@ def _make_handler_locale_split_at_tz(fmt: str):
     return handler
 
 
-_SIMPLE_FORMAT_HANDLERS = {
+_SIMPLE_FORMAT_HANDLERS: dict[str, _Handler] = {
     "dd MMM yy HH:mm:ss": _make_handler_dd_mmm_yy_hms,
     "dd MMM yy HH:mm": _make_handler_dd_mmm_yy_hm,
     "yyyy MMM d": _make_handler_yyyy_mmm_d,

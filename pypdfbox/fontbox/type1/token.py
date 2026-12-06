@@ -5,6 +5,7 @@ Mirrors ``org.apache.fontbox.type1.Token`` (PDFBox 3.0,
 """
 
 from enum import Enum, unique
+from typing import TypeAlias
 
 
 @unique
@@ -42,7 +43,9 @@ class Token:
     END_DICT = Kind.END_DICT
     CHARSTRING = Kind.CHARSTRING
 
-    Kind = Kind
+    # An explicit alias (not a ``type`` statement) so ``Token.Kind.NONE``
+    # keeps working at runtime while ``Token.Kind`` stays usable as a type.
+    Kind: TypeAlias = Kind  # noqa: UP040
 
     def __init__(self, value: str | bytes | bytearray | int, kind: Kind) -> None:
         self._kind = kind

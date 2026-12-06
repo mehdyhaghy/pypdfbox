@@ -340,6 +340,7 @@ class COSFloat(COSNumber):
 
     def __init__(self, value: float | str) -> None:
         self._original: str | None
+        self._value: float
         if type(value) is str:
             # Fast path for the common parsed real. Whenever ``float(text)``
             # succeeds with a finite result, ``_parse_float(text)`` returns
@@ -497,7 +498,8 @@ class COSFloat(COSNumber):
         if math.isnan(self._value):
             # Java collapses every NaN to the canonical 0x7fc00000.
             return 0x7FC00000
-        return struct.unpack(">i", struct.pack(">f", self._value))[0]
+        bits: int = struct.unpack(">i", struct.pack(">f", self._value))[0]
+        return bits
 
     def __repr__(self) -> str:
         if self._original is not None:

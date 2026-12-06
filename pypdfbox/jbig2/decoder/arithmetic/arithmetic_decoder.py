@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pypdfbox.jbig2.decoder.arithmetic.cx import CX
+    from pypdfbox.jbig2.io.image_input_stream import ImageInputStream
 
 _MASK32 = 0xFFFFFFFF
 
@@ -88,7 +89,7 @@ RENORM_SHIFTS = bytes([0] + [16 - a.bit_length() for a in range(1, 0x8000)])
 class ArithmeticDecoder:
     """The MQ arithmetic decoder (ISO/IEC 14492:2001 E.3)."""
 
-    def __init__(self, iis) -> None:
+    def __init__(self, iis: ImageInputStream) -> None:
         """Bind to an ``ImageInputStream``-like reader and run ``INITDEC``.
 
         ``iis`` must expose the ``javax.imageio.stream.ImageInputStream``

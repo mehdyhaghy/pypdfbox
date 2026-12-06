@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .table.common.coverage_table_format1 import CoverageTableFormat1
 from .table.common.coverage_table_format2 import CoverageTableFormat2
@@ -916,7 +916,7 @@ class GlyphSubstitutionTable(TTFTable):
         gid = self._glyph_name_to_gid.get(glyph_name)
         if gid is not None:
             return gid
-        return int(self._tt_font.getGlyphID(glyph_name))
+        return int(cast("Any", self._tt_font).getGlyphID(glyph_name))
 
     def _convert_lookup_subtable(self, st: Any, lookup_type: int) -> Any | None:
         """Convert one fontTools subtable of ``lookup_type`` (1-4)."""

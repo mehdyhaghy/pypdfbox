@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 _BASE_FONT: COSName = COSName.get_pdf_name("BaseFont")
 _FONT: COSName = COSName.get_pdf_name("Font")
 _FONT_DESCRIPTOR: COSName = COSName.get_pdf_name("FontDescriptor")

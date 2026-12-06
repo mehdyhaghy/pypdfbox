@@ -1,5 +1,5 @@
 import io
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -69,11 +69,11 @@ class COSInputStream(io.IOBase):
     # IOBase / FilterInputStream-style proxy methods
     # ------------------------------------------------------------------
 
-    def read(self, size: int = -1) -> bytes:  # type: ignore[override]
+    def read(self, size: int = -1) -> bytes:
         return self._inner.read(size)
 
-    def readinto(self, b: bytearray | memoryview) -> int:  # type: ignore[override]
-        return self._inner.readinto(b)  # type: ignore[union-attr]
+    def readinto(self, b: bytearray | memoryview) -> int:
+        return cast("io.BufferedIOBase", self._inner).readinto(b)
 
     def readable(self) -> bool:
         return True
@@ -81,13 +81,13 @@ class COSInputStream(io.IOBase):
     def seekable(self) -> bool:
         return getattr(self._inner, "seekable", lambda: False)()
 
-    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:  # type: ignore[override]
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
         return self._inner.seek(offset, whence)
 
     def tell(self) -> int:
         return self._inner.tell()
 
-    def close(self) -> None:  # type: ignore[override]
+    def close(self) -> None:
         if self._closed_flag:
             return
         self._closed_flag = True

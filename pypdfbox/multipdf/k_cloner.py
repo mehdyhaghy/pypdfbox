@@ -12,7 +12,7 @@ This class is a thin adapter that delegates to that method, preserving
 upstream's API surface (``KCloner(dst_page_tree).create_clone(...)``).
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos.cos_array import COSArray
 from pypdfbox.cos.cos_base import COSBase
@@ -53,10 +53,13 @@ class KCloner:
         if self._splitter is not None and hasattr(self._splitter, "_k_create_clone"):
             # Sync the cloner state into the splitter so its existing
             # algorithm picks the right map snapshots.
-            self._splitter._page_dict_map = self._page_dict_map  # type: ignore[attr-defined]
-            self._splitter._struct_dict_map = self._struct_dict_map  # type: ignore[attr-defined]
+            self._splitter._page_dict_map = self._page_dict_map
+            self._splitter._struct_dict_map = self._struct_dict_map
             return self._splitter._k_create_clone(
-                src, dst_parent, current_page_dict, self._dst_page_tree
+                src,
+                cast("COSBase", dst_parent),
+                current_page_dict,
+                self._dst_page_tree,
             )
         if src is None:
             return None
@@ -132,8 +135,9 @@ class KCloner:
         if self._splitter is not None and hasattr(
             self._splitter, "_remove_possible_orphan_annotation"
         ):
-            self._splitter._remove_possible_orphan_annotation(  # type: ignore[attr-defined]
-                src_obj, src_dict, annotations
+            # Arity differs from Splitter's 4-arg helper (latent; kept as-is).
+            self._splitter._remove_possible_orphan_annotation(  # type: ignore[call-arg]
+                src_obj, src_dict, annotations  # type: ignore[arg-type]
             )
             return
         # Splitter-less fallback: clear the /Obj reference defensively.

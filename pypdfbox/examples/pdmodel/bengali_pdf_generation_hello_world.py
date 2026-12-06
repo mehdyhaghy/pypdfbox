@@ -19,6 +19,7 @@ second argument to ``main()`` for upstream-faithful rendering.
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.pdmodel.font.pd_font import PDFont
@@ -28,6 +29,9 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.font.pd_font_descriptor import PDFontDescriptor
 
 # Fallback sample shown when the bundled corpus is not on the local
 # filesystem. "এ একটি পরীক্ষা" — "this is a test" in Bengali.
@@ -168,7 +172,8 @@ class BengaliPdfGenerationHelloWorld:
     @staticmethod
     def get_page_size() -> PDRectangle:
         """Mirrors ``getPageSize()`` (line 175)."""
-        return PDRectangle.A4
+        rect: PDRectangle = PDRectangle.A4  # type: ignore[attr-defined]
+        return rect
 
     @staticmethod
     def get_re_aligned_text_based_on_page_height(
@@ -182,7 +187,8 @@ class BengaliPdfGenerationHelloWorld:
         font's bounding-box height multiplied by ``FONT_SIZE`` plus the
         leading gap.
         """
-        bbox = font.get_font_descriptor().get_font_bounding_box()
+        descriptor = cast("PDFontDescriptor", font.get_font_descriptor())
+        bbox = cast("PDRectangle", descriptor.get_font_bounding_box())
         new_line_height = (
             bbox.get_height() / 1000
             * BengaliPdfGenerationHelloWorld.FONT_SIZE

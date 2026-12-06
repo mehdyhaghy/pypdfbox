@@ -7,6 +7,7 @@ listener fan-out, and hosts the ``Ctrl+G`` jump-to-index dialog.
 
 import tkinter as tk
 from tkinter import simpledialog, ttk
+from typing import cast
 
 from pypdfbox.debugger.hexviewer.address_pane import AddressPane
 from pypdfbox.debugger.hexviewer.ascii_pane import ASCIIPane
@@ -73,12 +74,13 @@ class HexEditor(ttk.Frame):
             self._hex_pane.yview(*args)
             self._ascii_pane.yview(*args)
 
-        def _on_scrollbar_set(first: str, last: str) -> None:
+        # Tk hands the fractions over as strings; both setters accept them.
+        def _on_scrollbar_set(first: float | str, last: float | str) -> None:
             assert self._address_pane is not None
             assert self._ascii_pane is not None
             scrollbar.set(first, last)
-            self._address_pane.yview_moveto(first)
-            self._ascii_pane.yview_moveto(first)
+            self._address_pane.yview_moveto(cast("float", first))
+            self._ascii_pane.yview_moveto(cast("float", first))
 
         scrollbar.configure(command=_on_yview)
         # The hex pane is the canonical owner of scroll state.

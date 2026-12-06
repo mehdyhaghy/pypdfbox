@@ -14,7 +14,7 @@ writing, and text extraction keep working without the GL libraries.
 _SYSTEM_LIBS = ("libEGL", "libGLES", "libGLdispatch", "libGLX", "libGL", "libfontconfig")
 
 try:
-    import skia  # noqa: F401  (re-exported as pypdfbox.rendering._skia.skia)
+    import skia  # type: ignore[import-not-found]
 except ImportError as exc:  # pragma: no cover - environment-specific
     _msg = str(exc)
     if any(lib in _msg for lib in _SYSTEM_LIBS):
@@ -31,3 +31,5 @@ except ImportError as exc:  # pragma: no cover - environment-specific
             "'Minimal images and rendering'."
         ) from exc
     raise
+
+__all__ = ["skia"]

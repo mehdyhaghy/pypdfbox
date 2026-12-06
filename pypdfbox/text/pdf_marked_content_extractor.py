@@ -1,5 +1,5 @@
 from collections import deque
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSName, COSNumber, COSString
 from pypdfbox.io import RandomAccessReadBuffer
@@ -13,6 +13,7 @@ from .text_position import TextPosition
 if TYPE_CHECKING:
     from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel import PDPage
+    from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
 
 
 class PDFMarkedContentExtractor(PDFTextStripper):
@@ -253,7 +254,7 @@ class PDFMarkedContentExtractor(PDFTextStripper):
             return
         saved_struct_parent = self._current_struct_parent
         try:
-            self._current_struct_parent = xobject.get_struct_parents()
+            self._current_struct_parent = cast("PDFormXObject", xobject).get_struct_parents()
         except Exception:  # defensive: malformed /StructParents
             self._current_struct_parent = -1
         try:

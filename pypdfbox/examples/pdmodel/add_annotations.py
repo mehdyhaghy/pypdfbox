@@ -18,6 +18,7 @@ Deviation from upstream:
 
 import contextlib
 import sys
+from typing import Any
 
 from pypdfbox.cos import COSName
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
@@ -89,7 +90,7 @@ class AddAnnotations:
             document.add_page(page2)
             document.add_page(page3)
 
-            annotations: list = []
+            annotations: list[Any] = []
 
             # Reusable colors — each PDColor is fresh because PDAnnotation
             # consumes a /C array per annotation.

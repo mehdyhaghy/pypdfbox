@@ -5,6 +5,8 @@ from .pdf_text_stripper import PDFTextStripper
 from .text_position import TextPosition
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from pypdfbox.pdmodel import PDPage, PDRectangle
 
 
@@ -627,7 +629,7 @@ def _java_hashmap_capacity(count: int) -> int:
     return capacity
 
 
-def _hashmap_order(keys) -> list[str]:  # keys is a str iterable
+def _hashmap_order(keys: Iterable[str]) -> list[str]:
     """Return ``keys`` in ``java.util.HashMap`` iteration order.
 
     HashMap iterates buckets ``0 .. capacity-1``; within a bucket, entries are

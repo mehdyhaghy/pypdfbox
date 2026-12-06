@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
 
@@ -7,6 +7,7 @@ from .pd_border_effect_dictionary import PDBorderEffectDictionary
 from .pd_border_style_dictionary import PDBorderStyleDictionary
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.interactive.measurement.pd_measure_dictionary import (
         PDMeasureDictionary,
     )
@@ -65,7 +66,7 @@ class PDAnnotationPolyline(PDAnnotationMarkup):
 
     # ---------- /IC (interior color) ----------
 
-    def get_interior_color(self) -> tuple[float, float, float] | None:
+    def get_interior_color(self) -> tuple[float, float, float] | None:  # type: ignore[override]
         """Return the 3-element ``[r, g, b]`` interior color or ``None``
         when unset. Typed ``PDColor`` lands with the rendering cluster
         (PRD §6.12); this lite accessor returns plain floats."""
@@ -76,7 +77,7 @@ class PDAnnotationPolyline(PDAnnotationMarkup):
         return None
 
     def set_interior_color(
-        self, rgb: tuple[float, float, float] | list[float] | None
+        self, rgb: tuple[float, float, float] | list[float] | None  # type: ignore[override]
     ) -> None:
         if rgb is None:
             self._dict.remove_item(_IC)
@@ -100,7 +101,10 @@ class PDAnnotationPolyline(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     # ---------- /BE (border effect) ----------
@@ -128,7 +132,10 @@ class PDAnnotationPolyline(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BE,
-            be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            cast(
+                "COSBase | None",
+                be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            ),
         )
 
     # ---------- /LE (line-ending styles) ----------
@@ -225,7 +232,10 @@ class PDAnnotationPolyline(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _MEASURE,
-            measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            cast(
+                "COSBase | None",
+                measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            ),
         )
 
     # ---------- appearance construction ----------

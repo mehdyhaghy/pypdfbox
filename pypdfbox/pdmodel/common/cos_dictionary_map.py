@@ -185,7 +185,8 @@ def _to_cos(value: Any) -> COSBase:
         return COSFloat(value)
     get_cos = getattr(value, "get_cos_object", None)
     if callable(get_cos):
-        return get_cos()
+        cos: COSBase = get_cos()
+        return cos
     raise TypeError(
         f"COSDictionaryMap: cannot convert {type(value).__name__} to COSBase"
     )

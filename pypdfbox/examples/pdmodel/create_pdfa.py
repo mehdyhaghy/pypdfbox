@@ -19,6 +19,7 @@ PDF/A validators see an indistinguishable profile.
 import io
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from PIL import ImageCms
 
@@ -30,6 +31,10 @@ from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
 from pypdfbox.xmpbox.xml.xmp_serializer import XmpSerializer
 from pypdfbox.xmpbox.xmp_metadata import XMPMetadata
+
+if TYPE_CHECKING:
+    from pypdfbox.xmpbox.dublin_core_schema import DublinCoreSchema
+    from pypdfbox.xmpbox.pdfa_identification_schema import PDFAIdentificationSchema
 
 
 def _make_srgb_icc_bytes() -> bytes:
@@ -99,9 +104,11 @@ class CreatePDFA:
 
             # XMP metadata — Dublin Core title + PDF/A identification.
             xmp = XMPMetadata.create_xmp_metadata()
-            dc = xmp.create_and_add_dublin_core_schema()
+            dc = cast("DublinCoreSchema", xmp.create_and_add_dublin_core_schema())
             dc.set_title(file_)
-            id_schema = xmp.create_and_add_pdfa_identification_schema()
+            id_schema = cast(
+                "PDFAIdentificationSchema", xmp.create_and_add_pdfa_identification_schema()
+            )
             id_schema.set_part(1)
             id_schema.set_conformance("B")
 

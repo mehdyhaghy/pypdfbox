@@ -3,14 +3,19 @@
 Port of ``org.apache.pdfbox.jbig2.decoder.huffman.ValueNode``.
 """
 
+from typing import TYPE_CHECKING
+
 from pypdfbox.jbig2.decoder.huffman.node import Node
 from pypdfbox.jbig2.io.image_input_stream import ImageInputStream
+
+if TYPE_CHECKING:
+    from pypdfbox.jbig2.decoder.huffman.huffman_table import Code
 
 
 class ValueNode(Node):
     """Represents a value node in a Huffman tree. It is a leaf of a tree."""
 
-    def __init__(self, c: object) -> None:
+    def __init__(self, c: Code) -> None:
         self.range_len = c.range_length
         self.range_low = c.range_low
         self.is_lower_range = c.is_lower_range

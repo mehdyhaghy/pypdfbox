@@ -24,7 +24,7 @@ class PDEmbeddedFilesNameTreeNode(PDNameTreeNode[PDComplexFileSpecification]):
         # ``TestEmbeddedFiles#testNullEmbeddedFile``.
         if base is not None and not isinstance(base, COSDictionary):
             raise OSError(f"dictionary expected here, but got {base!r}")
-        return PDComplexFileSpecification(base)  # type: ignore[arg-type]
+        return PDComplexFileSpecification(base)
 
     def convert_cos_to_pd(self, base: COSBase) -> PDComplexFileSpecification:
         """Mirror upstream ``PDEmbeddedFilesNameTreeNode.convertCOSToPD``.

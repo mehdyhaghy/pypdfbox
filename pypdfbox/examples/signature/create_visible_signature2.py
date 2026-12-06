@@ -5,8 +5,9 @@ rather than rasterising an image.
 """
 
 import datetime as _dt
+from io import BytesIO
 from pathlib import Path
-from typing import IO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from pypdfbox.examples.signature.create_signature_base import CreateSignatureBase
 from pypdfbox.examples.signature.sig_utils import SigUtils
@@ -14,6 +15,10 @@ from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignatu
 from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
     SignatureOptions,
 )
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.pd_document import PDDocument
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 
 
 class CreateVisibleSignature2(CreateSignatureBase):
@@ -79,8 +84,8 @@ class CreateVisibleSignature2(CreateSignatureBase):
 
     def _sign_document(
         self,
-        document,
-        output: IO[bytes],
+        document: PDDocument,
+        output: BinaryIO,
         signature_field_name: str | None,
     ) -> None:
         access_permissions = SigUtils.get_mdp_permission(document)
@@ -104,7 +109,9 @@ class CreateVisibleSignature2(CreateSignatureBase):
         document.save_incremental(output)
 
     @staticmethod
-    def create_signature_rectangle(doc, human_rect: tuple[float, float, float, float]):
+    def create_signature_rectangle(
+        doc: PDDocument, human_rect: tuple[float, float, float, float]
+    ) -> PDRectangle:
         """Mirrors ``createSignatureRectangle`` (upstream line 311).
 
         Converts the (x, y, width, height) tuple from CSS-style coords to a
@@ -125,8 +132,8 @@ class CreateVisibleSignature2(CreateSignatureBase):
 
     @staticmethod
     def create_visual_signature_template(
-        src_doc, page_num: int, rect, signature,
-    ):
+        src_doc: PDDocument, page_num: int, rect: PDRectangle, signature: PDSignature,
+    ) -> BytesIO:
         """Mirrors ``createVisualSignatureTemplate`` (upstream line 353).
 
         Builds a minimal in-memory PDF carrying a signature widget with a
@@ -216,7 +223,7 @@ class CreateVisibleSignature2(CreateSignatureBase):
             return buffer
 
     @staticmethod
-    def find_existing_signature(acro_form, sig_field_name: str):
+    def find_existing_signature(acro_form: Any, sig_field_name: str) -> Any:
         """Mirrors ``findExistingSignature`` (upstream line 475)."""
         if acro_form is None or not sig_field_name:
             return None

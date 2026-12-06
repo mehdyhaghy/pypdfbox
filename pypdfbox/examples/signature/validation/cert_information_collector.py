@@ -9,7 +9,7 @@ algorithm is small.
 """
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import pkcs7
@@ -44,7 +44,7 @@ class CertInformationCollector:
     """Collect cert / revocation info for a PDF signature."""
 
     def __init__(self) -> None:
-        self._certificate_set: set = set()
+        self._certificate_set: set[Any] = set()
         self._root_cert_info: CertSignatureInformation | None = None
 
     def get_last_cert_info(
@@ -116,7 +116,7 @@ class CertInformationCollector:
         for cert in certs:
             self._certificate_set.add(cert)
 
-    def get_certificate_set(self) -> set:
+    def get_certificate_set(self) -> set[Any]:
         return self._certificate_set
 
     def traverse_chain(
@@ -140,14 +140,14 @@ class CertInformationCollector:
             return None
         return self._build_node(certs[0], certs, None, depth=0)
 
-    def add_timestamp_certs(self, signer_information) -> None:
+    def add_timestamp_certs(self, signer_information: Any) -> None:
         """Harvest TST certificates from a CMS ``SignerInfo`` (upstream 136)."""
 
     def process_signer_store(
         self,
-        signed_data,
+        signed_data: Any,
         cert_info: CertSignatureInformation,
-    ):
+    ) -> Any:
         """Mirrors ``processSignerStore`` (upstream 180).
 
         Walks the CMS ``SignerInformation`` set, harvests the leaf signer
@@ -180,12 +180,13 @@ class CertInformationCollector:
     ) -> None:
         """Look for alternative issuer paths (upstream 284)."""
 
-    def get_cert_from_holder(self, certificate_holder) -> x509.Certificate | None:
+    def get_cert_from_holder(self, certificate_holder: Any) -> x509.Certificate | None:
         """Decode a Bouncy-Castle X509CertificateHolder (upstream 320). In
         pypdfbox we work directly with :class:`cryptography.x509.Certificate`."""
-        return certificate_holder
+        cert: x509.Certificate | None = certificate_holder
+        return cert
 
-    def add_all_certs(self, cert_holders) -> None:
+    def add_all_certs(self, cert_holders: Any) -> None:
         """Add a collection of cert-holders to the set (upstream 339)."""
         for holder in cert_holders:
             cert = self.get_cert_from_holder(holder)

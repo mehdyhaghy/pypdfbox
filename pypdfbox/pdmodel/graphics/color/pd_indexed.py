@@ -59,7 +59,7 @@ class PDIndexed(PDSpecialColorSpace):
     # ---------- factory ----------
 
     @staticmethod
-    def create(
+    def create(  # type: ignore[override]
         base: PDColorSpace,
         hival: int,
         lookup_data: bytes,

@@ -36,6 +36,7 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable
 from itertools import chain
+from typing import cast
 
 from pypdfbox.fontbox.ttf.bytecode_stream import BytecodeStream
 from pypdfbox.fontbox.ttf.execution_context import ExecutionContext
@@ -120,7 +121,9 @@ def _is_stack_underflow(error: IndexError, stack: list[int]) -> bool:
     return message == "list index out of range" and len(stack) < 2
 
 
-def _skip_push_operands(opcode: int, code: bytes, ip: int, limit: int) -> int:
+def _skip_push_operands(
+    opcode: int, code: bytes | bytearray, ip: int, limit: int
+) -> int:
     """Returns the position past the inline operands of a push opcode (``ip`` for other opcodes).
 
     Mirrors upstream ``skipPushOperands``: the count byte of NPUSHB/NPUSHW is
@@ -361,7 +364,7 @@ class TrueTypeInterpreter:
 
     def _define_function(self, ctx: ExecutionContext) -> None:
         function_number = ctx._stack.pop()
-        s = ctx._stream
+        s = cast("BytecodeStream", ctx._stream)
         entry = s._ip
         end = self._skip_function_body(s)
         self._functions[function_number] = FunctionDef(s._code, entry, end)
@@ -369,7 +372,7 @@ class TrueTypeInterpreter:
     def _define_instruction(self, ctx: ExecutionContext) -> None:
         """IDEF: binds the opcode on top of the stack to the following instructions (to ENDF)."""
         opcode = ctx._stack.pop()
-        s = ctx._stream
+        s = cast("BytecodeStream", ctx._stream)
         entry = s._ip
         end = self._skip_function_body(s)
         self._instruction_defs[opcode & 0xFF] = FunctionDef(s._code, entry, end)
@@ -489,7 +492,7 @@ class TrueTypeInterpreter:
         d = self._dispatch
 
         def npushb(ctx: ExecutionContext) -> None:
-            s = ctx._stream
+            s: BytecodeStream = ctx._stream  # type: ignore[assignment]
             ip = s._ip
             limit = s._limit
             if ip >= limit:
@@ -508,7 +511,7 @@ class TrueTypeInterpreter:
                 ctx.push(s.next_byte())
 
         def npushw(ctx: ExecutionContext) -> None:
-            s = ctx._stream
+            s: BytecodeStream = ctx._stream  # type: ignore[assignment]
             ip = s._ip
             limit = s._limit
             if ip >= limit:
@@ -530,7 +533,7 @@ class TrueTypeInterpreter:
         d[_NPUSHW] = npushw
 
         def pushb1(ctx: ExecutionContext) -> None:
-            s = ctx._stream
+            s: BytecodeStream = ctx._stream  # type: ignore[assignment]
             ip = s._ip
             st = ctx._stack
             if ip < s._limit and len(st) < ctx._stack_capacity:
@@ -540,7 +543,7 @@ class TrueTypeInterpreter:
             ctx.push(s.next_byte())
 
         def pushw1(ctx: ExecutionContext) -> None:
-            s = ctx._stream
+            s: BytecodeStream = ctx._stream  # type: ignore[assignment]
             ip = s._ip
             st = ctx._stack
             if ip + 2 <= s._limit and len(st) < ctx._stack_capacity:
@@ -553,7 +556,7 @@ class TrueTypeInterpreter:
 
         def make_pushb(count: int) -> OpHandler:
             def pushb(ctx: ExecutionContext) -> None:
-                s = ctx._stream
+                s: BytecodeStream = ctx._stream  # type: ignore[assignment]
                 ip = s._ip
                 end = ip + count
                 st = ctx._stack
@@ -570,7 +573,7 @@ class TrueTypeInterpreter:
             unpack_from = _WORDS[count].unpack_from
 
             def pushw(ctx: ExecutionContext) -> None:
-                s = ctx._stream
+                s: BytecodeStream = ctx._stream  # type: ignore[assignment]
                 ip = s._ip
                 end = ip + 2 * count
                 st = ctx._stack
@@ -787,10 +790,10 @@ class TrueTypeInterpreter:
 
         def if_op(ctx: ExecutionContext) -> None:  # IF
             if ctx._stack.pop() == 0:
-                skip_to_else_or_eif(ctx._stream)
+                skip_to_else_or_eif(ctx._stream)  # type: ignore[arg-type]
 
         def else_op(ctx: ExecutionContext) -> None:  # ELSE
-            skip_to_eif(ctx._stream)
+            skip_to_eif(ctx._stream)  # type: ignore[arg-type]
 
         def eif(ctx: ExecutionContext) -> None:  # EIF: no-op terminator
             pass
@@ -858,7 +861,7 @@ class TrueTypeInterpreter:
         """
         if offset < 0:
             ctx.count_negative_jump()
-        s = ctx._stream
+        s: BytecodeStream = ctx._stream  # type: ignore[assignment]
         target = s._instruction_start + offset
         if not _INT_MIN <= target <= _INT_MAX:
             target = _i32(target)

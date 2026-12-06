@@ -12,6 +12,7 @@ as Java's two's-complement ``int`` shifts. The caller masks the register down to
 """
 
 import logging
+from typing import TYPE_CHECKING
 
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.decoder.mmr.mmr_constants import MMRConstants
@@ -615,6 +616,8 @@ class MMRDecompressor:
                     code = run_data.uncompress_get_code(self._white_table)
                 else:
                     code = run_data.uncompress_get_code(self._black_table)
+                if TYPE_CHECKING:
+                    assert code is not None
 
                 run_data.offset += code.bit_length
 

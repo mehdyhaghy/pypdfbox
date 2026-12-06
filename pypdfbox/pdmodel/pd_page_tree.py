@@ -20,12 +20,12 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger(__name__)
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_PAGE: COSName = COSName.PAGE  # type: ignore[attr-defined]
-_PAGES: COSName = COSName.PAGES  # type: ignore[attr-defined]
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
-_COUNT: COSName = COSName.COUNT  # type: ignore[attr-defined]
-_PARENT: COSName = COSName.PARENT  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_PAGE: COSName = COSName.PAGE
+_PAGES: COSName = COSName.PAGES
+_KIDS: COSName = COSName.KIDS
+_COUNT: COSName = COSName.COUNT
+_PARENT: COSName = COSName.PARENT
 # Legacy single-letter alias for /Parent — upstream PDFBox falls back to
 # ``COSName.P`` whenever ``/Parent`` is absent (see every
 # ``getCOSDictionary(COSName.PARENT, COSName.P)`` call in PDPageTree.java).

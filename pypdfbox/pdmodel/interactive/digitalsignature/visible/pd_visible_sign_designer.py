@@ -26,7 +26,8 @@ def _f32(value: float) -> float:
     Python port computes in 64-bit; narrowing the stored dimensions to
     float32 keeps the integer casts bit-exact with Java.
     """
-    return struct.unpack("f", struct.pack("f", value))[0]
+    narrowed: float = struct.unpack("f", struct.pack("f", value))[0]
+    return narrowed
 
 
 def _copy_affine_transform(at: Any) -> Any:
@@ -129,20 +130,13 @@ class PDVisibleSignDesigner:
     def calculate_page_size_from_file(self, filename: str, page: int) -> None:
         """Mirrors upstream ``calculatePageSizeFromFile`` (Java line 168).
 
-        Page-size lookup hook — upstream parses the PDF; the Python port is
-        permissive — if anything goes wrong the dimensions stay zero and
-        the caller is expected to override via :meth:`page_width` /
-        :meth:`height`.
+        Loads the PDF, records the page size via :meth:`calculate_page_size`
+        and closes the document; load errors propagate as in PDFBox.
         """
-        try:
-            from pypdfbox.loader import load_pdf  # type: ignore[import-not-found]
-        except ImportError:  # pragma: no cover - depends on loader availability
-            return
-        try:
-            doc = load_pdf(filename)
+        from pypdfbox.pdmodel.pd_document import PDDocument
+
+        with PDDocument.load(filename) as doc:
             self.calculate_page_size(doc, page)
-        except Exception:  # pragma: no cover - defensive parity stub
-            return
 
     # Backwards-compatible private alias.
     _calculate_page_size_from_file = calculate_page_size_from_file
@@ -154,19 +148,14 @@ class PDVisibleSignDesigner:
         (Java line 177).
 
         Upstream wraps the random-access source in a ``PDFParser`` and then
-        delegates to :meth:`calculate_page_size`. The Python port accepts
-        any object that exposes ``read()`` (e.g. a ``RandomAccessRead``
-        instance) and defers to the loader when available.
+        delegates to :meth:`calculate_page_size`. The source goes through
+        ``PDDocument.load``; the document is closed afterwards and load
+        errors propagate as in PDFBox.
         """
-        try:
-            from pypdfbox.loader import load_pdf  # type: ignore[import-not-found]
-        except ImportError:  # pragma: no cover - depends on loader availability
-            return
-        try:
-            doc = load_pdf(document_source)
+        from pypdfbox.pdmodel.pd_document import PDDocument
+
+        with PDDocument.load(document_source) as doc:
             self.calculate_page_size(doc, page)
-        except Exception:  # pragma: no cover - defensive parity stub
-            return
 
     def calculate_page_size(self, document: Any, page: int) -> None:
         """Mirrors upstream ``calculatePageSize(PDDocument, int)``

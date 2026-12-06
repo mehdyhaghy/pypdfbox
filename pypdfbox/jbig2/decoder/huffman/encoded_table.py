@@ -8,13 +8,18 @@ wave); this class only relies on its accessor surface — ``get_sub_input_stream
 ``get_ht_low``, ``get_ht_high``, ``get_ht_ps``, ``get_ht_rs``, ``get_ht_oob``.
 """
 
+from typing import TYPE_CHECKING
+
 from pypdfbox.jbig2.decoder.huffman.huffman_table import Code, HuffmanTable
+
+if TYPE_CHECKING:
+    from pypdfbox.jbig2.segments.table import Table
 
 
 class EncodedTable(HuffmanTable):
     """Represents an encoded Huffman table."""
 
-    def __init__(self, table: object) -> None:
+    def __init__(self, table: Table) -> None:
         super().__init__()
         self.table = table
         self.parse_table()

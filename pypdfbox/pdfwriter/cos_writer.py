@@ -7,7 +7,7 @@ import time
 from collections import deque
 from itertools import accumulate
 from operator import attrgetter, itemgetter
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -325,7 +325,7 @@ class _ObjStmPoolShim:
         return None
 
 
-class _WriteQueue(deque):
+class _WriteQueue(deque[COSBase]):
     """FIFO of objects awaiting their indirect-object frame, carrying a
     parallel ``id()`` set (:attr:`ids`) so the duplicate-enqueue guard in
     ``COSWriter._add_object_to_write`` is O(1) instead of an O(queue) ``is``
@@ -342,15 +342,15 @@ class _WriteQueue(deque):
         super().__init__()
         self.ids: set[int] = set()
 
-    def append(self, obj: COSBase) -> None:  # type: ignore[override]
+    def append(self, obj: COSBase) -> None:
         super().append(obj)
         self.ids.add(id(obj))
 
-    def appendleft(self, obj: COSBase) -> None:  # type: ignore[override]
+    def appendleft(self, obj: COSBase) -> None:
         super().appendleft(obj)
         self.ids.add(id(obj))
 
-    def popleft(self) -> COSBase:  # type: ignore[override]
+    def popleft(self) -> COSBase:
         obj = super().popleft()
         self.ids.discard(id(obj))
         return obj
@@ -485,7 +485,9 @@ class COSWriter(ICOSVisitor):
         if incremental:
             self._increment_buffer: io.BytesIO | None = io.BytesIO()
             # A BytesIO already exposes ``write(bytes)``; no adapter layer.
-            self._adapter = self._increment_buffer
+            self._adapter: io.BytesIO | _RawSinkAdapter | BinaryIO = (
+                self._increment_buffer
+            )
             # ``position`` is seeded with the source length so xref offsets
             # are computed as if the increment were already concatenated to
             # the original file. Matches upstream's
@@ -970,7 +972,7 @@ class COSWriter(ICOSVisitor):
             return
         if getattr(self, "_reached_signature", False):
             return
-        type_name = obj.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        type_name = obj.get_dictionary_object(COSName.TYPE)
         if not isinstance(type_name, COSName):
             return
         if type_name.name not in ("Sig", "DocTimeStamp"):
@@ -1311,7 +1313,7 @@ class COSWriter(ICOSVisitor):
             # the appended revision collide with the original.
             trailer = cos_document.get_trailer()
             trailer_size = (
-                trailer.get_long(COSName.SIZE) if trailer is not None else -1  # type: ignore[attr-defined]
+                trailer.get_long(COSName.SIZE) if trailer is not None else -1
             )
             if self._number > trailer_size:
                 _logger.warning(
@@ -1421,7 +1423,9 @@ class COSWriter(ICOSVisitor):
                 # synthesises /O, /U, etc. (otherwise it falls back to the
                 # 16-zero-bytes fixture which won't survive a re-load).
                 self._propagate_document_id(cos_document)
-                handler = StandardSecurityHandler(protection_policy)
+                handler: StandardSecurityHandler | PublicKeySecurityHandler = (
+                    StandardSecurityHandler(protection_policy)
+                )
                 handler.prepare_document(pd_document)
             elif isinstance(protection_policy, PublicKeyProtectionPolicy):
                 # Public-key (``/Adobe.PubSec``) handler — derives the file
@@ -1465,7 +1469,7 @@ class COSWriter(ICOSVisitor):
         if pd_document is not None and pd_document.is_all_security_to_be_removed():
             trailer = cos_document.get_trailer()
             if trailer is not None:
-                trailer.remove_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+                trailer.remove_item(COSName.ENCRYPT)
             return
         if cos_document.get_encryption_dictionary() is None:
             return
@@ -1513,7 +1517,7 @@ class COSWriter(ICOSVisitor):
         if trailer is None:
             self._encrypt_dict_id = None
             return
-        enc = trailer.get_dictionary_object(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        enc = trailer.get_dictionary_object(COSName.ENCRYPT)
         if isinstance(enc, COSDictionary):
             self._encrypt_dict_id = id(enc)
         else:
@@ -1601,7 +1605,7 @@ class COSWriter(ICOSVisitor):
             resolved = cos_obj.get_object()
             if not isinstance(resolved, COSDictionary):
                 continue
-            type_name = resolved.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+            type_name = resolved.get_dictionary_object(COSName.TYPE)
             if not isinstance(type_name, COSName):
                 continue
             if type_name.name not in ("Sig", "DocTimeStamp"):
@@ -1663,7 +1667,7 @@ class COSWriter(ICOSVisitor):
         # which seeds the same three trailer entries before draining the queue.
         trailer = doc.get_trailer()
         if trailer is not None:
-            for trailer_key in (COSName.ROOT, COSName.INFO, COSName.ENCRYPT):  # type: ignore[attr-defined]
+            for trailer_key in (COSName.ROOT, COSName.INFO, COSName.ENCRYPT):
                 entry = trailer.get_item(trailer_key)
                 if entry is not None:
                     self._add_object_to_write(entry)
@@ -1839,14 +1843,14 @@ class COSWriter(ICOSVisitor):
         # /Prev → previous startxref. Defaults to 0 for synthesised
         # documents — matches upstream which still writes /Prev even if
         # the original document had none.
-        trailer.set_int(COSName.PREV, doc.get_start_xref())  # type: ignore[attr-defined]
+        trailer.set_int(COSName.PREV, doc.get_start_xref())
 
         # /Size = max(known_keys) + 1, accounting for both source keys and
         # any newly-minted keys for fresh objects.
         all_keys = set(doc.get_object_keys())
         all_keys.update(self._key_object.keys())
         highest = max((k.object_number for k in all_keys), default=0)
-        trailer.set_int(COSName.SIZE, highest + 1)  # type: ignore[attr-defined]
+        trailer.set_int(COSName.SIZE, highest + 1)
 
         # /ID: ISO 32000-1 §14.4 — "if the file has been updated, the second
         # [byte string] shall be changed". PDFBox's incremental save preserves
@@ -2017,7 +2021,7 @@ class COSWriter(ICOSVisitor):
         # pypdfbox's ``COSStream.__init__`` does not pre-seed ``/Length``, so
         # we seed it explicitly to reproduce step (1)'s front position.
         xref_stream = COSStream()
-        xref_stream.set_int(COSName.LENGTH, 0)  # type: ignore[attr-defined]
+        xref_stream.set_int(COSName.LENGTH, 0)
 
         # /Size = document-wide highest object number + 1, including the new
         # xref stream object. Mirrors upstream ``setSize(number + 1)`` where
@@ -2035,30 +2039,30 @@ class COSWriter(ICOSVisitor):
         prev_value = doc.get_start_xref()
         source_trailer = doc.get_trailer()
         _info_subset = {
-            COSName.INFO,  # type: ignore[attr-defined]
-            COSName.ROOT,  # type: ignore[attr-defined]
-            COSName.ENCRYPT,  # type: ignore[attr-defined]
+            COSName.INFO,
+            COSName.ROOT,
+            COSName.ENCRYPT,
             COSName.get_pdf_name("ID"),
-            COSName.PREV,  # type: ignore[attr-defined]
+            COSName.PREV,
         }
         if source_trailer is not None:
             for tkey in source_trailer.key_set():
                 if tkey not in _info_subset:
                     continue
-                if tkey == COSName.PREV:  # type: ignore[attr-defined]
-                    xref_stream.set_int(COSName.PREV, prev_value)  # type: ignore[attr-defined]
+                if tkey == COSName.PREV:
+                    xref_stream.set_int(COSName.PREV, prev_value)
                 else:
                     xref_stream.set_item(tkey, source_trailer.get_item(tkey))
         # ``/Prev`` may be absent from the source trailer (a first-revision
         # synthesised document); upstream still writes it because COSWriter
         # set it on the trailer before ``addTrailerInfo``. Append it if the
         # iteration above didn't already.
-        if not xref_stream.contains_key(COSName.PREV):  # type: ignore[attr-defined]
-            xref_stream.set_int(COSName.PREV, prev_value)  # type: ignore[attr-defined]
+        if not xref_stream.contains_key(COSName.PREV):
+            xref_stream.set_int(COSName.PREV, prev_value)
 
         # Step (3): ``getStream`` — /Type /Size /Index /W in that order.
-        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))  # type: ignore[attr-defined]
-        xref_stream.set_int(COSName.SIZE, size_value)  # type: ignore[attr-defined]
+        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))
+        xref_stream.set_int(COSName.SIZE, size_value)
         xref_stream.set_item(COSName.get_pdf_name("Index"), index_arr)
         xref_stream.set_item(COSName.get_pdf_name("W"), w_arr)
 
@@ -2212,9 +2216,9 @@ class COSWriter(ICOSVisitor):
     def _do_write_body(self, doc: COSDocument) -> None:
         trailer = doc.get_trailer()
         if trailer is not None:
-            root = trailer.get_item(COSName.ROOT)  # type: ignore[attr-defined]
-            info = trailer.get_item(COSName.INFO)  # type: ignore[attr-defined]
-            encrypt = trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            root = trailer.get_item(COSName.ROOT)
+            info = trailer.get_item(COSName.INFO)
+            encrypt = trailer.get_item(COSName.ENCRYPT)
             if root is not None:
                 self._add_object_to_write(root)
             if info is not None:
@@ -2235,7 +2239,7 @@ class COSWriter(ICOSVisitor):
     def _add_object_to_write(self, obj: COSBase) -> None:
         actual: COSBase | None = obj
         if _kind_of(type(obj)) == _KIND_OBJECT:
-            actual = obj.get_object()
+            actual = cast("COSObject", obj).get_object()
 
         # Already written / already queued / its actual already accounted.
         if id(obj) in self._written_objects:
@@ -2286,13 +2290,13 @@ class COSWriter(ICOSVisitor):
     def _do_write_object(self, obj: COSBase) -> None:
         is_wrapper = _kind_of(type(obj)) == _KIND_OBJECT
         # Skip dangling references (matches upstream).
-        if is_wrapper and obj.get_object() is None:
+        if is_wrapper and cast("COSObject", obj).get_object() is None:
             return
         # Object-stream packing: any object that has been packed into an
         # ObjStm must NOT also be emitted as a free-standing indirect frame
         # (the xref stream points at its in-objstm location instead).
         actual_for_skip: COSBase | None = (
-            obj.get_object() if is_wrapper else obj
+            cast("COSObject", obj).get_object() if is_wrapper else obj
         )
         if (
             actual_for_skip is not None
@@ -2321,7 +2325,7 @@ class COSWriter(ICOSVisitor):
         # Detect whether this indirect object IS the /Encrypt dictionary so
         # the leaf visitors can suppress string encryption while we serialise
         # it (per ISO 32000-1 §7.6.1, the /Encrypt dict is never enciphered).
-        actual = obj.get_object() if is_wrapper else obj
+        actual = cast("COSObject", obj).get_object() if is_wrapper else obj
         previous_in_encrypt = self._in_encrypt_subtree
         if (
             self._encrypt_dict_id is not None
@@ -2352,7 +2356,9 @@ class COSWriter(ICOSVisitor):
         # Emit the value. If ``obj`` is a COSObject, dereference and emit
         # the target inline (the indirect frame is the object frame).
         target: COSBase | None = (
-            obj.get_object() if _kind_of(type(obj)) == _KIND_OBJECT else obj
+            cast("COSObject", obj).get_object()
+            if _kind_of(type(obj)) == _KIND_OBJECT
+            else obj
         )
         if target is None:
             COSNull.NULL.accept(self)
@@ -2472,6 +2478,7 @@ class COSWriter(ICOSVisitor):
         ``honor_declared`` is the stream / compressed / incremental mode flag
         of :py:meth:`_get_object_key`.
         """
+        key: COSObjectKey | None
         if honor_declared:
             # Stream / compressed / incremental path: keep the caller's
             # declared (num, gen) verbatim (legacy behaviour). Only a
@@ -2662,9 +2669,9 @@ class COSWriter(ICOSVisitor):
         trailer = doc.get_trailer()
         root = info = encrypt = None
         if trailer is not None:
-            root = trailer.get_item(COSName.ROOT)  # type: ignore[attr-defined]
-            info = trailer.get_item(COSName.INFO)  # type: ignore[attr-defined]
-            encrypt = trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            root = trailer.get_item(COSName.ROOT)
+            info = trailer.get_item(COSName.INFO)
+            encrypt = trailer.get_item(COSName.ENCRYPT)
 
         if self._object_stream:
             # Mirror upstream ``COSWriter.doWriteBodyCompressed`` (PDFBox
@@ -2809,7 +2816,7 @@ class COSWriter(ICOSVisitor):
                 continue
             else:
                 actual = current
-                if not current._direct and cid not in object_keys:  # type: ignore[attr-defined]
+                if not current._direct and cid not in object_keys:
                     # Inlined ``_get_object_key`` for a non-wrapper.
                     assign_key(current, current, False, honor_declared)
             if kind == _KIND_ARRAY:
@@ -2859,7 +2866,7 @@ class COSWriter(ICOSVisitor):
         self._root_dict_id = None
         trailer = doc.get_trailer()
         if trailer is not None:
-            root = trailer.get_cos_dictionary(COSName.ROOT)  # type: ignore[attr-defined]
+            root = trailer.get_cos_dictionary(COSName.ROOT)
             if root is not None:
                 self._root_dict_id = id(root)
 
@@ -2869,7 +2876,7 @@ class COSWriter(ICOSVisitor):
         # it can decrypt an ObjStm body.
         self._encrypt_subtree_ids = set()
         if trailer is not None:
-            encrypt_entry = trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            encrypt_entry = trailer.get_item(COSName.ENCRYPT)
             if encrypt_entry is not None:
                 self._collect_reachable_ids(
                     encrypt_entry, self._encrypt_subtree_ids
@@ -2916,7 +2923,7 @@ class COSWriter(ICOSVisitor):
         # type -> 0 (packable as is), 1 (stream: never), 2 (dictionary:
         # check /Type for a signature).
         type_class: dict[type, int] = {}
-        type_key = COSName.TYPE  # type: ignore[attr-defined]
+        type_key = COSName.TYPE
         for key, actual in self._key_object.items():
             aid = id(actual)
             if aid in packed_ids or aid in excluded_ids:
@@ -3008,7 +3015,7 @@ class COSWriter(ICOSVisitor):
             # bucket), so it is never packed.
             return False
         if isinstance(actual, COSDictionary):
-            type_name = actual.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+            type_name = actual.get_dictionary_object(COSName.TYPE)
             if isinstance(type_name, COSName) and type_name.name in (
                 "Sig",
                 "DocTimeStamp",
@@ -3086,7 +3093,7 @@ class COSWriter(ICOSVisitor):
         # Key order follows upstream ``writeObjectsToStream``: /Type and /N,
         # then /Filter (from ``createOutputStream``), then /First.
         objstm = COSStream()
-        objstm.set_item(COSName.TYPE, COSName.get_pdf_name("ObjStm"))  # type: ignore[attr-defined]
+        objstm.set_item(COSName.TYPE, COSName.get_pdf_name("ObjStm"))
         objstm.set_int(COSName.get_pdf_name("N"), len(chunk))
         objstm.set_data(payload, [_FLATE_DECODE_NAME])
         objstm.set_int(COSName.get_pdf_name("First"), first_offset)
@@ -3316,9 +3323,9 @@ class COSWriter(ICOSVisitor):
         trailer = doc.get_trailer()
         if trailer is not None:
             trailer_info_keys = {
-                COSName.ROOT,  # type: ignore[attr-defined]
-                COSName.INFO,  # type: ignore[attr-defined]
-                COSName.ENCRYPT,  # type: ignore[attr-defined]
+                COSName.ROOT,
+                COSName.INFO,
+                COSName.ENCRYPT,
                 COSName.get_pdf_name("ID"),
             }
             for tkey in trailer.key_set():
@@ -3326,10 +3333,10 @@ class COSWriter(ICOSVisitor):
                     value = trailer.get_item(tkey)
                     if value is not None:  # pragma: no branch
                         xref_stream.set_item(tkey, value)
-        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))  # type: ignore[attr-defined]
+        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))
         # /Size = highest object number + 1.
         size_value = max(col_num, default=0) + 1
-        xref_stream.set_int(COSName.SIZE, size_value)  # type: ignore[attr-defined]
+        xref_stream.set_int(COSName.SIZE, size_value)
         xref_stream.set_item(COSName.get_pdf_name("Index"), index_arr)
         xref_stream.set_item(COSName.get_pdf_name("W"), w_arr)
         xref_stream.set_data(bytes(body), [_FLATE_DECODE_NAME])
@@ -3400,11 +3407,11 @@ class COSWriter(ICOSVisitor):
         # /Size = highest object number + 1. Pulled from sorted xref entries.
         if self._xref_entries:
             highest = max(e.key.object_number for e in self._xref_entries)
-            trailer.set_int(COSName.SIZE, highest + 1)  # type: ignore[attr-defined]
+            trailer.set_int(COSName.SIZE, highest + 1)
         else:
-            trailer.set_int(COSName.SIZE, 1)  # type: ignore[attr-defined]
+            trailer.set_int(COSName.SIZE, 1)
         # Full saves clear /Prev so we don't claim an incremental chain.
-        trailer.remove_item(COSName.PREV)  # type: ignore[attr-defined]
+        trailer.remove_item(COSName.PREV)
 
         # A ``trailer`` keyword block follows a *traditional* ``xref`` table.
         # When the source document used a cross-reference stream, its trailer
@@ -3425,7 +3432,7 @@ class COSWriter(ICOSVisitor):
             COSName.LENGTH,
             COSName.get_pdf_name("DecodeParms"),
         ):
-            trailer.remove_item(stale)  # type: ignore[attr-defined]
+            trailer.remove_item(stale)
 
         # Hybrid layout (§7.5.8.4): announce the parallel xref stream's
         # offset via /XRefStm so modern readers can use it; legacy readers
@@ -3503,7 +3510,7 @@ class COSWriter(ICOSVisitor):
         trailer = doc.get_trailer()
         size = 0
         if trailer is not None:
-            size_obj = trailer.get_dictionary_object(COSName.SIZE)  # type: ignore[attr-defined]
+            size_obj = trailer.get_dictionary_object(COSName.SIZE)
             if isinstance(size_obj, COSInteger):
                 size = size_obj.value
         seed = (
@@ -3581,6 +3588,8 @@ class COSWriter(ICOSVisitor):
         pending: list[bytes] = [ARRAY_OPEN]
         append = pending.append
         name_type = COSName
+        # Exact-type dispatch below narrows by ``type(...) is`` aliases.
+        current: Any
         for i, current in enumerate(items):
             tv = type(current)
             if tv is COSObject:
@@ -3834,6 +3843,8 @@ class COSWriter(ICOSVisitor):
         write = out.write
         write_line = out.write_line
         name_type = COSName
+        # Exact-type dispatch below narrows by ``type(...) is`` aliases.
+        value: Any
         for key, value in obj.entry_set():
             if value is None:
                 continue
@@ -3891,7 +3902,7 @@ class COSWriter(ICOSVisitor):
             elif kind == _KIND_ARRAY:
                 self._write_array(value)
             elif value is plain_contents:
-                self.write_string(value, out)
+                self.write_string(cast("COSString", value), out)
             else:
                 value.accept(self)
             out.write_eol()
@@ -3903,10 +3914,10 @@ class COSWriter(ICOSVisitor):
     def _signature_contents(obj: COSDictionary) -> COSString | None:
         """The /Contents string of a signature or document timestamp
         dictionary, else ``None``."""
-        contents = obj.get_item(COSName.CONTENTS)  # type: ignore[attr-defined]
+        contents = obj.get_item(COSName.CONTENTS)
         if not isinstance(contents, COSString):
             return None
-        type_name = obj.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        type_name = obj.get_dictionary_object(COSName.TYPE)
         if isinstance(type_name, COSName) and type_name.name in ("Sig", "DocTimeStamp"):
             return contents
         return None
@@ -3952,7 +3963,7 @@ class COSWriter(ICOSVisitor):
         # ciphertext and fail before the security handler could ever be
         # built. Skipping them here keeps the writer's output round-
         # trippable through the parser's eager-decrypt path.
-        type_name = obj.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        type_name = obj.get_dictionary_object(COSName.TYPE)
         is_xref_stream = (
             isinstance(type_name, COSName) and type_name.name == "XRef"
         )
@@ -4012,7 +4023,7 @@ class COSWriter(ICOSVisitor):
         # reference while it still resolves to the emitted length; replace
         # it with a direct integer only when the body length changed (e.g.
         # after encryption), as upstream's stream update does.
-        old_length = obj.remove_item(COSName.LENGTH)  # type: ignore[attr-defined]
+        old_length = obj.remove_item(COSName.LENGTH)
         length_value: COSBase = COSInteger.get(len(raw))
         if isinstance(old_length, COSObject):
             resolved_length = old_length.get_object()
@@ -4021,11 +4032,11 @@ class COSWriter(ICOSVisitor):
                 and resolved_length.long_value() == len(raw)
             ):
                 length_value = old_length
-        existing_items = list(obj.entry_set())  # type: ignore[attr-defined]
-        obj.clear()  # type: ignore[attr-defined]
-        obj.set_item(COSName.LENGTH, length_value)  # type: ignore[attr-defined]
+        existing_items = list(obj.entry_set())
+        obj.clear()
+        obj.set_item(COSName.LENGTH, length_value)
         for entry_key, entry_value in existing_items:
-            obj.set_item(entry_key, entry_value)  # type: ignore[attr-defined]
+            obj.set_item(entry_key, entry_value)
 
         # Emit the dictionary first. For xref streams the dict subsumes
         # the trailer — its /ID strings must stay cleartext (the standard

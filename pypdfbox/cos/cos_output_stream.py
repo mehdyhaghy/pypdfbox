@@ -1,11 +1,11 @@
 import io
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from pypdfbox.filter.filter import Filter
-    from pypdfbox.io.random_access_read_buffered_file import RandomAccess
+    from pypdfbox.io.random_access import RandomAccess
 
     from .cos_dictionary import COSDictionary
 
@@ -47,7 +47,7 @@ class COSOutputStream(io.RawIOBase):
                 "stream_cache must expose create_buffer() returning a "
                 "RandomAccess buffer"
             )
-        return create()
+        return cast("RandomAccess", create())
 
     # ------------------------------------------------------------------
     # OutputStream-shaped writes
@@ -81,7 +81,7 @@ class COSOutputStream(io.RawIOBase):
     # Close — applies the filter chain in reverse order.
     # ------------------------------------------------------------------
 
-    def close(self) -> None:  # type: ignore[override]
+    def close(self) -> None:
         if self._closed_flag:
             return
         self._closed_flag = True
@@ -111,15 +111,19 @@ class COSOutputStream(io.RawIOBase):
             unfiltered = RandomAccessInputStream(buffer)
             try:
                 if i == 0:
-                    self._filters[i].encode(
-                        unfiltered, self._out, self._parameters, i
+                    # Filter.encode takes no index; latent upstream-shape call.
+                    self._filters[i].encode(  # type: ignore[call-arg]
+                        cast("BinaryIO", unfiltered), self._out, self._parameters, i
                     )
                 else:
                     filtered_buffer = self._create_buffer()
                     filtered_out = RandomAccessOutputStream(filtered_buffer)
                     try:
-                        self._filters[i].encode(
-                            unfiltered, filtered_out, self._parameters, i
+                        self._filters[i].encode(  # type: ignore[call-arg]
+                            cast("BinaryIO", unfiltered),
+                            cast("BinaryIO", filtered_out),
+                            self._parameters,
+                            i,
                         )
                     finally:
                         filtered_out.close()

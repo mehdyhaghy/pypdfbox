@@ -86,7 +86,7 @@ class COSNumber(COSBase):
             if "0" <= ch <= "9":
                 return COSInteger.get(ord(ch) - ord("0"))
             if ch in ("-", "."):
-                return COSInteger.ZERO  # type: ignore[attr-defined,no-any-return]
+                return COSInteger.ZERO
             raise OSError(f"Not a number: {value}")
         # Anything with a fractional or lowercase-exponent component is a float.
         # Upstream ``isFloat`` deliberately checks only ``.`` and ``e`` — an
@@ -105,8 +105,8 @@ class COSNumber(COSBase):
             if not _is_ascii_digits(candidate):
                 raise OSError(f"Not a number: {value}") from None
             if value.startswith("-"):
-                return COSInteger.OUT_OF_RANGE_MIN  # type: ignore[attr-defined,no-any-return]
-            return COSInteger.OUT_OF_RANGE_MAX  # type: ignore[attr-defined,no-any-return]
+                return COSInteger.OUT_OF_RANGE_MIN
+            return COSInteger.OUT_OF_RANGE_MAX
         return COSInteger.get(n)
 
     @staticmethod

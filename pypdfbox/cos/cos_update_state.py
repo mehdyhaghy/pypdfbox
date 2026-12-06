@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import TYPE_CHECKING, cast
 
 from .cos_base import COSBase
 from .cos_document_state import COSDocumentState
 from .cos_increment import COSIncrement
 
+if TYPE_CHECKING:
+    from .cos_array import COSArray
+    from .cos_dictionary import COSDictionary
+    from .cos_object import COSObject
+
 # COSArray / COSDictionary / COSObject, bound on first use: those modules
 # import this one, so a module-level import would be circular.
-_COS_TYPES: tuple[type, type, type] | None = None
+_COS_TYPES: tuple[type[COSArray], type[COSDictionary], type[COSObject]] | None = None
 
 # Exact classes whose update state is the plain ``_update_state`` attribute
 # (none of them overrides ``get_update_state``), and exact leaf classes that
@@ -43,7 +49,7 @@ def _child_state(child: object) -> COSUpdateState | None:
     """Return ``child``'s update state, or ``None`` when it has none."""
     cls = child.__class__
     if cls in _TRACKED_TYPES:
-        return child._update_state  # type: ignore[attr-defined]
+        return cast("COSDictionary", child)._update_state
     if cls in _LEAF_TYPES:
         return None
     state = getattr(child, "get_update_state", None)
@@ -118,7 +124,7 @@ class COSUpdateState:
             for entry in entries:
                 cls = entry.__class__
                 if cls in tracked:
-                    child_state = entry._update_state
+                    child_state = cast("COSDictionary", entry)._update_state
                     # An already linked state would be skipped on pop anyway
                     # (most entries are pool references the document linked).
                     if child_state._origin_document_state is None:

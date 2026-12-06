@@ -239,6 +239,13 @@ porting history before 1.0.0 is in git history.
 - pdmodel: color and image byte quantization matches Java. `PDColor.to_rgb_int` and the sampled-image decode round half up in float32 (a NaN decode gives 0 instead of raising). Lab, CalGray and CalRGB `to_rgb_image`, the Indexed color table and DeviceN/Separation image conversion truncate. DeviceRGB and DeviceGray images copy samples unchanged. The SMask `/Matte` un-premultiply uses PDFBox's Q16.15 fixed-point math.
 - pdmodel: `PDPageTree.get` uses the flat `/Kids` shortcut only when every kid is a leaf page, so a `/Count` equal to the `/Kids` length no longer maps an index onto the wrong page when a kid is a `/Pages` node or not a dictionary.
 - pdmodel: `PDAppearanceEntry.get_sub_dictionary` iterates appearance states in PDFBox's `HashMap` order, so `PDCheckBox.get_on_value` and `PDButton.get_on_values` pick the same first on-state as PDFBox 3.0.8 when a widget has several non-Off states.
+- Tests: debugger UI tests that open Tk windows are marked `tk` automatically and deselected by default; run them with `pytest -m tk`.
+- Tests: removed 968 coverage-wave test files that added no line or branch coverage (same 97.91% combined coverage, verified by a run of the kept set).
+- Signing: `PDVisibleSignDesigner` built from a file path or a random-access source reads the page size from the PDF and closes it, as upstream; it used to import a loader function that does not exist and silently left the size at 0. Load errors now propagate.
+- Signing: `SignatureOptions.set_visual_signature` / `init_from_random_access_read` parse the visual-signature PDF; they used to hand the parser a raw stream and call a method `COSDocument` does not have.
+- Text: `LegacyPDFStreamEngine.compute_font_height` maps a Type 3 glyph height through the font matrix as upstream; it raised `AttributeError` on the list-shaped matrix.
+- Tools: `ExtractImages` resolves an ExtGState `/SMask` through the typed soft mask and processes its group; it raised `AttributeError` on any page with a soft-mask ExtGState.
+- Typing: the package passes `mypy --strict` (2,436 errors fixed with annotations; no behavior change). `mypy` is now part of the local pre-push gate.
 - Dependencies: lock file moves to cryptography 51.0.1 (floor unchanged).
 
 ### 2.6.2 (2026-11-23)

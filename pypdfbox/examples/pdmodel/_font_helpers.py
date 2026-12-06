@@ -37,7 +37,7 @@ def make_standard14_type1_font(name: FontName | str) -> PDType1Font:
     """
     value = name.value if isinstance(name, FontName) else name
     font_dict = COSDictionary()
-    font_dict.set_name(COSName.TYPE, "Font")  # type: ignore[attr-defined]
-    font_dict.set_name(COSName.SUBTYPE, "Type1")  # type: ignore[attr-defined]
+    font_dict.set_name(COSName.TYPE, "Font")
+    font_dict.set_name(COSName.SUBTYPE, "Type1")
     font_dict.set_name(COSName.get_pdf_name("BaseFont"), value)
     return PDType1Font(font_dict)

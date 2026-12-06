@@ -4,7 +4,7 @@ Mirrors upstream
 ``org.apache.pdfbox.pdmodel.common.function.type4.ExecutionContext``.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .instruction_sequence import InstructionSequence
@@ -35,7 +35,7 @@ class ExecutionContext:
         :param operator_set: the operator set to use
         """
         self._operators = operator_set
-        self._stack: list[object] = []
+        self._stack: list[Any] = []
         self._depth = 0
         self._max_instructions = 0
         self._executed_instructions = 0
@@ -86,7 +86,7 @@ class ExecutionContext:
         if len(self._stack) > _MAX_STACK_SIZE:
             raise RuntimeError(f"stack has more than {_MAX_STACK_SIZE} entries")
 
-    def get_stack(self) -> list[object]:
+    def get_stack(self) -> list[Any]:
         """Return the stack used by this execution context.
 
         Mirrors upstream ``getStack()``. The returned list is mutable and

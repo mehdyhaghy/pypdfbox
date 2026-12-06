@@ -9,13 +9,16 @@ lines 176-217). Identical to the upstream
 """
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.contentstream.operator.operator_processor import OperatorProcessor
 from pypdfbox.contentstream.operator_name import OperatorName
 from pypdfbox.contentstream.operator_processor import MissingOperandException
 from pypdfbox.cos.cos_base import COSBase
 from pypdfbox.cos.cos_name import COSName
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 _log = logging.getLogger(__name__)
 
@@ -39,7 +42,7 @@ class OpaqueSetGraphicsStateParameters(OperatorProcessor):
         context = self.get_context()
         if context is None:
             return
-        gs = context.get_resources().get_ext_g_state(graphics_name)
+        gs = cast("PDResources", context.get_resources()).get_ext_g_state(graphics_name)
         if gs is None:
             _log.error(
                 "name for 'gs' operator not found in resources: /%s",

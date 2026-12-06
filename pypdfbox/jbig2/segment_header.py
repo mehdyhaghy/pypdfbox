@@ -239,6 +239,8 @@ class SegmentHeader:
             self.page_association = int(sub_input_stream.read_bits(32) & 0xFFFFFFFF)
 
         if count_of_rts > 0:
+            if TYPE_CHECKING:
+                assert self.rt_segments is not None
             # document may be None when parsing a header in isolation (no
             # JBIG2Document context). In that case the referred-to SegmentHeader
             # objects cannot be resolved and stay None; their numbers were still

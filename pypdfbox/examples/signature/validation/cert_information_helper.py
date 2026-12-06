@@ -10,7 +10,7 @@ certificate object, then back-fill the ``CertSignatureInformation`` bag.
 
 import hashlib
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cryptography import x509
 from cryptography.x509.oid import (
@@ -65,7 +65,7 @@ class CertInformationHelper:
                 cert_info.set_issuer_url(descr.access_location.value)
 
     @staticmethod
-    def extract_crl_url_from_sequence(sequence) -> str | None:
+    def extract_crl_url_from_sequence(sequence: Any) -> str | None:
         """Pull the first http(s) URL from a CRL DP sequence (upstream private 128)."""
         return None
 

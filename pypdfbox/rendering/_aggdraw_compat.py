@@ -39,6 +39,7 @@ wave 1329 confirmed this — those names that do appear belong to
 Path/Draw vocabulary in case future ports lean on them.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from PIL import Image as _PILImage
@@ -72,7 +73,10 @@ def _normalize_color(color: Any, opacity: int = 255) -> int:
         color = named.get(color.lower(), (0, 0, 0))
     r, g, b, *rest = color
     a = int(rest[0]) if rest else int(opacity)
-    return skia.ColorSetARGB(a & 0xFF, int(r) & 0xFF, int(g) & 0xFF, int(b) & 0xFF)
+    argb: int = skia.ColorSetARGB(
+        a & 0xFF, int(r) & 0xFF, int(g) & 0xFF, int(b) & 0xFF
+    )
+    return argb
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +124,7 @@ class Pen:
         line_cap: int = 0,
         line_join: int = 0,
         miter_limit: float = 10.0,
-        dash: tuple[tuple[float, ...], float] | None = None,
+        dash: tuple[Sequence[float], float] | None = None,
     ) -> None:
         self.color: int = _normalize_color(color, opacity)
         self.width: float = float(width)
@@ -128,7 +132,7 @@ class Pen:
         self.line_cap: int = int(line_cap)
         self.line_join: int = int(line_join)
         self.miter_limit: float = float(miter_limit)
-        self.dash: tuple[tuple[float, ...], float] | None = dash
+        self.dash: tuple[Sequence[float], float] | None = dash
         # Memoised (antialias_flag, skia.Paint) built from this pen —
         # see Draw._make_stroke_paint_from_pen. Pens are value objects
         # (never mutated after construction anywhere in pypdfbox), so a
@@ -633,7 +637,8 @@ class Draw:
             )
             paint(self)
             self._surface.flushAndSubmit()
-            return self._region_view(bbox).tobytes()
+            region: bytes = self._region_view(bbox).tobytes()
+            return region
         finally:
             canvas.clear(skia.ColorTRANSPARENT)
             canvas.restore()
@@ -648,7 +653,8 @@ class Draw:
         live canvas without the full-canvas blit a ``flush`` costs.
         """
         self._surface.flushAndSubmit()
-        return self._region_view(bbox).tobytes()
+        region: bytes = self._region_view(bbox).tobytes()
+        return region
 
     def write_region(self, bbox: tuple[int, int, int, int], data: bytes) -> None:
         """Overwrite the backing buffer's region ``bbox`` with raw RGBA

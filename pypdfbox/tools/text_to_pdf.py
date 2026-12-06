@@ -10,7 +10,7 @@ import argparse
 import enum
 import sys
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from pypdfbox.pdmodel.font.pd_font import PDFont
 from pypdfbox.pdmodel.font.pd_font_factory import PDFontFactory
@@ -25,6 +25,10 @@ FONTSCALE = 1000
 DEFAULT_FONT_SIZE = 10.0
 DEFAULT_LINE_HEIGHT_FACTOR = 1.05
 DEFAULT_MARGIN = 40.0
+
+# The paper-size constants are attached to ``PDRectangle`` after its class
+# body runs, so the type checker reads them through this alias.
+_PAPER: Any = PDRectangle
 
 
 def _read_lines(content: str) -> list[str]:
@@ -91,24 +95,25 @@ def _font_bbox_height(font: PDFont) -> float:
 class PageSizes(enum.Enum):
     """Mirror of inner ``TextToPDF.PageSizes`` (TextToPDF.java:116)."""
 
-    LETTER = PDRectangle.LETTER
-    LEGAL = PDRectangle.LEGAL
-    A0 = PDRectangle.A0
-    A1 = PDRectangle.A1
-    A2 = PDRectangle.A2
-    A3 = PDRectangle.A3
-    A4 = PDRectangle.A4
-    A5 = PDRectangle.A5
-    A6 = PDRectangle.A6
+    LETTER = _PAPER.LETTER
+    LEGAL = _PAPER.LEGAL
+    A0 = _PAPER.A0
+    A1 = _PAPER.A1
+    A2 = _PAPER.A2
+    A3 = _PAPER.A3
+    A4 = _PAPER.A4
+    A5 = _PAPER.A5
+    A6 = _PAPER.A6
 
     def get_page_size(self) -> PDRectangle:
-        return self.value
+        value: PDRectangle = self.value
+        return value
 
 
 class TextToPDF:
     def __init__(self) -> None:
-        self.media_box: PDRectangle = PDRectangle.LETTER
-        self.font = None  # PDFont | None
+        self.media_box: PDRectangle = _PAPER.LETTER
+        self.font: PDFont | None = None
         self.font_size: float = DEFAULT_FONT_SIZE
         self.line_spacing: float = DEFAULT_LINE_HEIGHT_FACTOR
         self.landscape: bool = False
@@ -125,10 +130,10 @@ class TextToPDF:
         self.bottom_margin: float = DEFAULT_MARGIN
 
     # --- accessors (mirror upstream public API) -----------------------
-    def get_font(self):
+    def get_font(self) -> PDFont | None:
         return self.font
 
-    def set_font(self, font) -> None:
+    def set_font(self, font: PDFont | None) -> None:
         self.font = font
 
     def get_font_size(self) -> int:
@@ -182,7 +187,9 @@ class TextToPDF:
         self.landscape = landscape
 
     # --- core API -----------------------------------------------------
-    def create_pdf_from_text(self, text_or_doc, text_reader: IO[str] | None = None):
+    def create_pdf_from_text(
+        self, text_or_doc: Any, text_reader: IO[str] | None = None
+    ) -> PDDocument | None:
         """Mirror of upstream overloads. Two-argument form (doc + reader)
         and single-argument form (reader only)."""
         if isinstance(text_or_doc, PDDocument):
@@ -193,7 +200,7 @@ class TextToPDF:
         self._create_pdf_from_text(doc, text_or_doc)
         return doc
 
-    def _create_pdf_from_text(self, doc: PDDocument, text_reader) -> None:
+    def _create_pdf_from_text(self, doc: PDDocument, text_reader: Any) -> None:
         if self.font is None:
             self.font = PDFontFactory.create_default_font(self.standard_font.value)
         font_height = _font_bbox_height(self.font) / FONTSCALE

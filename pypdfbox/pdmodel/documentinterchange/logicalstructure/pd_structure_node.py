@@ -2,7 +2,7 @@ from typing import Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSInteger, COSName
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _K: COSName = COSName.get_pdf_name("K")
 _STRUCT_TREE_ROOT_NAME: str = "StructTreeRoot"
 _STRUCT_ELEM_NAME: str = "StructElem"

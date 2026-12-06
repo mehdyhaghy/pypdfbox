@@ -48,9 +48,9 @@ def _png_sub_decode_np(row: bytes | bytearray, bpp: int) -> bytes:
     pad = (-n) % bpp
     if pad:
         arr = _np.concatenate([arr, _np.zeros(pad, dtype=_np.int64)])
-    arr = arr.reshape(-1, bpp)
-    _np.cumsum(arr, axis=0, out=arr)
-    return (arr & 0xFF).astype(_np.uint8).reshape(-1)[:n].tobytes()
+    grid = arr.reshape(-1, bpp)
+    _np.cumsum(grid, axis=0, out=grid)
+    return (grid & 0xFF).astype(_np.uint8).reshape(-1)[:n].tobytes()
 
 
 def _png_up_decode_np(row: bytes | bytearray, prev: bytes | bytearray) -> bytes:

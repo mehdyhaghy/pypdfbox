@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSFloat, COSInteger
 
@@ -36,10 +36,10 @@ class PDSquareAppearanceHandler(PDAbstractAppearanceHandler):
         fill_components = self._interior_components(annotation)
         with self.get_normal_appearance_as_content_stream() as cs:
             has_stroke = stroke_components is not None
-            if has_stroke:
+            if stroke_components is not None:
                 cs.set_stroking_color(stroke_components)
             has_background = fill_components is not None
-            if has_background:
+            if fill_components is not None:
                 cs.set_non_stroking_color(fill_components)
             self.set_opacity(
                 cs,
@@ -95,7 +95,7 @@ class PDSquareAppearanceHandler(PDAbstractAppearanceHandler):
     def get_line_width(self) -> float:
         """Mirrors upstream's package-private ``getLineWidth``
         (PDSquareAppearanceHandler.java:125)."""
-        annotation = self.get_annotation()
+        annotation: Any = self.get_annotation()
         bs = annotation.get_border_style()
         if bs is not None:
             return float(bs.get_width())
@@ -107,7 +107,7 @@ class PDSquareAppearanceHandler(PDAbstractAppearanceHandler):
         return 1.0
 
     @staticmethod
-    def _interior_components(annotation) -> list[float] | None:
+    def _interior_components(annotation: Any) -> list[float] | None:
         interior = getattr(annotation, "get_interior_color", lambda: None)()
         if interior is None:
             return None
@@ -118,7 +118,8 @@ class PDSquareAppearanceHandler(PDAbstractAppearanceHandler):
         if hasattr(interior, "size"):
             if interior.size() == 0:
                 return None
-            return interior.to_float_array()
+            floats: list[float] = interior.to_float_array()
+            return floats
         seq = list(interior)
         return seq if seq else None
 

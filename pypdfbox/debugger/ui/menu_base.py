@@ -183,11 +183,15 @@ class MenuBase:
                 on_change(value)
 
         for item in items:
+
+            def _command(value: str = item) -> None:
+                _handler(value)
+
             self._menu.add_radiobutton(
                 label=item,
                 value=item,
                 variable=variable,
-                command=lambda value=item: _handler(value),
+                command=_command,
             )
         return variable
 

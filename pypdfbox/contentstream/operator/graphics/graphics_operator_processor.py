@@ -1,4 +1,11 @@
+from typing import TYPE_CHECKING, cast
+
 from ..operator_processor import OperatorProcessor
+
+if TYPE_CHECKING:
+    from pypdfbox.contentstream.pdf_graphics_stream_engine import (
+        PDFGraphicsStreamEngine,
+    )
 
 
 class GraphicsOperatorProcessor(OperatorProcessor):
@@ -12,9 +19,9 @@ class GraphicsOperatorProcessor(OperatorProcessor):
     graphics-typed engine for graphics operator subclasses.
     """
 
-    def get_graphics_context(self):  # mirrors upstream
+    def get_graphics_context(self) -> PDFGraphicsStreamEngine | None:  # mirrors upstream
         """Return the bound stream engine, typed as the graphics engine."""
-        return self.get_context()
+        return cast("PDFGraphicsStreamEngine | None", self.get_context())
 
 
 __all__ = ["GraphicsOperatorProcessor"]

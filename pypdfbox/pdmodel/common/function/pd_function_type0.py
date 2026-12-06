@@ -1,4 +1,5 @@
 import logging
+from typing import Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSInteger, COSNumber, COSStream
 
@@ -137,7 +138,7 @@ class PDFunctionType0(PDFunction):
         for i in range(size.size()):
             item = size.get(i)
             upper = int(item.float_value()) - 1 if isinstance(item, COSNumber) else -1
-            synthesised.add(COSInteger.ZERO)
+            synthesised.add(cast("Any", COSInteger).ZERO)
             synthesised.add(COSInteger.get(upper))
         return synthesised
 

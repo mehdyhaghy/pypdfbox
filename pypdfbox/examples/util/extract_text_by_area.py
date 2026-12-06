@@ -53,7 +53,7 @@ class ExtractTextByArea:
             except TypeError:
                 # Some pypdfbox builds typed the region as a stdlib
                 # Rectangle — fall back to a tuple.
-                stripper.add_region("class1", (x, y, w, h))  # type: ignore[arg-type]
+                stripper.add_region("class1", (x, y, w, h))
             first_page = document.get_page(0)
             stripper.extract_regions(first_page)
             text = stripper.get_text_for_region("class1")

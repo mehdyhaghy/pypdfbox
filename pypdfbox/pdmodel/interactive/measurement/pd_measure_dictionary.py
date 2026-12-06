@@ -1,7 +1,7 @@
 from pypdfbox.cos import COSDictionary, COSName, COSString
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 
 
 class PDMeasureDictionary:

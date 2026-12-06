@@ -2,7 +2,7 @@ import logging
 import secrets
 import string
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from pypdfbox.cos import COSDictionary, COSName, COSStream
 from pypdfbox.fontbox.ttf import TrueTypeFont, TTFSubsetter
@@ -78,9 +78,9 @@ class PDTrueTypeFont(PDSimpleFont):
         # two Unicode-platform aliases (0,0)/(0,3) the spec lets us treat
         # as Win-Unicode. ``None`` means "no cmap of this flavour"; the
         # extraction method only runs once per font instance.
-        self._cmap_win_unicode: CmapSubtable | None = None
-        self._cmap_win_symbol: CmapSubtable | None = None
-        self._cmap_mac_roman: CmapSubtable | None = None
+        self._cmap_win_unicode: CmapSubtable | _CmapPlatformView | None = None
+        self._cmap_win_symbol: CmapSubtable | _CmapPlatformView | None = None
+        self._cmap_mac_roman: CmapSubtable | _CmapPlatformView | None = None
         self._cmap_initialized: bool = False
         # Cached BoundingBox returned by :meth:`get_bounding_box` — mirrors
         # upstream's ``fontBBox`` field. Computed once, then reused.
@@ -101,7 +101,7 @@ class PDTrueTypeFont(PDSimpleFont):
             return None
         return cos.get_name_as_string(_BASE_FONT)
 
-    def get_name(self) -> str | None:  # type: ignore[override]
+    def get_name(self) -> str | None:
         """PostScript name of the font — same value as ``/BaseFont``.
 
         Mirrors upstream ``PDTrueTypeFont.getName()`` (line 343), which
@@ -481,7 +481,7 @@ class PDTrueTypeFont(PDSimpleFont):
 
         return self.get_width_from_font(code)
 
-    def get_width_from_font(self, code: int) -> float:  # type: ignore[override]
+    def get_width_from_font(self, code: int) -> float:
         """Advance width for ``code`` read directly from the embedded TTF.
 
         Mirrors upstream ``PDTrueTypeFont.getWidthFromFont`` — looks up
@@ -1196,7 +1196,7 @@ class PDTrueTypeFont(PDSimpleFont):
             return None
         if not path:
             return None
-        return path
+        return cast("list[tuple[Any, ...]]", path)
 
     # ---------- parser factory ----------
 
@@ -1297,7 +1297,7 @@ class PDTrueTypeFont(PDSimpleFont):
 
     # ---------- encode (codepoint -> bytes) ----------
 
-    def encode_codepoint(self, unicode: int) -> bytes:  # type: ignore[override]
+    def encode_codepoint(self, unicode: int) -> bytes:
         """Encode a single Unicode codepoint to a 1-byte PDF code.
 
         Mirrors upstream ``PDTrueTypeFont.encode(int unicode)``:
@@ -1708,7 +1708,7 @@ def _embed_subset_bytes(
         # Drop any pre-existing /Filter — set_raw_data writes the raw
         # body; without clearing the filter chain, downstream readers
         # would attempt to FlateDecode an already-uncompressed TTF.
-        cos_stream.remove_item(COSName.FILTER)  # type: ignore[attr-defined]
+        cos_stream.remove_item(COSName.FILTER)
         cos_stream.set_raw_data(subset_bytes)
     else:
         new_stream = COSStream()

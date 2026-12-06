@@ -46,7 +46,7 @@ class CIDFontMapping(FontMapping[Any]):
         font_box_font: FontBoxFont | None,
         is_fallback: bool,
     ) -> None:
-        super().__init__(font, is_fallback)  # type: ignore[arg-type]
+        super().__init__(font, is_fallback)
         self._ttf: FontBoxFont | None = font_box_font
 
     # ---------- accessors ----------

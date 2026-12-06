@@ -4,7 +4,7 @@ from typing import ClassVar
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.graphics.pd_line_dash_pattern import PDLineDashPattern
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _BORDER: COSName = COSName.get_pdf_name("Border")
 _W: COSName = COSName.get_pdf_name("W")
 _S: COSName = COSName.get_pdf_name("S")

@@ -310,7 +310,7 @@ class PDLab(PDColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(self, value: list[float]) -> tuple[float, float, float]:
+    def to_rgb(self, value: list[float]) -> tuple[float, float, float]:  # type: ignore[override]
         """Convert a single Lab triple ``[L*, a*, b*]`` to clamped sRGB.
 
         Mirrors upstream ``PDLab.toRGB(float[])`` (PDLab.java line 122).

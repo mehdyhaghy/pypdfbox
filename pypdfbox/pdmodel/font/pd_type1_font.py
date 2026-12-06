@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from pypdfbox.cos import COSDictionary, COSName
 from pypdfbox.fontbox.type1.type1_font import Type1Font
@@ -65,7 +65,7 @@ class _EncodeFailure(Exception):
         self.error = error
 
 
-class _EncodeTable(dict):
+class _EncodeTable(dict[int, str]):
     """``codepoint -> Latin-1 str`` translate table for
     :meth:`PDType1Font.encode`, backed by the font's ``_codepoint_to_encoding_map``
     bytes cache. Misses are resolved (and cached in both maps) on demand."""
@@ -219,7 +219,9 @@ class PDType1Font(PDSimpleFont):
         )
 
         font_dict = COSDictionary()
-        PDType1FontEmbedder(document, font_dict, pfb_stream, encoding)
+        PDType1FontEmbedder(
+            document, font_dict, pfb_stream, cast("Encoding | None", encoding)
+        )
         return cls(font_dict)
 
     @classmethod
@@ -362,6 +364,7 @@ class PDType1Font(PDSimpleFont):
             # on unembedded Helvetica with /Differences painted
             # nothing).
             canonical = Standard14Fonts.get_mapped_font_name(base_font)
+            default_encoding: Encoding
             if canonical == "Symbol":
                 default_encoding = SymbolEncoding.INSTANCE
             elif canonical == "ZapfDingbats":
@@ -483,7 +486,7 @@ class PDType1Font(PDSimpleFont):
 
     # ---------- glyph paths ----------
 
-    def get_glyph_path(self, code: int) -> list[tuple]:
+    def get_glyph_path(self, code: int) -> list[tuple[Any, ...]]:
         """Glyph outline for character ``code``, in *font units*.
 
         Resolution order:
@@ -539,6 +542,7 @@ class PDType1Font(PDSimpleFont):
         )
 
         canonical = Standard14Fonts.get_mapped_font_name(self.get_name())
+        default_encoding: Encoding
         if canonical == "Symbol":
             default_encoding = SymbolEncoding.INSTANCE
         elif canonical == "ZapfDingbats":
@@ -555,7 +559,7 @@ class PDType1Font(PDSimpleFont):
             glyph_name = default_encoding.get_name(code)
         return glyph_name
 
-    def _substitute_path_for_name(self, glyph_name: str) -> list[tuple]:
+    def _substitute_path_for_name(self, glyph_name: str) -> list[tuple[Any, ...]]:
         """Draw a glyph *name* from the bundled Standard 14 substitute
         (Arimo / Tinos / Cousine for the Latin cores, DejaVu Sans for Symbol /
         ZapfDingbats). Returns ``[]`` for ``.notdef`` or when the font is
@@ -634,7 +638,7 @@ class PDType1Font(PDSimpleFont):
         """
         return self._code_to_glyph_name(code)
 
-    def get_path(self, name: str) -> list[tuple]:
+    def get_path(self, name: str) -> list[tuple[Any, ...]]:
         """Return the glyph outline for the named glyph, in font units.
 
         Mirrors upstream ``PDType1Font.getPath(String name)`` — operates
@@ -667,7 +671,7 @@ class PDType1Font(PDSimpleFont):
         resolved = self.get_name_in_font(name)
         return program.get_path(resolved)
 
-    def get_path_for_code(self, code: int) -> list[tuple]:
+    def get_path_for_code(self, code: int) -> list[tuple[Any, ...]]:
         """Glyph outline for character ``code``, looked up via the font's
         ``/Encoding``. Mirrors upstream ``PDType1Font.getPath(int code)``.
 
@@ -679,7 +683,7 @@ class PDType1Font(PDSimpleFont):
             return []
         return self.get_path(encoding.get_name(code))
 
-    def get_normalized_path_for_code(self, code: int) -> list[tuple]:
+    def get_normalized_path_for_code(self, code: int) -> list[tuple[Any, ...]]:
         """Glyph outline for ``code``, falling back to ``.notdef`` when
         the primary lookup yields an empty path. Mirrors upstream
         ``PDType1Font.getNormalizedPath(int code)``.
@@ -994,7 +998,7 @@ class PDType1Font(PDSimpleFont):
 
     # ---------- normalised path alias (code overload) ----------
 
-    def get_normalized_path(self, code: int) -> list[tuple]:
+    def get_normalized_path(self, code: int) -> list[tuple[Any, ...]]:
         """Glyph outline for ``code``, falling back to ``.notdef`` when
         the primary lookup yields an empty path. Mirrors upstream
         ``PDType1Font.getNormalizedPath(int)`` — alias of
@@ -1004,7 +1008,7 @@ class PDType1Font(PDSimpleFont):
         """
         return self.get_normalized_path_for_code(code)
 
-    def get_hinted_normalized_path(self, code: int, ppem: int) -> list[tuple] | None:
+    def get_hinted_normalized_path(self, code: int, ppem: int) -> list[tuple[Any, ...]] | None:
         """Hinted normalized outline for ``code`` at ``ppem``; always ``None``.
 
         Mirrors the upstream ``PDVectorFont.getHintedNormalizedPath(int, int)``

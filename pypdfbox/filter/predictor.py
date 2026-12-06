@@ -13,7 +13,7 @@ not "generic concerns" any third-party library offers, so they stay in
 ``_predictor`` and are re-exported here.
 """
 
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from pypdfbox.cos import COSDictionary, COSName
 
@@ -104,7 +104,10 @@ class Predictor:
             columns = decode_params.get_int(
                 COSName.get_pdf_name("Columns").get_name(), 1
             )
-            return PredictorOutputStream(
-                out, predictor, colors, bits_per_component, columns
+            return cast(
+                "BinaryIO",
+                PredictorOutputStream(
+                    out, predictor, colors, bits_per_component, columns
+                ),
             )
         return out

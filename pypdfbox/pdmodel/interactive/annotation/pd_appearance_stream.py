@@ -107,7 +107,7 @@ class PDAppearanceStream(PDFormXObject):
     # and ``PDStream`` expose ``create_input_stream`` with the same
     # signature, so the inherited behaviour is preserved.
 
-    def get_contents(self) -> BinaryIO:  # type: ignore[override]
+    def get_contents(self) -> BinaryIO:
         """Decoded appearance content bytes as a readable stream.
 
         Overrides the inherited :meth:`PDFormXObject.get_contents`
@@ -125,7 +125,7 @@ class PDAppearanceStream(PDFormXObject):
             return _io.BytesIO(b"")
         return cos.create_input_stream()
 
-    def get_contents_for_random_access(self) -> RandomAccessRead:  # type: ignore[override]
+    def get_contents_for_random_access(self) -> RandomAccessRead:
         """Random-access view of the decoded appearance content bytes.
 
         Overrides the inherited :meth:`PDFormXObject.get_contents_for_random_access`

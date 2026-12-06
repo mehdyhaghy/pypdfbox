@@ -1,7 +1,8 @@
 import inspect
 import logging
 import re
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from pypdfbox.io import (
     RandomAccessRead,
@@ -43,13 +44,19 @@ _DELIMITER_INTS = frozenset(b"()<>[]{}/%")
 #
 # ``skip_whitespace``: whitespace and ``%`` comments (to EOF or through one CR,
 # LF or CRLF).
-_FAST_WS = re.compile(rb"(?:[\x00\t\n\x0c\r ]++|%[^\r\n]*+(?:\r\n?+|\n)?+)*+").match
+# ``match`` of a pattern that matches (possibly empty) at every position, or
+# is only called where its leading byte has already been checked.
+_MatchAt = Callable[..., "re.Match[bytes]"]
+_FAST_WS = cast(
+    "_MatchAt",
+    re.compile(rb"(?:[\x00\t\n\x0c\r ]++|%[^\r\n]*+(?:\r\n?+|\n)?+)*+").match,
+)
 # ``read_int``: optional sign and a digit run.
 _FAST_INT = re.compile(rb"[+-]?[0-9]+").match
 # ``read_keyword``: an ASCII letter followed by regular bytes.
 _FAST_KEYWORD = re.compile(rb"[A-Za-z][^\x00\t\n\x0c\r ()<>\[\]{}/%]*").match
 # ``read_string``: bytes up to the next whitespace byte.
-_FAST_TOKEN = re.compile(rb"[^\x00\t\n\x0c\r ]*").match
+_FAST_TOKEN = cast("_MatchAt", re.compile(rb"[^\x00\t\n\x0c\r ]*").match)
 # Bytes scanned per fast-path attempt on a buffered file.
 _FAST_FILE_CHUNK = 128
 # Longest digit run handed to ``int()`` directly; longer runs take the
@@ -257,7 +264,7 @@ class BaseParser:
         claimed for a buffered file, see below). Returns
         ``None`` when the source is not one of the stock readers (or is
         closed), in which case the caller uses its reference loop."""
-        src = self._src
+        src: Any = self._src
         src_type = type(src)
         enabled = _FAST_ENABLED.get(type(self))
         if enabled is None:
@@ -388,7 +395,8 @@ class BaseParser:
             end = _FAST_WS(data, index).end()
             if end < len(data) or complete:
                 if end != index:
-                    self._src._buf.seek(base + end)
+                    src: Any = self._src
+                    src._buf.seek(base + end)
                 return
         # Hot loop: hoist attribute lookups out of the per-byte iteration.
         src = self._src
@@ -527,7 +535,8 @@ class BaseParser:
             if m is not None:
                 end = m.end()
                 if (end < len(data) or complete) and end - index <= _FAST_MAX_DIGITS:
-                    self._src._buf.seek(base + end)
+                    src: Any = self._src
+                    src._buf.seek(base + end)
                     return int(m.group())
         start_pos = self.position
         sign = 1
@@ -895,7 +904,8 @@ class BaseParser:
             if m is not None:
                 end = m.end()
                 if end < len(data) or complete:
-                    self._src._buf.seek(base + end)
+                    src: Any = self._src
+                    src._buf.seek(base + end)
                     return m.group()
         start_pos = self.position
         out = bytearray()
@@ -936,7 +946,8 @@ class BaseParser:
             end = m.end()
             if end < len(data) or complete:
                 if end != index:
-                    self._src._buf.seek(base + end)
+                    src: Any = self._src
+                    src._buf.seek(base + end)
                 token = m.group()
                 try:
                     return token.decode("ascii")
@@ -1229,8 +1240,8 @@ class BaseParser:
                         gen_number = po.remove_at(len(po) - 1)
                         if len(po) > 0 and isinstance(po.get(len(po) - 1), COSInteger):
                             number = po.remove_at(len(po) - 1)
-                            num_value = number.value
-                            gen_value = gen_number.value
+                            num_value = cast("COSInteger", number).value
+                            gen_value = cast("COSInteger", gen_number).value
                             if num_value >= 0 and gen_value >= 0:
                                 key = self.get_object_key(num_value, gen_value)
                                 pbo = self.get_object_from_pool(key)

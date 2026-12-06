@@ -13,8 +13,8 @@ types in the metadata's :class:`TypeMapping`.
 """
 
 from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any
-from xml.dom.minidom import Element
+from typing import TYPE_CHECKING, Any, cast
+from xml.dom.minidom import Attr, Element
 
 from pypdfbox.xmpbox.type.array_property import Cardinality
 
@@ -63,7 +63,7 @@ class PdfaExtensionHelper:
         if attrs is None:
             return
         for i in range(attrs.length):
-            attr = attrs.item(i)
+            attr = cast("Attr", attrs.item(i))
             if attr.namespaceURI != "http://www.w3.org/2000/xmlns/":
                 continue
             prefix = attr.localName

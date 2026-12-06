@@ -8,6 +8,7 @@ from .gsub_data import GsubData
 from .lang_sys_table import LangSysTable
 from .lookup_subtable import (
     AlternateSetTable,
+    LigatureTable,
     LookupTypeAlternateSubstitutionFormat1,
     LookupTypeChainedContextualSubstitutionFormat1,
     LookupTypeChainedContextualSubstitutionFormat2,
@@ -475,7 +476,7 @@ class GlyphSubstitutionDataExtractor:
     def extract_data_from_ligature_table(
         self,
         glyph_substitution_map: dict[tuple[int, ...], int],
-        ligature_table,  # LigatureTable (avoid extra import)
+        ligature_table: LigatureTable,
         coverage_glyph_id: int,
     ) -> None:
         trailing = list(ligature_table.get_component_glyph_ids())

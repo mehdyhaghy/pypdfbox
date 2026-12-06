@@ -51,7 +51,9 @@ _RAW: tuple[tuple[int, int], ...] = (
 
 
 def _build_table() -> dict[int, str]:
-    from fontTools.cffLib import cffStandardStrings
+    from fontTools.cffLib import (  # type: ignore[import-untyped]
+        cffStandardStrings,
+    )
 
     out: dict[int, str] = {}
     for code, sid in _RAW:

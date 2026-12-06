@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import ClassVar, cast
 
 from pypdfbox.cos import COSDictionary, COSName
 
@@ -69,7 +69,8 @@ class PDBorderEffectDictionary:
         Upstream ``getStyle`` reads ``/S`` via ``getNameAsString("S", "S")``,
         so a ``COSString`` value is decoded too.
         """
-        return self._dict.get_name_as_string(_S, self.STYLE_SOLID)
+        name: str | None = self._dict.get_name_as_string(_S, self.STYLE_SOLID)
+        return cast("str", name)
 
     def has_style(self) -> bool:
         """True when ``/S`` is explicitly present as a name.

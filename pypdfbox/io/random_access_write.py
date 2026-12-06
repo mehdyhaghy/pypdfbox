@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Self
 
 
 class RandomAccessWrite(ABC):
@@ -34,7 +35,7 @@ class RandomAccessWrite(ABC):
     def is_closed(self) -> bool:
         ...
 
-    def __enter__(self) -> RandomAccessWrite:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:

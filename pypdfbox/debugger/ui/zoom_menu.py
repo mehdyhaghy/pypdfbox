@@ -35,7 +35,7 @@ class ZoomMenu(MenuBase):
 
     _instance: ClassVar[ZoomMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         self._page_zoom_scale: float = 1.0
         self._image_zoom_scale: float = 1.0
@@ -56,7 +56,7 @@ class ZoomMenu(MenuBase):
     # ------------------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> ZoomMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> ZoomMenu:
         """Return the lazily-created singleton instance.
 
         Mirrors upstream ``ZoomMenu.getInstance()``.

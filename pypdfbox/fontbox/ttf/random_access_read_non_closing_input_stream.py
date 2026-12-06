@@ -71,7 +71,7 @@ class RandomAccessReadNonClosingInputStream(io.RawIOBase):
             return b""
         return bytes(buf[:n])
 
-    def readinto(self, buf: memoryview | bytearray) -> int:
+    def readinto(self, buf: memoryview | bytearray) -> int:  # type: ignore[override]
         """Bulk read into ``buf``.
 
         Mirrors ``int read(byte[] b, int off, int len)``

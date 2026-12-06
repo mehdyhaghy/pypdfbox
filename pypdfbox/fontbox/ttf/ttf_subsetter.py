@@ -23,7 +23,7 @@ import math
 import struct
 from collections.abc import Iterable
 from importlib import import_module
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from ._cmap_limits import install_limited_cmap
 
@@ -265,7 +265,7 @@ class TTFSubsetter:
         # Lazy imports — fontTools is a heavy import and this method is
         # only invoked when a caller actually wants subset output.
         import fontTools.subset as ft_subset  # type: ignore[import-untyped]
-        from fontTools import ttLib  # type: ignore[import-untyped]
+        from fontTools import ttLib
 
         # Build a fresh in-memory copy of the source font so subsetting
         # doesn't perturb the cached fontTools instance the parent
@@ -357,11 +357,12 @@ class TTFSubsetter:
             name_id = record.nameID
         except AttributeError:
             return False
-        return (
+        return cast(
+            "bool",
             platform_id == 3  # NameRecord.PLATFORM_WINDOWS
             and encoding_id == 1  # NameRecord.ENCODING_WINDOWS_UNICODE_BMP
             and language_id == 0x0409  # NameRecord.LANGUAGE_WINDOWS_EN_US
-            and 0 <= name_id < 7
+            and 0 <= name_id < 7,
         )
 
     @staticmethod
@@ -498,7 +499,7 @@ class TTFSubsetter:
             buf = bytes(high)[:4]
             if len(buf) < 4:
                 buf = buf + b"\x00" * (4 - len(buf))
-            return struct.unpack(">I", buf)[0]
+            return cast("int", struct.unpack(">I", buf)[0])
         if low is None:
             raise TypeError("to_u_int32 requires (high, low) or a 4-byte buffer")
         return ((int(high) & 0xFFFF) << 16) | (int(low) & 0xFFFF)
@@ -697,8 +698,8 @@ class TTFSubsetter:
         stay one-liners. Each call returns a fresh font — callers must
         not assume identity across :meth:`build_*` invocations.
         """
-        import fontTools.subset as ft_subset  # type: ignore[import-untyped]
-        from fontTools import ttLib  # type: ignore[import-untyped]
+        import fontTools.subset as ft_subset
+        from fontTools import ttLib
 
         raw = self._ttf._read_all_bytes(self._ttf._data)
         tt = ttLib.TTFont(io.BytesIO(raw))
@@ -765,7 +766,7 @@ class TTFSubsetter:
         buf = io.BytesIO()
         tt.save(buf)
         buf.seek(0)
-        from fontTools import ttLib  # type: ignore[import-untyped]
+        from fontTools import ttLib
 
         loaded = ttLib.TTFont(buf)
         reader = loaded.reader

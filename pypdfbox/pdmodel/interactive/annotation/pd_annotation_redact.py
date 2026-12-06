@@ -79,7 +79,7 @@ class PDAnnotationRedact(PDAnnotationMarkup):
 
     # ---------- /IC (interior color) ----------
 
-    def get_interior_color(self) -> COSArray | None:
+    def get_interior_color(self) -> COSArray | None:  # type: ignore[override]
         value = self._dict.get_dictionary_object(_IC)
         if isinstance(value, COSArray):
             return value

@@ -2,7 +2,7 @@ import logging
 import re
 from binascii import unhexlify
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from pypdfbox.io import RandomAccessRead, RandomAccessReadBuffer
 
@@ -221,7 +221,7 @@ def _fast_next_token(parser: CMapParser, cur: _ByteCursor) -> object:
         raise OSError("RandomAccessBuffer already closed")
     data = cur._data
     n = cur._len
-    pos = _SKIP_RE.match(data, cur._pos).end()
+    pos = _SKIP_RE.match(data, cur._pos).end()  # type: ignore[union-attr]
     if pos >= n:
         cur._pos = n
         return None
@@ -274,7 +274,7 @@ def _fast_next_token(parser: CMapParser, cur: _ByteCursor) -> object:
         cur._pos = n if end < 0 else end + 1
         return _hex_to_bytes(body.translate(None, _HEX_WHITESPACE))
     if b == 0x2F:  # '/'
-        end = _NAME_RE.match(data, pos).end()
+        end = _NAME_RE.match(data, pos).end()  # type: ignore[union-attr]
         name = data[pos:end].decode("latin-1")
         # Trailing whitespace is consumed; a delimiter is left in place.
         if end < n and data[end] in _WHITESPACE_BYTES:
@@ -282,7 +282,7 @@ def _fast_next_token(parser: CMapParser, cur: _ByteCursor) -> object:
         cur._pos = end
         return _LiteralName(name)
     if 0x30 <= b <= 0x39:  # digit
-        end = _NUMBER_RE.match(data, pos).end()
+        end = _NUMBER_RE.match(data, pos).end()  # type: ignore[union-attr]
         cur._pos = end
         text = data[pos - 1 : end].decode("latin-1")
         try:
@@ -291,7 +291,7 @@ def _fast_next_token(parser: CMapParser, cur: _ByteCursor) -> object:
             return int(text)
         except ValueError as exc:
             raise OSError(f"Invalid number '{text}'") from exc
-    end = _OPERATOR_RE.match(data, pos).end()
+    end = _OPERATOR_RE.match(data, pos).end()  # type: ignore[union-attr]
     op = data[pos - 1 : end].decode("latin-1")
     if end < n and data[end] in _WHITESPACE_BYTES:
         end += 1
@@ -605,10 +605,11 @@ class CMapParser:
         """Parse ``count`` codespace-range entries and register each on
         ``result``. Mirrors upstream ``parseBegincodespacerange``."""
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(count):
-            m = _HEX_HEX_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_HEX_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
-                ras._pos = m.end()
+                cur._pos = m.end()
                 start_range = _hex_to_bytes(m[1])
                 end_range = _hex_to_bytes(m[2])
             else:
@@ -633,10 +634,11 @@ class CMapParser:
         """Parse ``count`` ``beginbfchar`` entries (one-to-one Unicode
         mappings). Mirrors upstream ``parseBeginbfchar``."""
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(count):
-            m = _HEX_HEX_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_HEX_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
-                ras._pos = m.end()
+                cur._pos = m.end()
                 result.add_base_font_character(
                     _hex_to_bytes(m[1]),
                     self.create_string_from_bytes(_hex_to_bytes(m[2])),
@@ -668,10 +670,11 @@ class CMapParser:
         mappings whose dst CID increments across the range). Mirrors
         upstream ``parseBegincidrange``."""
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(number_of_lines):
-            m = _HEX_HEX_INT_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_HEX_INT_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
-                ras._pos = m.end()
+                cur._pos = m.end()
                 start_code = _hex_to_bytes(m[1])
                 end_code = _hex_to_bytes(m[2])
                 mapped_code = int(m[3])
@@ -702,10 +705,11 @@ class CMapParser:
         """Parse ``count`` ``begincidchar`` entries (single CID
         mappings). Mirrors upstream ``parseBegincidchar``."""
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(count):
-            m = _HEX_INT_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_INT_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
-                ras._pos = m.end()
+                cur._pos = m.end()
                 result.add_cid_mapping(_hex_to_bytes(m[1]), int(m[2]))
                 continue
             nxt = self.parse_next_token(ras)
@@ -731,10 +735,11 @@ class CMapParser:
         divergence note.
         """
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(count):
-            m = _HEX_INT_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_INT_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
-                ras._pos = m.end()
+                cur._pos = m.end()
                 result.add_cid_mapping(_hex_to_bytes(m[1]), int(m[2]))
                 continue
             nxt = self.parse_next_token(ras)
@@ -805,17 +810,18 @@ class CMapParser:
         if counter is None:
             counter = _MappingCounter()
         fast = type(ras) is _ByteCursor and not ras._closed
+        cur = cast("_ByteCursor", ras)
         for _ in range(count):
-            m = _HEX_HEX_HEX_RE.match(ras._data, ras._pos) if fast else None
+            m = _HEX_HEX_HEX_RE.match(cur._data, cur._pos) if fast else None
             if m is not None:
                 start_code = bytearray(_hex_to_bytes(m[1]))
                 start = _to_int(start_code)
                 end = _to_int(_hex_to_bytes(m[2]))
                 if end < start:
                     # PDFBOX-4550 (see below); the dst token stays unread.
-                    ras._pos = m.end(2) + 1
+                    cur._pos = m.end(2) + 1
                     break
-                ras._pos = m.end()
+                cur._pos = m.end()
                 nxt: object = _hex_to_bytes(m[3])
             else:
                 nxt = self.parse_next_token(ras)

@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .annotation_border import AnnotationBorder
 from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
@@ -209,7 +209,7 @@ class PDLineAppearanceHandler(PDAbstractAppearanceHandler):
 
             interior_components = self._interior_components(annotation)
             has_background = interior_components is not None
-            if has_background:
+            if interior_components is not None:
                 cs.set_non_stroking_color(interior_components)
             if ab.width < 1e-5:
                 has_stroke = False
@@ -255,7 +255,7 @@ class PDLineAppearanceHandler(PDAbstractAppearanceHandler):
         return None
 
     @staticmethod
-    def _interior_components(annotation) -> list[float] | None:
+    def _interior_components(annotation: Any) -> list[float] | None:
         interior = getattr(annotation, "get_interior_color", lambda: None)()
         if interior is None:
             return None
@@ -265,7 +265,8 @@ class PDLineAppearanceHandler(PDAbstractAppearanceHandler):
         if hasattr(interior, "size"):
             if interior.size() == 0:
                 return None
-            return interior.to_float_array()
+            floats: list[float] = interior.to_float_array()
+            return floats
         seq = list(interior)
         return seq if seq else None
 

@@ -49,7 +49,7 @@ class SuperimposePage:
                     contents.set_font(
                         make_standard14_type1_font(FontName.HELVETICA_BOLD), 12,
                     )
-                    contents.new_line_at_offset(2, PDRectangle.LETTER.get_height() - 12)
+                    contents.new_line_at_offset(2, PDRectangle.LETTER.get_height() - 12)  # type: ignore[attr-defined]
                     contents.show_text("Sample text")
                     contents.end_text()
 

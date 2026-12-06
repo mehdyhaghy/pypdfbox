@@ -104,7 +104,7 @@ class PredictorEncoder:
         return (x - pr) & 0xFF
 
     @staticmethod
-    def est_compress_sum(row: bytes) -> int:
+    def est_compress_sum(row: bytes | bytearray) -> int:
         """Estimate row compressibility: sum of signed-byte abs values.
 
         Used by the row-filter chooser, mirroring upstream's heuristic.
@@ -240,7 +240,7 @@ class PredictorEncoder:
             color_space = COSName.get_pdf_name("DeviceRGB")
         cos_stream.set_item(COSName.get_pdf_name("ColorSpace"), color_space)
         cos_stream.set_item(
-            COSName.FILTER,  # type: ignore[attr-defined]
+            COSName.FILTER,
             COSName.get_pdf_name("FlateDecode"),
         )
 

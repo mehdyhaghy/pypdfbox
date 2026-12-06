@@ -1,5 +1,6 @@
 import struct
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName
 
@@ -676,6 +677,7 @@ class PDDeviceN(PDSpecialColorSpace):
             if self._colorant_to_component[c] >= 0 or spot is None:
                 # not a spot colorant that is used for the conversion
                 continue
+            rgb: Sequence[float] | None
             if isinstance(spot, PDSeparation):
                 # don't use PDSeparation.to_rgb(), it caches by tint, so the
                 # value for zero would also be returned for all the
@@ -704,7 +706,7 @@ class PDDeviceN(PDSpecialColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(
+    def to_rgb(  # type: ignore[override]
         self, components: list[float]
     ) -> tuple[float, float, float] | None:
         """Evaluate the tint vector to sRGB. Mirrors upstream
@@ -840,9 +842,12 @@ class PDDeviceN(PDSpecialColorSpace):
                 if triple is None:
                     rgb = (0, 0, 0)
                 else:
-                    rgb = tuple(
-                        max(0, min(255, int(np.float32(c) * f255)))
-                        for c in triple
+                    rgb = cast(
+                        "tuple[int, int, int]",
+                        tuple(
+                            max(0, min(255, int(np.float32(c) * f255)))
+                            for c in triple
+                        ),
                     )
                 cache[key] = rgb
             base = pixel_index * 3

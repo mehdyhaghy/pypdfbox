@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -87,7 +87,10 @@ class PDAnnotationMarkup(PDAnnotation):
             return
         self._dict.set_item(
             _IRT,
-            annot.get_cos_object() if hasattr(annot, "get_cos_object") else annot,
+            cast(
+                "COSBase | None",
+                annot.get_cos_object() if hasattr(annot, "get_cos_object") else annot,
+            ),
         )
 
     # ---------- /Popup ----------
@@ -117,7 +120,10 @@ class PDAnnotationMarkup(PDAnnotation):
             return
         self._dict.set_item(
             _POPUP,
-            popup.get_cos_object() if hasattr(popup, "get_cos_object") else popup,
+            cast(
+                "COSBase | None",
+                popup.get_cos_object() if hasattr(popup, "get_cos_object") else popup,
+            ),
         )
 
     # ---------- /Subj ----------
@@ -137,7 +143,8 @@ class PDAnnotationMarkup(PDAnnotation):
         ``getNameAsString(COSName.RT, RT_REPLY)`` — a missing ``/RT`` is
         equivalent to a reply (the more common case), not a group.
         """
-        return self._dict.get_name_as_string(_RT, self.RT_REPLY)
+        name: str | None = self._dict.get_name_as_string(_RT, self.RT_REPLY)
+        return cast("str", name)
 
     def set_reply_type(self, rt: str | None) -> None:
         if rt is None:
@@ -216,7 +223,10 @@ class PDAnnotationMarkup(PDAnnotation):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     # ---------- predicate helper ----------
@@ -262,7 +272,10 @@ class PDAnnotationMarkup(PDAnnotation):
             return
         self._dict.set_item(
             _EX_DATA,
-            ex_data.get_cos_object() if hasattr(ex_data, "get_cos_object") else ex_data,
+            cast(
+                "COSBase | None",
+                ex_data.get_cos_object() if hasattr(ex_data, "get_cos_object") else ex_data,
+            ),
         )
 
     # ---------- /IC (interior color) ----------
@@ -352,7 +365,10 @@ class PDAnnotationMarkup(PDAnnotation):
             return
         self._dict.set_item(
             _MEASURE,
-            measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            cast(
+                "COSBase | None",
+                measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            ),
         )
 
     def remove_measure(self) -> None:

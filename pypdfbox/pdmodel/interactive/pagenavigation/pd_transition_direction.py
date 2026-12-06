@@ -1,3 +1,8 @@
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
+
 
 class PDTransitionDirection:
     """Direction in which a page transition effect shall move.
@@ -35,7 +40,7 @@ class PDTransitionDirection:
         )
 
     @classmethod
-    def get_cos_base(cls, direction: int):
+    def get_cos_base(cls, direction: int) -> COSBase:
         """Mirror upstream ``getCOSBase()``.
 
         Returns ``COSName.NONE`` for the ``NONE`` sentinel and a

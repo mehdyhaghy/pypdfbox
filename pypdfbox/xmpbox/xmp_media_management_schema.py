@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .type.agent_name_type import AgentNameType
 from .type.array_property import ArrayProperty, Cardinality
@@ -135,8 +135,11 @@ class XMPMediaManagementSchema(XMPSchema):
             return v
         if isinstance(v, str):
             try:
-                return type_cls(
-                    self._metadata, self._namespace, self._prefix, local_name, v
+                return cast(
+                    "object",
+                    type_cls(
+                        self._metadata, self._namespace, self._prefix, local_name, v
+                    ),
                 )
             # TextType/URLType accept any str; this guard is parity scaffolding
             # for subclasses where the constructor can reject the value.

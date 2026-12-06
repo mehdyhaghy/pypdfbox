@@ -25,7 +25,7 @@ re-parse the TTF.
 import io
 import logging
 from enum import Enum, auto, unique
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 from pypdfbox.pdmodel.common import PDStream
@@ -324,7 +324,9 @@ class PDCIDFontType2Embedder(TrueTypeEmbedder):
             input_code_point = input_code_point_by_gid.get(cid)
             if input_code_point is not None or codes:
                 code_point = (
-                    input_code_point if input_code_point is not None else codes[0]
+                    input_code_point
+                    if input_code_point is not None
+                    else cast("list[int]", codes)[0]
                 )
                 if code_point > 0xFFFF:
                     has_surrogates = True

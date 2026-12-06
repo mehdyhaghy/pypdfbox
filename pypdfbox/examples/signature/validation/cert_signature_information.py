@@ -4,7 +4,7 @@ parity tracker, which lists it as a sibling class of
 ``CertInformationCollector``.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from cryptography import x509
@@ -20,13 +20,13 @@ class CertSignatureInformation:
         self._ocsp_url: str | None = None
         self._crl_url: str | None = None
         self._issuer_url: str | None = None
-        self._issuer_certificates: set = set()
+        self._issuer_certificates: set[Any] = set()
         self._cert_chain: CertSignatureInformation | None = None
         self._tsa_certs: CertSignatureInformation | None = None
         self._alternative_cert_chain: CertSignatureInformation | None = None
 
     # ----- setters -----------------------------------------------------
-    def set_certificate(self, certificate) -> None:
+    def set_certificate(self, certificate: x509.Certificate | None) -> None:
         self._certificate = certificate
 
     def set_signature_hash(self, value: str | None) -> None:
@@ -56,7 +56,7 @@ class CertSignatureInformation:
         self._alternative_cert_chain = value
 
     # ----- getters -----------------------------------------------------
-    def get_certificate(self):
+    def get_certificate(self) -> x509.Certificate | None:
         return self._certificate
 
     def get_signature_hash(self) -> str | None:
@@ -74,7 +74,7 @@ class CertSignatureInformation:
     def get_issuer_url(self) -> str | None:
         return self._issuer_url
 
-    def get_issuer_certificates(self) -> set:
+    def get_issuer_certificates(self) -> set[Any]:
         return self._issuer_certificates
 
     def get_cert_chain(self) -> CertSignatureInformation | None:

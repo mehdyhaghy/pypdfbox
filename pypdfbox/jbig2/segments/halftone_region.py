@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.image.bitmaps import Bitmaps
@@ -82,6 +82,9 @@ class HalftoneRegion(Region):
             self.region_info = RegionSegmentInformation(sub_input_stream)
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         self.region_info.parse_header()
 
         # 7.4.5.1.1 Halftone region segment flags
@@ -124,6 +127,8 @@ class HalftoneRegion(Region):
         self._compute_segment_data_structure()
 
     def _compute_segment_data_structure(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.data_offset = self.sub_input_stream.get_stream_position()
         self.data_header_length = self.data_offset - self.data_header_offset
         self.data_length = self.sub_input_stream.length() - self.data_header_length
@@ -136,6 +141,8 @@ class HalftoneRegion(Region):
         :raises OSError: if an underlying IO operation fails.
         :raises InvalidHeaderValueException: if a segment header value is invalid.
         """
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         if self.halftone_region_bitmap is None:
             # 6.6.5, page 40
             # 1)
@@ -173,6 +180,10 @@ class HalftoneRegion(Region):
 
     def _render_pattern(self, gray_scale_values: list[list[int]]) -> None:
         """Draw the pattern into the region bitmap, as described in 6.6.5.2."""
+        if TYPE_CHECKING:
+            assert self.h_combination_operator is not None
+            assert self.halftone_region_bitmap is not None
+            assert self.patterns is not None
         # 1)
         for m in range(self.h_grid_height):
             # a)
@@ -192,10 +203,12 @@ class HalftoneRegion(Region):
                 )
 
     def _get_patterns(self) -> list[Bitmap]:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         patterns: list[Bitmap] = []
 
-        for s in self.segment_header.get_rt_segments():
-            pattern_dictionary: PatternDictionary = s.get_segment_data()
+        for s in cast("list[SegmentHeader]", self.segment_header.get_rt_segments()):
+            pattern_dictionary = cast("PatternDictionary", s.get_segment_data())
             patterns.extend(pattern_dictionary.get_dictionary())
 
         return patterns
@@ -224,7 +237,8 @@ class HalftoneRegion(Region):
             gb_at_x[3] = -2
             gb_at_y[3] = -2
 
-        gray_scale_planes: list[Bitmap | None] = [None] * bits_per_value
+        # Every plane is filled in before it is read (steps 2 and 3 a).
+        gray_scale_planes = cast("list[Bitmap]", [None] * bits_per_value)
 
         # 1)
         generic_region = GenericRegion(self.sub_input_stream)
@@ -369,6 +383,8 @@ class HalftoneRegion(Region):
         return self.h_combination_operator
 
     def get_region_info(self) -> RegionSegmentInformation:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         return self.region_info
 
     def get_h_template(self) -> int:
@@ -402,6 +418,8 @@ class HalftoneRegion(Region):
         return self.h_default_pixel
 
     def _compute_h_skip(self, h_pattern_width: int, h_pattern_height: int) -> Bitmap:
+        if TYPE_CHECKING:
+            assert self.halftone_region_bitmap is not None
         # 6.6.5.1 Computing HSKIP
         bitmap = Bitmap(self.h_grid_width, self.h_grid_height)  # HSKIP is HGW by HGH
         for m in range(self.h_grid_height):

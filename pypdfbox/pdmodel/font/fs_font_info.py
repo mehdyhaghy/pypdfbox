@@ -167,7 +167,7 @@ class FSFontInfo(FontInfo):
         Library-first: delegates to fontTools.
         """
         try:
-            from fontTools.ttLib import TTCollection, TTFont
+            from fontTools.ttLib import TTCollection, TTFont  # type: ignore[import-untyped]
         except ImportError:
             return None
         name = Path(file).name.lower()
@@ -203,7 +203,7 @@ class FSFontInfo(FontInfo):
         Mirrors upstream private ``getType1Font`` (Java line 299-317).
         """
         try:
-            from fontTools.t1Lib import T1Font
+            from fontTools.t1Lib import T1Font  # type: ignore[import-untyped]
         except ImportError:
             return None
         try:

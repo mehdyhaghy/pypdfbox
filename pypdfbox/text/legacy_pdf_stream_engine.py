@@ -16,12 +16,15 @@ state. This module exposes ``LegacyPDFStreamEngine`` as a thin
 ``LegacyPDFStreamEngine`` keeps compiling.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.contentstream.pdf_stream_engine import PDFStreamEngine
 
 if TYPE_CHECKING:
-    pass
+    from pypdfbox.pdmodel import PDPage
+    from pypdfbox.pdmodel.font import PDFont
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
+    from pypdfbox.util.matrix import Matrix
 
 
 class LegacyPDFStreamEngine(PDFStreamEngine):
@@ -37,16 +40,16 @@ class LegacyPDFStreamEngine(PDFStreamEngine):
     def __init__(self) -> None:
         super().__init__()
         self._page_rotation: int = 0
-        self._page_size = None
-        self._translate_matrix = None
+        self._page_size: PDRectangle | None = None
+        self._translate_matrix: Matrix | None = None
         self._font_height_map: dict[int, float] = {}
 
-    def process_page(self, page) -> None:
+    def process_page(self, page: PDPage) -> None:
         """Reset rotation/cropbox bookkeeping and delegate to upstream."""
         self._page_rotation = page.get_rotation()
-        self._page_size = page.get_crop_box()
-        llx = self._page_size.get_lower_left_x()
-        lly = self._page_size.get_lower_left_y()
+        self._page_size = page_size = page.get_crop_box()
+        llx = page_size.get_lower_left_x()
+        lly = page_size.get_lower_left_y()
         if llx == 0 and lly == 0:
             self._translate_matrix = None
         else:
@@ -55,13 +58,15 @@ class LegacyPDFStreamEngine(PDFStreamEngine):
             self._translate_matrix = Matrix.get_translate_instance(-llx, -lly)
         super().process_page(page)
 
-    def show_glyph(self, text_rendering_matrix, font, code: int, displacement) -> None:  # type: ignore[override]
+    def show_glyph(
+        self, text_rendering_matrix: Any, font: Any, code: int, displacement: Any
+    ) -> None:
         """Subclasses override to receive glyph events; default is a no-op."""
         return
 
-    def compute_font_height(self, font) -> float:
+    def compute_font_height(self, font: PDFont) -> float:
         """Heuristic font height. Mirrors upstream's ``computeFontHeight``."""
-        bbox = font.get_bounding_box()
+        bbox = cast("PDRectangle", font.get_bounding_box())
         if bbox.get_lower_left_y() < -32768:
             bbox.set_lower_left_y(-(bbox.get_lower_left_y() + 65536))
         glyph_height = bbox.get_height() / 2
@@ -82,11 +87,16 @@ class LegacyPDFStreamEngine(PDFStreamEngine):
         from pypdfbox.pdmodel.font.pd_type3_font import PDType3Font  # local import
 
         if isinstance(font, PDType3Font):
-            _, height = font.get_font_matrix().transform_point(0, glyph_height)
+            height: float
+            # Upstream ``getFontMatrix().transformPoint(0, glyphHeight).y``;
+            # pypdfbox returns the matrix as ``[a, b, c, d, e, f]``, so the
+            # y of (0, h) is ``d * h + f``.
+            fm = font.get_font_matrix()
+            height = fm[3] * glyph_height + fm[5]
             return height
         return glyph_height / 1000
 
-    def process_text_position(self, text) -> None:
+    def process_text_position(self, text: Any) -> None:
         """Hook called per glyph; subclasses override to consume."""
         return
 

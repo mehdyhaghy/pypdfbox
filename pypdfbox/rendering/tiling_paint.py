@@ -13,7 +13,7 @@ import logging
 import math
 import os
 from decimal import ROUND_CEILING, Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.graphics.color.pd_color import PDColor
@@ -98,12 +98,12 @@ class TilingPaint:
         # Upstream: Matrix.concatenate(drawer.getInitialMatrix(), pattern.getMatrix()).
         # When ``xform`` is itself a Matrix we treat it as the initial matrix
         # and concatenate; otherwise we fall back to the pattern's own matrix.
-        pattern_m = pattern.get_matrix() if hasattr(pattern, "get_matrix") else None
+        pattern_m: Any = pattern.get_matrix() if hasattr(pattern, "get_matrix") else None
         if pattern_m is None:
             pattern_m = Matrix()
         if isinstance(xform, Matrix):
             return Matrix.concatenate_matrices(xform, pattern_m)
-        return pattern_m
+        return cast("Matrix", pattern_m)
 
     def create_context(
         self,

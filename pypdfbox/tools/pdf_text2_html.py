@@ -179,7 +179,7 @@ class PDFText2HTML(PDFTextStripper):
         # under a stubbed parent in tests, so it does not regress
         # production behaviour.
         with contextlib.suppress(TypeError):
-            super().write_string(text)
+            super().write_string(text)  # type: ignore[call-arg]
 
     def start_document(self, document: Any) -> None:
         """Mirror of ``startDocument(PDDocument)``."""
@@ -346,4 +346,4 @@ class PDFText2HTML(PDFTextStripper):
             super().write_paragraph_end(sink)
         else:
             with contextlib.suppress(TypeError):
-                super().write_paragraph_end()
+                super().write_paragraph_end()  # type: ignore[call-arg]

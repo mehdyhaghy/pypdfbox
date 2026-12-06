@@ -22,7 +22,7 @@ negative and is caught by the explicit ``< 0`` validation in
 """
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_decoder import ArithmeticDecoder
@@ -48,6 +48,8 @@ if TYPE_CHECKING:
     from pypdfbox.jbig2.io.sub_input_stream import SubInputStream
     from pypdfbox.jbig2.region import Region
     from pypdfbox.jbig2.segment_header import SegmentHeader
+    from pypdfbox.jbig2.segments.table import Table
+    from pypdfbox.jbig2.segments.text_region import TextRegion
 
 # Java Integer.MAX_VALUE — used by the imported+new symbol-count validation.
 _INTEGER_MAX_VALUE = 0x7FFFFFFF
@@ -119,7 +121,7 @@ class SymbolDictionary(Dictionary):
         self.arithmetic_decoder: ArithmeticDecoder | None = None
         self.i_decoder: ArithmeticIntegerDecoder | None = None
 
-        self.text_region = None
+        self.text_region: TextRegion | None = None
         self.generic_region: GenericRegion | None = None
         self.cx: CX | None = None
 
@@ -137,6 +139,8 @@ class SymbolDictionary(Dictionary):
         self.last_symbol_dictionary: SymbolDictionary | None = None
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         self._read_region_flags()
         self._set_at_pixels()
         self._set_refinement_at_pixels()
@@ -146,12 +150,16 @@ class SymbolDictionary(Dictionary):
 
         is_context_adopted = False
 
-        rt_segments = self.segment_header.get_rt_segments()
+        rt_segments = cast(
+            "list[SegmentHeader] | None", self.segment_header.get_rt_segments()
+        )
 
         if rt_segments is not None:
             for i in range(len(rt_segments) - 1, -1, -1):
                 if rt_segments[i].get_segment_type() == 0:
-                    self.last_symbol_dictionary = rt_segments[i].get_segment_data()
+                    self.last_symbol_dictionary = cast(
+                        "SymbolDictionary", rt_segments[i].get_segment_data()
+                    )
 
                     if (
                         self.is_coding_context_used
@@ -173,6 +181,8 @@ class SymbolDictionary(Dictionary):
         self._check_input()
 
     def _read_region_flags(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 13-15
         self.sub_input_stream.read_bits(3)  # Dirty read... reserved bits must be 0
 
@@ -222,6 +232,8 @@ class SymbolDictionary(Dictionary):
             self._read_refinement_at_pixels(2)
 
     def _read_at_pixels(self, amount_of_pixels: int) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.sd_at_x = [0] * amount_of_pixels
         self.sd_at_y = [0] * amount_of_pixels
 
@@ -230,6 +242,8 @@ class SymbolDictionary(Dictionary):
             self.sd_at_y[i] = self.sub_input_stream.read_byte()
 
     def _read_refinement_at_pixels(self, amount_of_at_pixels: int) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.sdr_at_x = [0] * amount_of_at_pixels
         self.sdr_at_y = [0] * amount_of_at_pixels
 
@@ -238,16 +252,22 @@ class SymbolDictionary(Dictionary):
             self.sdr_at_y[i] = self.sub_input_stream.read_byte()
 
     def _read_amount_of_exported_symbols(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.amount_of_export_symbolss = _to_signed_int32(
             self.sub_input_stream.read_bits(32)
         )
 
     def _read_amount_of_new_symbols(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.amount_of_new_symbols = _to_signed_int32(
             self.sub_input_stream.read_bits(32)
         )
 
     def _set_in_syms(self) -> None:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         if self.segment_header.get_rt_segments() is not None:
             self._retrieve_import_symbols()
         else:
@@ -261,6 +281,8 @@ class SymbolDictionary(Dictionary):
         this is called, and ``ArithmeticDecoder`` must not be reused as it is
         bound to the current stream.
         """
+        if TYPE_CHECKING:
+            assert sd.cx is not None
         self.cx = sd.cx.copy()
 
     def _validate_context_values(self, sd: SymbolDictionary) -> None:
@@ -315,6 +337,9 @@ class SymbolDictionary(Dictionary):
 
         :return: List of decoded symbol bitmaps.
         """
+        if TYPE_CHECKING:
+            assert self.last_symbol_dictionary is not None
+            assert self.sub_input_stream is not None
         if self.export_symbols is None:
             if self.use_refinement_aggregation:
                 self.sb_sym_code_len = self._get_sb_sym_code_len()
@@ -388,9 +413,9 @@ class SymbolDictionary(Dictionary):
                             self._decode_aggregate(symbol_width, height_class_height)
                     elif self.is_huffman_encoded and not self.use_refinement_aggregation:
                         # 4 c) iii)
-                        new_symbols_widths[self.amount_of_decoded_symbols] = (
-                            symbol_width
-                        )
+                        cast("list[int]", new_symbols_widths)[
+                            self.amount_of_decoded_symbols
+                        ] = symbol_width
                     self.amount_of_decoded_symbols += 1
 
                 # 6.5.5 4 d)
@@ -416,7 +441,7 @@ class SymbolDictionary(Dictionary):
                         height_class_collective_bitmap,
                         height_class_first_symbol_index,
                         height_class_height,
-                        new_symbols_widths,
+                        cast("list[int]", new_symbols_widths),
                     )
 
             # 5)
@@ -426,6 +451,8 @@ class SymbolDictionary(Dictionary):
             # 6.5.10 6) - 8)
             self._set_exported_symbols(ex_flags)
 
+        if TYPE_CHECKING:
+            assert self.export_symbols is not None
         return self.export_symbols
 
     def _reset_bitmap_coding_statistics(self) -> None:
@@ -438,6 +465,8 @@ class SymbolDictionary(Dictionary):
 
     def _reset_integer_coder_statistics(self) -> None:
         """Step 5 (§7.4.2.2): reset all integer-coder arithmetic contexts."""
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.cx_iadt = CX(512, 1)
         self.cx_iadh = CX(512, 1)
         self.cx_iadw = CX(512, 1)
@@ -459,6 +488,9 @@ class SymbolDictionary(Dictionary):
         height_class_height: int,
         new_symbols_widths: list[int],
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.new_symbols is not None
+            assert self.sb_symbols is not None
         for i in range(height_class_first_symbol, self.amount_of_decoded_symbols):
             start_column = 0
 
@@ -471,6 +503,8 @@ class SymbolDictionary(Dictionary):
             self.sb_symbols.append(symbol_bitmap)
 
     def _decode_aggregate(self, symbol_width: int, height_class_height: int) -> None:
+        if TYPE_CHECKING:
+            assert self.i_decoder is not None
         # 6.5.8.2 1)
         # 6.5.8.2.1 - Number of symbol instances in aggregation
         if self.is_huffman_encoded:
@@ -494,6 +528,8 @@ class SymbolDictionary(Dictionary):
             self._decode_refined_symbol(symbol_width, height_class_height)
 
     def _huff_decode_ref_agg_n_inst(self) -> int:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.sd_huff_agg_instance_selection == 0:
             return StandardTables.get_table(1).decode(self.sub_input_stream)
         elif self.sd_huff_agg_instance_selection == 1:
@@ -508,6 +544,8 @@ class SymbolDictionary(Dictionary):
                     aggregation_instance_number += 1
 
                 self.agg_inst_table = self._get_user_table(aggregation_instance_number)
+            if TYPE_CHECKING:
+                assert self.agg_inst_table is not None
             return self.agg_inst_table.decode(self.sub_input_stream)
         # Unreachable: SDHUFFAGGINST is a single flag bit (bit 7 of the flags
         # word), so it is only ever 0 or 1. Mirrors the structurally-dead
@@ -542,6 +580,9 @@ class SymbolDictionary(Dictionary):
 
         # 6.5.8.2.4 Concatenating the array used as parameter later.
         self._set_symbols_array()
+        if TYPE_CHECKING:
+            assert self.text_region is not None
+            assert self.sb_symbols is not None
 
         # 6.5.8.2 2) Parameters set according to Table 17, page 36
         self.text_region.set_parameters(
@@ -579,6 +620,11 @@ class SymbolDictionary(Dictionary):
     def _decode_refined_symbol(
         self, symbol_width: int, height_class_height: int
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.cx_iaid is not None
+            assert self.i_decoder is not None
+            assert self.sb_symbols is not None
+            assert self.sub_input_stream is not None
         sym_in_ref_size = 0
         stream_position0 = 0
         if self.is_huffman_encoded:
@@ -629,6 +675,9 @@ class SymbolDictionary(Dictionary):
         self, sym_width: int, hc_height: int, ibo: Bitmap, rdx: int, rdy: int
     ) -> None:
         """Decode a new symbol via the generic refinement region procedure."""
+        if TYPE_CHECKING:
+            assert self.new_symbols is not None
+            assert self.sb_symbols is not None
         # cx (bitmap coding context) must already be initialized via
         # get_dictionary(). It is required by
         # GenericRefinementRegionDecodingProcedure.decode and provides the
@@ -685,11 +734,17 @@ class SymbolDictionary(Dictionary):
         self._add_symbol(self.generic_region)
 
     def _add_symbol(self, region: Region) -> None:
+        if TYPE_CHECKING:
+            assert self.new_symbols is not None
+            assert self.sb_symbols is not None
         symbol = region.get_region_bitmap()
         self.new_symbols[self.amount_of_decoded_symbols] = symbol
         self.sb_symbols.append(symbol)
 
     def _decode_difference_width(self) -> int:
+        if TYPE_CHECKING:
+            assert self.i_decoder is not None
+            assert self.sub_input_stream is not None
         if self.is_huffman_encoded:
             if self.sd_huff_decode_width_selection == 0:
                 return StandardTables.get_table(2).decode(self.sub_input_stream)
@@ -703,6 +758,8 @@ class SymbolDictionary(Dictionary):
                         dw_nr += 1
                     self.dw_table = self._get_user_table(dw_nr)
 
+                if TYPE_CHECKING:
+                    assert self.dw_table is not None
                 return self.dw_table.decode(self.sub_input_stream)
         else:
             return self.i_decoder.decode(self.cx_iadw)
@@ -712,6 +769,8 @@ class SymbolDictionary(Dictionary):
         return 0  # pragma: no cover
 
     def _decode_height_class_delta_height(self) -> int:
+        if TYPE_CHECKING:
+            assert self.i_decoder is not None
         if self.is_huffman_encoded:
             return self._decode_height_class_delta_height_with_huffman()
         else:
@@ -722,6 +781,8 @@ class SymbolDictionary(Dictionary):
 
         :return: Result of decoding HCDH.
         """
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.sd_huff_decode_height_selection == 0:
             return StandardTables.get_table(4).decode(self.sub_input_stream)
         elif self.sd_huff_decode_height_selection == 1:
@@ -729,6 +790,8 @@ class SymbolDictionary(Dictionary):
         elif self.sd_huff_decode_height_selection == 3:
             if self.dh_table is None:
                 self.dh_table = self._get_user_table(0)
+            if TYPE_CHECKING:
+                assert self.dh_table is not None
             return self.dh_table.decode(self.sub_input_stream)
 
         # Unreachable: SDHUFFDH is only ever 0/1/3 (2 is reserved); mirrors the
@@ -740,6 +803,8 @@ class SymbolDictionary(Dictionary):
     def _decode_height_class_collective_bitmap(
         self, bm_size: int, height_class_height: int, total_width: int
     ) -> Bitmap:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if bm_size == 0:
             height_class_collective_bitmap = Bitmap(total_width, height_class_height)
 
@@ -765,6 +830,9 @@ class SymbolDictionary(Dictionary):
             return self.generic_region.get_region_bitmap()
 
     def _set_exported_symbols(self, to_export_flags: list[int]) -> None:
+        if TYPE_CHECKING:
+            assert self.new_symbols is not None
+            assert self.import_symbols is not None
         self.export_symbols = []
 
         for i in range(self.amount_of_imported_symbols + self.amount_of_new_symbols):
@@ -773,10 +841,13 @@ class SymbolDictionary(Dictionary):
                     self.export_symbols.append(self.import_symbols[i])
                 else:
                     self.export_symbols.append(
-                        self.new_symbols[i - self.amount_of_imported_symbols]
+                        cast("Bitmap", self.new_symbols[i - self.amount_of_imported_symbols])
                     )
 
     def _get_to_export_flags(self) -> list[int]:
+        if TYPE_CHECKING:
+            assert self.i_decoder is not None
+            assert self.sub_input_stream is not None
         # The validation could be placed a little earlier but it is needed here
         # before the array creation.
         if (
@@ -818,6 +889,8 @@ class SymbolDictionary(Dictionary):
         return export_flags
 
     def _huff_decode_bm_size(self) -> int:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         if self.bm_size_table is None:
             bm_nr = 0
 
@@ -828,6 +901,8 @@ class SymbolDictionary(Dictionary):
                 bm_nr += 1
 
             self.bm_size_table = self._get_user_table(bm_nr)
+        if TYPE_CHECKING:
+            assert self.bm_size_table is not None
         return self.bm_size_table.decode(self.sub_input_stream)
 
     def _get_sb_sym_code_len(self) -> int:
@@ -856,24 +931,34 @@ class SymbolDictionary(Dictionary):
 
         if self.sb_symbols is None:
             self.sb_symbols = []
+            if TYPE_CHECKING:
+                assert self.import_symbols is not None
             self.sb_symbols.extend(self.import_symbols)
 
     def _retrieve_import_symbols(self) -> None:
         """Concatenate symbols from all referred-to segments."""
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         self.import_symbols = []
-        for referred_to_segment_header in self.segment_header.get_rt_segments():
+        for referred_to_segment_header in cast(
+            "list[SegmentHeader]", self.segment_header.get_rt_segments()
+        ):
             if referred_to_segment_header.get_segment_type() == 0:
-                sd = referred_to_segment_header.get_segment_data()
+                sd = cast("SymbolDictionary", referred_to_segment_header.get_segment_data())
                 self.import_symbols.extend(sd.get_dictionary())
                 self.amount_of_imported_symbols += sd.amount_of_export_symbolss
 
     def _get_user_table(self, table_position: int) -> HuffmanTable | None:
+        if TYPE_CHECKING:
+            assert self.segment_header is not None
         table_counter = 0
 
-        for referred_to_segment_header in self.segment_header.get_rt_segments():
+        for referred_to_segment_header in cast(
+            "list[SegmentHeader]", self.segment_header.get_rt_segments()
+        ):
             if referred_to_segment_header.get_segment_type() == 53:
                 if table_counter == table_position:
-                    t = referred_to_segment_header.get_segment_data()
+                    t = cast("Table", referred_to_segment_header.get_segment_data())
                     return EncodedTable(t)
                 else:
                     table_counter += 1

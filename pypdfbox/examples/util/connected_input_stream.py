@@ -11,7 +11,7 @@ class shape — a wrapper around a file-like object plus a "connection"
 handle — so consumers familiar with the Java sample see the same API.
 """
 
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, cast
 
 
 class ConnectedInputStream:
@@ -52,12 +52,12 @@ class ConnectedInputStream:
             data = self.is_.read(len(b))
             if not data:
                 return -1
-            b[: len(data)] = data
+            cast("bytearray", b)[: len(data)] = data
             return len(data)
         data = self.is_.read(len_)
         if not data:
             return -1
-        b[off : off + len(data)] = data
+        cast("bytearray", b)[off : off + len(data)] = data
         return len(data)
 
     def skip(self, n: int) -> int:

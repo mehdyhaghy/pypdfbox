@@ -8,7 +8,7 @@ from array import array
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import cmp_to_key
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -96,10 +96,13 @@ if TYPE_CHECKING:
     from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel import PDDocument, PDPage
     from pypdfbox.pdmodel.font import PDFont
+    from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
     from pypdfbox.pdmodel.interactive.documentnavigation.outline.pd_outline_item import (
         PDOutlineItem,
     )
     from pypdfbox.pdmodel.pd_resources import PDResources
+
+    from ._columnar import LazyArticles, PageColumns
 
 
 class _TextWriter(Protocol):
@@ -204,9 +207,10 @@ def _f32(value: float) -> float:
     """:func:`pypdfbox.util.matrix.f32` without its NaN / infinity checks
     (``struct`` round-trips those), for the per-glyph hot paths."""
     try:
-        return _f32_unpack(_f32_pack(value))[0]
+        result: float = _f32_unpack(_f32_pack(value))[0]
     except OverflowError:
         return f32(value)
+    return result
 
 
 _F32X2_STRUCT = struct.Struct("<2f")
@@ -907,17 +911,17 @@ class PDFTextStripper:
         self._cmap_cache: dict[str, CMap | None] = {}
         # ``_read_glyphs`` memo, keyed by ``(id(font), id(cmap))``; each entry
         # holds the font and CMap so a reused id is never mistaken for them.
-        self._glyph_memo: dict[tuple[int, int], tuple] = {}
+        self._glyph_memo: dict[tuple[int, int], tuple[Any, ...]] = {}
         # ``(font, cmap, glyph memo, font name, per-byte glyph memo)`` of the
         # last horizontal one-byte font ``_emit_run`` read (see there).
-        self._run_font: tuple | None = None
+        self._run_font: tuple[Any, ...] | None = None
         # The position list ``_emit_glyphs`` last appended prefolded
         # positions to (see ``_apply_page_rotation``), and how many.
         self._prefolded_positions: list[TextPosition] | None = None
         self._prefolded_count = 0
         # ``_font_traits`` memo, keyed by ``id(font)`` (entries hold the font).
-        self._font_traits_memo: dict[int, tuple] = {}
-        self._font_vertical_memo: dict[int, tuple] = {}
+        self._font_traits_memo: dict[int, tuple[Any, ...]] = {}
+        self._font_vertical_memo: dict[int, tuple[PDFont, bool]] = {}
         # Per-page typed-font cache. Lazily populated on ``Tf`` so the
         # glyph-decoder path (``/Differences`` lookup) and the width-based
         # word-gap heuristic can both consult ``PDFont.get_widths`` /
@@ -963,7 +967,7 @@ class PDFTextStripper:
         # ``_rendering_scale`` results keyed by their inputs.
         self._rendering_scale_cache: dict[tuple[float, ...], tuple[float, float]] = {}
         # ``_plain_glyph_step`` memos keyed by their run-invariant inputs.
-        self._plain_step_memo: dict[bytes, tuple[dict, dict]] = {}
+        self._plain_step_memo: dict[bytes, tuple[dict[Any, Any], dict[Any, Any]]] = {}
         # Size of upstream's ``charactersByArticle`` list for the current
         # page (see ``_assign_articles``).
         self._article_slot_count: int = 0
@@ -1004,7 +1008,7 @@ class PDFTextStripper:
         # via ``get_output`` so subclasses that override hooks like
         # ``write_string`` can write directly to the active stream when
         # the caller drives extraction through ``write_text``.
-        self._output: object | None = None
+        self._output: _TextWriter | None = None
         # Per-page list of articles (each article is a list of
         # ``TextPosition``). Mirrors upstream's protected
         # ``charactersByArticle`` field. Lite mode treats every page as
@@ -1012,7 +1016,7 @@ class PDFTextStripper:
         # ``process_page`` runs (cleared on entry to ``get_text``).
         self._characters_by_article: list[list[TextPosition]] = []
         # The glyph columns of the page being read (columnar layout only).
-        self._col = None
+        self._col: PageColumns | None = None
         # Lazily-populated list of compiled regex patterns matching
         # common list-item prefixes. Mirrors upstream's private
         # ``listOfPatterns`` field; exposed via
@@ -1253,20 +1257,22 @@ class PDFTextStripper:
         """
         return self._output
 
+    _characters_by_article_value: list[list[TextPosition]] | LazyArticles
+
     @property
     def _characters_by_article(self) -> list[list[TextPosition]]:
         """Upstream ``charactersByArticle``; a columnar page builds its
         positions on first access."""
         value = self._characters_by_article_value
         if type(value) is not list:
-            value = self._characters_by_article_value = value.get()
+            value = self._characters_by_article_value = cast("LazyArticles", value).get()
         return value
 
     @_characters_by_article.setter
     def _characters_by_article(self, value: list[list[TextPosition]]) -> None:
         self._characters_by_article_value = value
 
-    def _set_lazy_articles(self, lazy: object) -> None:
+    def _set_lazy_articles(self, lazy: LazyArticles) -> None:
         """Install a columnar page's deferred ``charactersByArticle``."""
         self._characters_by_article_value = lazy
 
@@ -1863,7 +1869,7 @@ class PDFTextStripper:
         raw_float = _raw_float
         # ``level`` is the PDFBOX-6361 nesting level of the stream: 0 for the
         # page, 1 for a form it calls, and so on.
-        operations = (
+        operations: Iterable[tuple[str, list[Any]]] = (
             parser._raw_operations(_RAW_WANTED, self._operator_counter)
             if level <= 1
             else self._nested_raw_operations(parser)
@@ -2310,7 +2316,7 @@ class PDFTextStripper:
         saved_avg_advance = self._active_avg_advance
         saved_font_height = self._active_font_height
         try:
-            form_resources = xobject.get_resources()
+            form_resources = cast("PDFormXObject", xobject).get_resources()
         except Exception:  # defensive
             form_resources = None
         self._active_resources = form_resources
@@ -2374,7 +2380,7 @@ class PDFTextStripper:
             self._active_avg_advance = saved_avg_advance
             self._active_font_height = saved_font_height
 
-    def _save_text_state(self, state: _TextState) -> tuple:
+    def _save_text_state(self, state: _TextState) -> tuple[Any, ...]:
         """Snapshot the text-state part of the graphics state, with the
         resolved font, for ``q`` / ``Q`` and form XObjects."""
         return (
@@ -2391,7 +2397,7 @@ class PDFTextStripper:
             self._active_font_height,
         )
 
-    def _restore_text_state(self, state: _TextState, saved: tuple) -> None:
+    def _restore_text_state(self, state: _TextState, saved: tuple[Any, ...]) -> None:
         (
             state.font_name,
             state.font_size,
@@ -2541,7 +2547,7 @@ class PDFTextStripper:
         bit-identical to recomputing ``_text_rendering_matrix(state)`` — the
         cached tuple *is* the result of that computation from unchanged inputs.
         """
-        cached = getattr(state, "_trm_cache", None)
+        cached: tuple[float, float, float] | None = getattr(state, "_trm_cache", None)
         if cached is not None:
             return cached
         trm = self._text_rendering_matrix(state)
@@ -2937,6 +2943,7 @@ class PDFTextStripper:
         raw_bytes = s.get_bytes()
         font = self._active_font
         run_font = self._run_font
+        glyphs: list[tuple[str | None, float, int, int]] | None
         if (
             run_font is not None
             and run_font[0] is font
@@ -2968,7 +2975,9 @@ class PDFTextStripper:
             text = self._decode_show_text(raw_bytes)
             if not text:
                 return
-            self._emit_vertical(raw_bytes, text, state, positions, font, resolved_font_name)
+            self._emit_vertical(
+                raw_bytes, text, state, positions, cast("PDFont", font), resolved_font_name
+            )
             return
         glyphs = self._read_glyphs(raw_bytes, font)
         if glyphs is None:
@@ -3070,7 +3079,7 @@ class PDFTextStripper:
             # Fonts whose ``read_code`` is one of the stock one-byte readers
             # (``(data[offset] & 0xFF, 1)``) also memoize the whole glyph
             # tuple per byte value.
-            byte_memo = (
+            byte_memo: dict[int, tuple[str | None, float, int, int]] | None = (
                 {}
                 if _USE_FAST_PATHS
                 and getattr(type(font), "read_code", None) in _single_byte_readers()
@@ -3231,9 +3240,9 @@ class PDFTextStripper:
         self,
         state: _TextState,
         font: PDFont | None,
-        key: tuple[object, ...],
-        scratch: object,
-    ) -> tuple[object, ...]:
+        key: tuple[Any, ...],
+        scratch: Any,
+    ) -> tuple[Any, ...]:
         """The run-invariant inputs ``key`` of :meth:`_emit_glyphs` followed
         by the values it derives from them, and a float32 scratch buffer."""
         (
@@ -3324,7 +3333,7 @@ class PDFTextStripper:
         tm_a: float,
         tm_b: float,
         x_scale: float,
-    ) -> tuple[dict, dict] | None:
+    ) -> tuple[dict[Any, Any], dict[Any, Any]] | None:
         """The memo of :func:`_plain_glyph_step` results for a plain run
         context (identity CTM, ``tm_b == 0``), else ``None``."""
         if not (
@@ -3354,7 +3363,7 @@ class PDFTextStripper:
 
     def _checked_run_context(
         self, state: _TextState, font: PDFont | None
-    ) -> tuple[object, ...]:
+    ) -> tuple[Any, ...]:
         """The :meth:`_run_context` for ``state`` and ``font``, reusing the
         one cached on ``state`` when every input is the very same object."""
         font_size = state.font_size
@@ -3478,7 +3487,7 @@ class PDFTextStripper:
         font: PDFont | None,
         resolved_font_name: str | None,
         glyphs: list[tuple[str | None, float, int, int]],
-        ctx: tuple[object, ...] | None = None,
+        ctx: tuple[Any, ...] | None = None,
     ) -> None:
         """Emit one :class:`TextPosition` per glyph and advance the cursor.
 
@@ -3724,9 +3733,9 @@ class PDFTextStripper:
         positions: list[TextPosition],
         font: PDFont | None,
         resolved_font_name: str | None,
-        items: object,
+        items: Any,
         byte_memo: dict[int, tuple[str | None, float, int, int]] | None,
-        ctx: tuple[object, ...],
+        ctx: tuple[Any, ...],
     ) -> None:
         """:meth:`_emit_glyphs` for a plain run context (identity CTM and an
         unrotated, unsheared text matrix, ``tm_b == 0``).
@@ -4171,7 +4180,7 @@ class PDFTextStripper:
 
     def _show_fast(
         self,
-        items: Iterable[COSBase],
+        items: Iterable[Any],
         state: _TextState,
         positions: list[TextPosition],
     ) -> bool:
@@ -4224,22 +4233,22 @@ class PDFTextStripper:
         tm_a = ctx[11]
         tm_b = ctx[12]
         scratch = ctx[-1]
-        for entry in items:
+        for item in items:
             # (A raw ``bytes`` / ``int`` / ``float`` item from
             # :meth:`_walk_raw` stands for its ``COSString`` / ``COSNumber``.)
-            kind = type(entry)
-            if kind is bytes or isinstance(entry, COSString):
+            kind = type(item)
+            if kind is bytes or isinstance(item, COSString):
                 try:
                     glyphs = [
-                        byte_memo[b] for b in (entry if kind is bytes else entry.get_bytes())
+                        byte_memo[b] for b in (item if kind is bytes else item.get_bytes())
                     ]
                 except KeyError:
-                    self._emit(COSString(entry) if kind is bytes else entry, state, positions)
+                    self._emit(COSString(item) if kind is bytes else item, state, positions)
                     continue
                 emit_glyphs(state, positions, font, resolved_font_name, glyphs, ctx)
-            elif kind is int or kind is float or isinstance(entry, COSNumber):
+            elif kind is int or kind is float or isinstance(item, COSNumber):
                 # :meth:`_emit_tj_array`'s horizontal adjustment.
-                adjustment = float(entry) if kind is int or kind is float else entry.float_value()
+                adjustment = float(item) if kind is int or kind is float else item.float_value()
                 scratch[0] = -adjustment / 1000.0
                 if font_size != 1.0:
                     scratch[0] = scratch[0] * font_size
@@ -4833,7 +4842,7 @@ class PDFTextStripper:
                     self._in_paragraph = True
             start_of_article = True
             # ``_LineItem`` entries, or positions and ``None`` (``bare_line``).
-            line: list = []
+            line: list[Any] = []
             previous_ave_char_width = -1.0
             for position in text_list:
                 # (The stock position's ``get_unicode`` / ``get_font`` return
@@ -4917,7 +4926,7 @@ class PDFTextStripper:
                     within_high = memo_within_high
                     scratch[0] = position_width / word_char_count
                     scratch[1] = position_x + position_width
-                    scratch[2] = g[1] - last_geometry[1]
+                    scratch[2] = g[1] - last_geometry[1]  # type: ignore[index]
                     new_end_of_text_x = scratch[1]
                     x_distance = scratch[2]
                     scratch[0] = previous_ave_char_width + scratch[0]
@@ -4992,7 +5001,7 @@ class PDFTextStripper:
                         line.append(None if bare_line else word_separator_item)
                     if x_distance is None:
                         x_distance, space_limit = _f32x2(
-                            g[1] - last_geometry[1],
+                            g[1] - last_geometry[1],  # type: ignore[index]
                             word_spacing + delta_space,
                         )
                     if x_distance > space_limit or -x_distance > space_limit:
@@ -6223,7 +6232,7 @@ class PDFTextStripper:
         #                    whose tolerance is non-finite or zero) or
         #                    carry a non-finite coordinate; always scanned so
         #                    the result stays exact for those edge cases.
-        seen: dict[str, list] = {}
+        seen: dict[str, list[Any]] = {}
         floor = math.floor
         inf = math.inf
         append = result.append
@@ -6697,13 +6706,17 @@ class PDFTextStripper:
         end_pg = -1
         if self._start_bookmark is not None:
             for idx, page in enumerate(pages, start=1):
-                tgt = self._start_bookmark.find_destination_page(self._active_document)
+                tgt = self._start_bookmark.find_destination_page(
+                    cast("PDDocument", self._active_document)
+                )
                 if tgt is not None and page.get_cos_object() is tgt:
                     start_pg = idx
                     break
         if self._end_bookmark is not None:
             for idx, page in enumerate(pages, start=1):
-                tgt = self._end_bookmark.find_destination_page(self._active_document)
+                tgt = self._end_bookmark.find_destination_page(
+                    cast("PDDocument", self._active_document)
+                )
                 if tgt is not None and page.get_cos_object() is tgt:
                     end_pg = idx
                     break
@@ -7483,7 +7496,7 @@ class _TextState:
         # position each line via a per-line ``cm`` are scaled and placed
         # correctly instead of collapsing to a single baseline at size 1.
         self.ctm: Matrix = Matrix()
-        self.gs_stack: list[tuple[Matrix, tuple]] = []
+        self.gs_stack: list[tuple[Matrix, tuple[Any, ...]]] = []
         # Whether a text object (``BT`` … ``ET``) is currently open. Upstream
         # gates the text-showing and text-positioning operators on a non-null
         # text matrix / text-line matrix (both set to identity by ``BT`` and
@@ -7509,7 +7522,7 @@ class _TextState:
         self._trm_cache: tuple[float, float, float] | None = None
         # ``PDFTextStripper._emit_glyphs``'s run-invariant inputs and the
         # values derived from them (see ``PDFTextStripper._run_context``).
-        self._run_ctx: tuple[object, ...] | None = None
+        self._run_ctx: tuple[Any, ...] | None = None
 
 
 def _move_text_line(state: _TextState, tx: float, ty: float) -> None:
@@ -7557,7 +7570,7 @@ def _same_float(value: float, current: object) -> bool:
     )
 
 
-def _cos_operand(value: object) -> object:
+def _cos_operand(value: object) -> Any:
     """The COS object a raw operand stands for, as far as
     :meth:`PDFTextStripper._dispatch` can tell: the same ``COSString`` /
     ``COSInteger`` / ``COSArray`` the token parse builds, and a real as a

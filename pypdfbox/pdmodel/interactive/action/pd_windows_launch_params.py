@@ -11,7 +11,7 @@ dedicated typed class and are accessed as raw ``COSDictionary`` instances on
 from pypdfbox.cos import COSDictionary, COSName
 
 _F: COSName = COSName.get_pdf_name("F")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _O: COSName = COSName.get_pdf_name("O")
 _P: COSName = COSName.get_pdf_name("P")
 

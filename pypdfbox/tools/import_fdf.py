@@ -7,9 +7,13 @@ Upstream Java reference:
 import argparse
 import contextlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pypdfbox.loader import Loader
 from pypdfbox.pdmodel.pd_document import PDDocument
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
 
 
 class ImportFDF:
@@ -18,7 +22,7 @@ class ImportFDF:
         self.outfile: Path | None = None
         self.fdffile: Path | None = None
 
-    def import_fdf(self, pdf_document, fdf_document) -> None:  # mirror upstream sig
+    def import_fdf(self, pdf_document: PDDocument, fdf_document: FDFDocument) -> None:
         """Mirror of ``ImportFDF.importFDF(PDDocument, FDFDocument)``."""
         doc_catalog = pdf_document.get_document_catalog()
         acro_form = doc_catalog.get_acro_form()

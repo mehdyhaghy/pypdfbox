@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSDictionary
 from pypdfbox.fontbox.cff.cff_font import CFFFont
@@ -74,7 +74,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- ``/BaseFont`` accessors (upstream-final overrides) ----------
 
-    def get_name(self) -> str | None:  # type: ignore[override]
+    def get_name(self) -> str | None:
         """Return the font's PostScript name — the value of
         ``/BaseFont``.
 
@@ -452,7 +452,7 @@ class PDType1CFont(PDType1Font):
             return [float(v) for v in matrix]
         return list(_DEFAULT_FONT_MATRIX)
 
-    def get_font_box_font(self) -> CFFFont | None:
+    def get_font_box_font(self) -> CFFFont | None:  # type: ignore[override]
         """Return the underlying :class:`CFFFont` font program for
         rendering, or ``None`` when the font is not embedded and no
         substitute is available.
@@ -523,13 +523,13 @@ class PDType1CFont(PDType1Font):
             code_point_width = cache.get(code_point)
             if code_point_width is None:
                 name = glyph_list.code_point_to_name(code_point)
-                if not program.has_glyph(name):
+                if not program.has_glyph(cast("str", name)):
                     msg = (
                         f"U+{code_point:04X} ({name!r}) is not available in "
                         f"font {self.get_name()}"
                     )
                     raise ValueError(msg)
-                code_point_width = program.get_width(name)
+                code_point_width = program.get_width(cast("str", name))
                 cache[code_point] = code_point_width
             width += code_point_width
         return width
@@ -614,7 +614,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- glyph-name resolution ----------
 
-    def get_name_in_font(self, name: str) -> str:  # type: ignore[override]
+    def get_name_in_font(self, name: str) -> str:
         """Map a PostScript glyph name to the spelling actually present
         in the embedded CFF program.
 
@@ -645,7 +645,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- bounding-box helper ----------
 
-    def generate_bounding_box(self) -> PDRectangle | None:  # type: ignore[override]
+    def generate_bounding_box(self) -> PDRectangle | None:
         """Compute the font bounding box from the descriptor or the
         embedded CFF program.
 
@@ -685,7 +685,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- normalised path (code overload) ----------
 
-    def get_normalized_path(self, code: int) -> GlyphPath:  # type: ignore[override]
+    def get_normalized_path(self, code: int) -> GlyphPath:
         """Glyph outline for ``code`` with ``sfthyphen`` / ``nbspace``
         rewrites and ``.notdef`` fallback.
 
@@ -701,7 +701,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- encoding synthesis ----------
 
-    def read_encoding_from_font(self) -> Encoding | None:  # type: ignore[override]
+    def read_encoding_from_font(self) -> Encoding | None:
         """Synthesise an :class:`Encoding` from the embedded CFF program
         or the bundled Standard 14 AFM.
 
@@ -735,7 +735,7 @@ class PDType1CFont(PDType1Font):
 
     # ---------- single-codepoint encoder (PDFont protocol) ----------
 
-    def encode_codepoint(self, unicode: int) -> bytes:  # type: ignore[override]
+    def encode_codepoint(self, unicode: int) -> bytes:
         """Encode a single Unicode codepoint to its PDF content-stream
         byte form.
 
@@ -773,7 +773,7 @@ class PDType1CFont(PDType1Font):
                 f"{self.get_name()} encoding: {encoding.get_encoding_name()}"
             )
             raise ValueError(msg)
-        name_in_font = self.get_name_in_font(name)
+        name_in_font = self.get_name_in_font(cast("str", name))
         program = self._get_cff_font()
         if name_in_font == ".notdef" or (
             program is not None and not program.has_glyph(name_in_font)

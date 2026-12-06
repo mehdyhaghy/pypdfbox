@@ -7,6 +7,8 @@ visibility model; users should treat this as an implementation detail of
 :mod:`pypdfbox.filter.ccitt_fax_decoder_stream`.
 """
 
+from typing import NoReturn
+
 from .node import Node
 
 
@@ -71,46 +73,48 @@ class Tree:
     # script's name-only matcher can find them. Calling them raises — they
     # belong to the (intentionally absent) debugger UI surface.
 
-    def add_popup_menu_items(self, node_path):
+    def add_popup_menu_items(self, node_path: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_file_extension_for_stream(self, cos_stream, node_path):
+    def get_file_extension_for_stream(self, cos_stream: object, node_path: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_file_open_menu(self, cos_stream, node_path):
+    def get_file_open_menu(self, cos_stream: object, node_path: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_filters(self, cos_stream):
+    def get_filters(self, cos_stream: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_partial_stream_saving_menu_item(self, index_of_stop_filter, stream):
+    def get_partial_stream_saving_menu_item(
+        self, index_of_stop_filter: object, stream: object
+    ) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_partially_decoded_stream_save_menu(self, cos_stream):
+    def get_partially_decoded_stream_save_menu(self, cos_stream: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_popup_location(self, event):
+    def get_popup_location(self, event: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_raw_stream_save_menu(self, cos_stream):
+    def get_raw_stream_save_menu(self, cos_stream: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_stream_save_menu(self, cos_stream, node_path):
+    def get_stream_save_menu(self, cos_stream: object, node_path: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def get_tree_path_menu_item(self, path):
+    def get_tree_path_menu_item(self, path: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")
 
-    def save_stream(self, data, file_filter, extension):
+    def save_stream(self, data: object, file_filter: object, extension: object) -> NoReturn:
         """Debugger UI parity stub — no Swing UI in pypdfbox."""
         raise NotImplementedError("debugger UI not ported")

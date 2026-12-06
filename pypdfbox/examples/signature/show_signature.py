@@ -6,9 +6,14 @@ on ``cryptography``'s PKCS#7 parsing for the signed-data graph.
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.serialization import pkcs7
+
+if TYPE_CHECKING:
+    from pypdfbox.cos import COSArray
+    from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
+    from pypdfbox.pdmodel.pd_document import PDDocument
 
 LOG = logging.getLogger(__name__)
 
@@ -38,7 +43,7 @@ class ShowSignature:
 
     def check_content_value_with_file(
         self,
-        file_path,
+        file_path: str | Path,
         byte_range: list[int],
         contents: bytes,
     ) -> None:
@@ -75,7 +80,7 @@ class ShowSignature:
         self,
         signed_content: bytes,
         contents: bytes,
-        signature,
+        signature: Any,
     ) -> None:
         """Lightweight PKCS#7 verification (upstream 436)."""
         try:
@@ -83,12 +88,12 @@ class ShowSignature:
         except (ValueError, TypeError) as exc:
             LOG.warning("PKCS#7 parse failed: %s", exc)
 
-    def get_root_certificates(self) -> set:
+    def get_root_certificates(self) -> set[Any]:
         """Return the JVM's trusted-roots set (upstream 580). Always empty
         in pypdfbox — callers supply their own trust list."""
         return set()
 
-    def analyse_dss(self, document) -> None:
+    def analyse_dss(self, document: PDDocument) -> None:
         """Dump the DSS dictionary (upstream 624)."""
         catalog = document.get_document_catalog().get_cos_object()
         from pypdfbox.cos.cos_name import COSName
@@ -99,7 +104,7 @@ class ShowSignature:
             return
         LOG.info("DSS: %r", list(dss.key_set()))
 
-    def print_streams_from_array(self, elements, description: str) -> None:
+    def print_streams_from_array(self, elements: COSArray | None, description: str) -> None:
         """Dump elements from a COSArray (upstream 659)."""
         LOG.info("%s: %d streams", description, elements.size() if elements else 0)
 
@@ -112,13 +117,13 @@ class ShowSignature:
         path = Path(pdf_path)
         from pypdfbox.pdmodel.pd_document import PDDocument
 
-        with path.open("rb") as fh, PDDocument.load(fh, password) as doc:  # type: ignore[arg-type]
+        with path.open("rb") as fh, PDDocument.load(fh, password) as doc:
             self._results = []
             for signature in doc.get_signature_dictionaries():
                 self._results.append(self._summarize(signature))
         return self._results
 
-    def _summarize(self, signature) -> dict[str, Any]:
+    def _summarize(self, signature: PDSignature) -> dict[str, Any]:
         summary: dict[str, Any] = {
             "name": signature.get_name(),
             "location": signature.get_location(),

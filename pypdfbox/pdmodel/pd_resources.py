@@ -286,7 +286,7 @@ class PDResources:
         # COSStream.getNameAsString(SUBTYPE), which decodes a COSString as well
         # as a COSName. Using get_name (name-only) would mis-classify a stream
         # whose /Subtype is stored as a string "Form"/"Image" — a parity bug.
-        subtype = entry.get_name_as_string(COSName.SUBTYPE)  # type: ignore[attr-defined]
+        subtype = entry.get_name_as_string(COSName.SUBTYPE)
         if subtype == "Form":
             xobject: PDXObject = PDFormXObject(entry)
             if (
@@ -349,7 +349,7 @@ class PDResources:
             key_prefix = _PREFIX_IMAGE
         else:
             # Unknown subclass — fall back to subtype on the COS dict.
-            subtype = cos_object.get_name(COSName.SUBTYPE)  # type: ignore[attr-defined]
+            subtype = cos_object.get_name(COSName.SUBTYPE)
             key_prefix = _PREFIX_FORM if subtype == "Form" else _PREFIX_IMAGE
 
         key = self._create_key(sub, key_prefix)
@@ -374,7 +374,7 @@ class PDResources:
         cache = self._cache()
         is_indirect = isinstance(raw, COSObject)
         if cache is not None and is_indirect:
-            cached = cache.get_font(raw)
+            cached = cache.get_font(cast("COSObject", raw))
             if cached is not None:
                 return cached
         elif not is_indirect:
@@ -383,7 +383,7 @@ class PDResources:
                 return cached
         font = PDFontFactory.create_font(base, cache)
         if cache is not None and is_indirect and font is not None:
-            cache.put_font(raw, font)
+            cache.put_font(cast("COSObject", raw), font)
         elif not is_indirect and font is not None:
             self._direct_font_cache[name] = font
         return font
@@ -708,7 +708,7 @@ class PDResources:
         _raw, entry = self._lookup_raw_and_resolved(_X_OBJECT, name)
         return (
             isinstance(entry, COSStream)
-            and entry.get_name(COSName.SUBTYPE) == "Image"  # type: ignore[attr-defined]
+            and entry.get_name(COSName.SUBTYPE) == "Image"
         )
 
     def is_form_x_object(self, name: COSName) -> bool:
@@ -718,7 +718,7 @@ class PDResources:
         _raw, entry = self._lookup_raw_and_resolved(_X_OBJECT, name)
         return (
             isinstance(entry, COSStream)
-            and entry.get_name(COSName.SUBTYPE) == "Form"  # type: ignore[attr-defined]
+            and entry.get_name(COSName.SUBTYPE) == "Form"
         )
 
     # ---------- put / add ----------
@@ -864,7 +864,7 @@ class PDResources:
                 prefix = _PREFIX_IMAGE
             elif (
                 isinstance(value, (COSStream, COSDictionary))
-                and value.get_name(COSName.SUBTYPE) == "Form"  # type: ignore[attr-defined]
+                and value.get_name(COSName.SUBTYPE) == "Form"
             ):
                 prefix = _PREFIX_FORM
             else:
@@ -941,7 +941,7 @@ class PDResources:
         get_name = getattr(cos, "get_name", None)
         if not callable(get_name):
             return True
-        cs_name_str = get_name(_COLOR_SPACE)  # type: ignore[attr-defined]
+        cs_name_str = get_name(_COLOR_SPACE)
         if cs_name_str is None:
             return True
         cs_name = COSName.get_pdf_name(cs_name_str)

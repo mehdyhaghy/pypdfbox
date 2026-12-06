@@ -22,7 +22,10 @@ class CFFExpertCharset(CFFCharsetType1):
     _instance: CFFExpertCharset | None = None
 
     def __init__(self) -> None:
-        from fontTools.cffLib import cffIExpertStrings, cffStandardStringMapping
+        from fontTools.cffLib import (  # type: ignore[import-untyped]
+            cffIExpertStrings,
+            cffStandardStringMapping,
+        )
 
         super().__init__()
         # Upstream lines 201-205: iterate the table assigning sequential

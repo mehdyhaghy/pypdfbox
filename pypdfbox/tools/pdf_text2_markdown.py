@@ -161,7 +161,7 @@ class PDFText2Markdown(PDFTextStripper):
             sink(text)
             return
         with contextlib.suppress(TypeError):
-            super().write_string(text)
+            super().write_string(text)  # type: ignore[call-arg]
 
     def start_article(self, is_ltr: bool = True) -> None:
         self._emit_md(self.get_line_separator())
@@ -237,4 +237,4 @@ class PDFText2Markdown(PDFTextStripper):
             super().write_paragraph_end(sink)
         else:
             with contextlib.suppress(TypeError):
-                super().write_paragraph_end()
+                super().write_paragraph_end()  # type: ignore[call-arg]

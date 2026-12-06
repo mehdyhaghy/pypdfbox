@@ -9,6 +9,7 @@ The Python port registers the same subcommand names so callers can do
 ``PDFBox.main(["merge", ...])`` end-to-end.
 """
 import sys
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.tools.decompress_objectstreams import DecompressObjectstreams
 from pypdfbox.tools.decrypt_tool import Decrypt
@@ -29,6 +30,9 @@ from pypdfbox.tools.print_pdf import PrintPDF
 from pypdfbox.tools.text_to_pdf import TextToPDF
 from pypdfbox.tools.version_tool import Version
 from pypdfbox.tools.write_decoded_doc import WriteDecodedDoc
+
+if TYPE_CHECKING:
+    from pypdfbox.debugger.pd_debugger import PDFDebugger
 
 
 def _help(args: list[str] | None = None) -> int:
@@ -65,7 +69,7 @@ class _Help:
         return _help(args or [])
 
 
-def _debug_class():
+def _debug_class() -> type[PDFDebugger]:
     """Lazy import of :class:`PDFDebugger` so headless / Tk-less environments
     can still ``import pypdfbox.tools.pdf_box`` without paying the Tk cost.
 
@@ -87,7 +91,7 @@ class _Debug:
         return int(_debug_class().main(args) or 0)
 
 
-_SUBCOMMANDS = {
+_SUBCOMMANDS: dict[str, Any] = {
     "debug": _Debug,
     "decrypt": Decrypt,
     "encrypt": Encrypt,

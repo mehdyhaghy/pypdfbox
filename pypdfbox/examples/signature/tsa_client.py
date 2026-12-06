@@ -10,7 +10,7 @@ import base64
 import logging
 import secrets
 from collections.abc import Callable
-from typing import IO
+from typing import IO, Any
 from urllib.request import Request, urlopen
 
 LOG = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ class TSAClient:
         url: str,
         username: str | None,
         password: str | None,
-        digest,  # hashlib-style
+        digest: Any,  # hashlib-style
         transport: Callable[[bytes, str, dict[str, str]], bytes] | None = None,
     ) -> None:
         self._url = url
@@ -101,10 +101,11 @@ class TSAClient:
 
         req = Request(self._url, data=request, headers=headers, method="POST")
         with urlopen(req, timeout=30) as resp:  # URL comes from user config
-            return resp.read()
+            body: bytes = resp.read()
+            return body
 
 
-def _reset(digest):  # hashlib doesn't have reset()
+def _reset(digest: Any) -> Any:  # hashlib doesn't have reset()
     import hashlib
 
     return hashlib.new(getattr(digest, "name", "sha256"))

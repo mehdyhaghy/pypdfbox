@@ -4,7 +4,7 @@ from .pd_seed_value_certificate import PDSeedValueCertificate
 from .pd_seed_value_mdp import PDSeedValueMDP
 from .pd_seed_value_time_stamp import PDSeedValueTimeStamp
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SV: COSName = COSName.get_pdf_name("SV")
 _FILTER: COSName = COSName.get_pdf_name("Filter")
 _SUB_FILTER: COSName = COSName.get_pdf_name("SubFilter")

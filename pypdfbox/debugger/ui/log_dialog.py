@@ -16,7 +16,7 @@ import contextlib
 import io
 import tkinter as tk
 import traceback
-from typing import Any
+from typing import Any, cast
 
 from .debug_log import set_dialog_sink
 
@@ -192,7 +192,7 @@ class LogDialog:
         toplevel.title("Log")
         if parent is not None:
             with contextlib.suppress(tk.TclError):  # pragma: no cover - platform
-                toplevel.transient(parent)
+                toplevel.transient(cast("tk.Wm", parent))
         text = tk.Text(toplevel, wrap="word", state="disabled")
         scroll = tk.Scrollbar(toplevel, orient="vertical", command=text.yview)
         text.configure(yscrollcommand=scroll.set)

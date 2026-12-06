@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 # Mirrors upstream ``COSObjectKey``:
 #   numberAndGeneration packs ``num`` in the high bits and ``gen`` in the
@@ -122,7 +122,7 @@ class COSObjectKey:
     def __ne__(self, other: object) -> bool:
         result = self.__eq__(other)
         if result is NotImplemented:
-            return result
+            return cast("bool", result)
         return not result
 
     def __hash__(self) -> int:

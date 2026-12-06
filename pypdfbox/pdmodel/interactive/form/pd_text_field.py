@@ -145,7 +145,7 @@ class PDTextField(PDVariableText):
             self._get_string_or_stream(self.get_inheritable_attribute(_V)) or ""
         )
 
-    def set_value(
+    def set_value(  # type: ignore[override]
         self, value: str | None, regenerate_appearance: bool | None = None
     ) -> None:
         """Set the field's ``/V`` value.

@@ -94,7 +94,7 @@ class DataInputRandomAccessRead(DataInput):
         if self._random_access_read.available() < length:
             raise OSError("Premature end of buffer reached")
         try:
-            return self._random_access_read.read_fully(length)  # type: ignore[return-value]
+            return self._random_access_read.read_fully(length)
         except EOFError as exc:
             # Defensive: should not be reachable given the available()
             # check above, but mirror upstream IOException semantics if it

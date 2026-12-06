@@ -15,7 +15,7 @@ implementation that delegates to a CFF font's ``get_type2_char_string``.
 """
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from .type1_char_string import Type1CharString
@@ -53,7 +53,7 @@ class _CFFCIDDefaultReader(PrivateType1CharStringReader):
         self._font = font
 
     def get_type1_char_string(self, name: str) -> Type1CharString:
-        return self._font.get_type2_char_string(0)
+        return cast("Type1CharString", self._font.get_type2_char_string(0))
 
 
 __all__ = ["PrivateType1CharStringReader"]

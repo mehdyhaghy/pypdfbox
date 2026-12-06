@@ -80,7 +80,7 @@ class FontInfo(ABC):
         """
 
     @abstractmethod
-    def get_font(self) -> FontBoxFont:
+    def get_font(self) -> FontBoxFont | None:
         """Return a fresh :class:`FontBoxFont` for the font.
 
         Mirrors upstream ``FontBoxFont getFont()``. Implementors must

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from .type.abstract_simple_property import AbstractSimpleProperty
 from .type.array_property import ArrayProperty
@@ -758,7 +758,7 @@ class XMPSchema:
         string-form accessors keep working; the typed wrapper is cached so the
         typed getter returns the same instance.
         """
-        name = prop.get_property_name()
+        name = cast("str", prop.get_property_name())
         self._properties[name] = prop.get_value()
         self._typed_properties[name] = prop
 
@@ -847,7 +847,7 @@ class XMPSchema:
             raise BadFieldValueException(
                 f"Property asked is not a {type_label} Property"
             )
-        wrapper = actual_cls(
+        wrapper: AbstractSimpleProperty = actual_cls(
             self._metadata, self._namespace, self._prefix, qualified_name, raw
         )
         self._typed_properties[qualified_name] = wrapper

@@ -29,7 +29,7 @@ class CreateLandscapePDF:
         """Mirrors ``doIt(String message, String outfile)`` (line 52)."""
         with PDDocument() as doc:
             font = make_standard14_type1_font(FontName.HELVETICA)
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             page.set_rotation(90)
             doc.add_page(page)
             page_size = page.get_media_box()

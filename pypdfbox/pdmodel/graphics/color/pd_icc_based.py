@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSFloat, COSName, COSStream
 from pypdfbox.pdmodel.common.pd_metadata import PDMetadata
@@ -168,7 +168,7 @@ class PDICCBased(PDColorSpace):
     # ---------- factory ----------
 
     @staticmethod
-    def create(
+    def create(  # type: ignore[override]
         icc_array: COSArray, resources: PDResources | None = None
     ) -> PDICCBased:
         """Build a ``PDICCBased`` from an ``[/ICCBased <stream>]`` array,
@@ -835,7 +835,7 @@ class PDICCBased(PDColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(
+    def to_rgb(  # type: ignore[override]
         self, components: list[float]
     ) -> tuple[float, float, float] | None:
         """Convert ``components`` through the embedded ICC profile when
@@ -976,7 +976,7 @@ class PDICCBased(PDColorSpace):
         try:
             transform = ImageCms.buildTransform(
                 in_profile, srgb_profile, in_mode, out_mode,
-                renderingIntent=int(intent),
+                renderingIntent=cast("ImageCms.Intent", int(intent)),
             )
         except (OSError, ValueError, ImageCms.PyCMSError) as exc:
             _log.warning(

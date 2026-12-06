@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSFloat, COSInteger
 
@@ -8,6 +8,7 @@ from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 if TYPE_CHECKING:
     from ....pd_document import PDDocument
     from ..pd_annotation import PDAnnotation
+    from ..pd_appearance_content_stream import PDAppearanceContentStream
 
 
 # Adobe-derived Bezier magic constant for circles, sampled from Acrobat
@@ -41,10 +42,10 @@ class PDCircleAppearanceHandler(PDAbstractAppearanceHandler):
         fill_components = self._interior_components(annotation)
         with self.get_normal_appearance_as_content_stream() as cs:
             has_stroke = stroke_components is not None
-            if has_stroke:
+            if stroke_components is not None:
                 cs.set_stroking_color(stroke_components)
             has_background = fill_components is not None
-            if has_background:
+            if fill_components is not None:
                 cs.set_non_stroking_color(fill_components)
             self.set_opacity(
                 cs,
@@ -78,7 +79,9 @@ class PDCircleAppearanceHandler(PDAbstractAppearanceHandler):
                 self._emit_ellipse(cs, annotation, line_width)
             cs.draw_shape(line_width, has_stroke, has_background)
 
-    def _emit_ellipse(self, cs, annotation, line_width: float) -> None:
+    def _emit_ellipse(
+        self, cs: PDAppearanceContentStream, annotation: Any, line_width: float
+    ) -> None:
         border_box = self.handle_border_box(annotation, line_width)
         x0 = border_box.get_lower_left_x()
         y0 = border_box.get_lower_left_y()
@@ -108,7 +111,7 @@ class PDCircleAppearanceHandler(PDAbstractAppearanceHandler):
     def get_line_width(self) -> float:
         """Mirrors upstream's package-private ``getLineWidth``
         (PDCircleAppearanceHandler.java:148)."""
-        annotation = self.get_annotation()
+        annotation: Any = self.get_annotation()
         bs = annotation.get_border_style()
         if bs is not None:
             return float(bs.get_width())
@@ -120,7 +123,7 @@ class PDCircleAppearanceHandler(PDAbstractAppearanceHandler):
         return 1.0
 
     @staticmethod
-    def _interior_components(annotation) -> list[float] | None:
+    def _interior_components(annotation: Any) -> list[float] | None:
         interior = getattr(annotation, "get_interior_color", lambda: None)()
         if interior is None:
             return None
@@ -130,7 +133,8 @@ class PDCircleAppearanceHandler(PDAbstractAppearanceHandler):
         if hasattr(interior, "size"):
             if interior.size() == 0:
                 return None
-            return interior.to_float_array()
+            floats: list[float] = interior.to_float_array()
+            return floats
         seq = list(interior)
         return seq if seq else None
 

@@ -17,10 +17,10 @@ from pypdfbox.pdmodel.common.pd_stream import PDStream
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
-_PARAMS: COSName = COSName.PARAMS  # type: ignore[attr-defined]
-_SIZE: COSName = COSName.SIZE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
+_PARAMS: COSName = COSName.PARAMS
+_SIZE: COSName = COSName.SIZE
 _EMBEDDED_FILE: COSName = COSName.get_pdf_name("EmbeddedFile")
 _CREATION_DATE: COSName = COSName.get_pdf_name("CreationDate")
 _MOD_DATE: COSName = COSName.get_pdf_name("ModDate")

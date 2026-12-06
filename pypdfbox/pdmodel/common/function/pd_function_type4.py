@@ -2,6 +2,7 @@ import math
 import re
 import struct
 from collections.abc import Callable
+from typing import Any
 
 from pypdfbox.cos import COSBase, COSStream
 
@@ -26,7 +27,7 @@ from .pd_function import PDFunction
 # integer literals/results push ``int``, reals push ``float``. ``bool`` is a
 # subclass of ``int`` in Python, so every type check below tests ``bool`` first.
 Instruction = list[object]
-Stack = list[object]
+Stack = list[Any]
 Operator = Callable[[Stack], None]
 
 
@@ -353,7 +354,7 @@ def _classify(tok: str) -> int | float | bool | str:
 # ---------- stack machine ----------
 
 
-def _pop(stack: Stack) -> object:
+def _pop(stack: Stack) -> Any:
     if not stack:
         raise OSError("stack underflow")
     return stack.pop()
@@ -468,7 +469,7 @@ def _instruction_count(sequence: Instruction) -> int:
     return count
 
 
-class _LimitedStack(list):
+class _LimitedStack(list[Any]):
     """The operand stack of one evaluation. It carries the PDFBOX-6362 limit
     state that upstream keeps on ``ExecutionContext`` (nesting depth and
     executed instructions); the operators only see a list."""
@@ -926,7 +927,7 @@ def _op_roll(s: Stack) -> None:
 # ---------- boolean ----------
 
 
-def _cmp_pop(s: Stack) -> tuple[object, object]:
+def _cmp_pop(s: Stack) -> tuple[Any, Any]:
     b = _pop(s)
     a = _pop(s)
     return a, b
@@ -935,7 +936,8 @@ def _cmp_pop(s: Stack) -> tuple[object, object]:
 def _to_float32(value: int | float) -> float:
     """Narrow to a 32-bit float like Java ``Number.floatValue()``."""
     try:
-        return struct.unpack("f", struct.pack("f", float(value)))[0]
+        narrowed: float = struct.unpack("f", struct.pack("f", float(value)))[0]
+        return narrowed
     except OverflowError:
         return math.inf if value > 0 else -math.inf
 
@@ -1018,7 +1020,12 @@ def _op_ge(s: Stack) -> None:
     s.append(a >= b)
 
 
-def _logical(s: Stack, name: str, bool_fn: Callable, int_fn: Callable) -> None:
+def _logical(
+    s: Stack,
+    name: str,
+    bool_fn: Callable[[Any, Any], object],
+    int_fn: Callable[[Any, Any], object],
+) -> None:
     """Shared body for ``and`` / ``or`` / ``xor`` — upstream
     ``AbstractLogicalOperator``: both Boolean => boolean op (Boolean result);
     both Integer => int op (Integer result); anything else (notably any Float,

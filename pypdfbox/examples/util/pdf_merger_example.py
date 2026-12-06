@@ -14,10 +14,15 @@ returns ``None`` when ``xmpbox`` is not yet wired up.
 import contextlib
 import io
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.multipdf.pdf_merger_utility import PDFMergerUtility
 from pypdfbox.pdmodel.pd_document_information import PDDocumentInformation
+
+if TYPE_CHECKING:
+    from pypdfbox.xmpbox.dublin_core_schema import DublinCoreSchema
+    from pypdfbox.xmpbox.pdfa_identification_schema import PDFAIdentificationSchema
+    from pypdfbox.xmpbox.xmp_basic_schema import XMPBasicSchema
 
 _LOG = logging.getLogger(__name__)
 
@@ -100,22 +105,26 @@ class PDFMergerExample:
             from pypdfbox.cos import COSName, COSStream
             from pypdfbox.pdmodel.common.pd_metadata import PDMetadata
             from pypdfbox.xmpbox.xml.xmp_serializer import (
-                XmpSerializer,  # type: ignore[import-not-found]
+                XmpSerializer,
             )
-            from pypdfbox.xmpbox.xmp_metadata import XMPMetadata  # type: ignore[import-not-found]
+            from pypdfbox.xmpbox.xmp_metadata import XMPMetadata
         except ImportError:
             return None
         _LOG.info("Setting XMP metadata (title, author, subject) for merged PDF")
         xmp_metadata = XMPMetadata.create_xmp_metadata()
         try:
-            pdfa_schema = xmp_metadata.create_and_add_pdfa_identification_schema()
+            pdfa_schema = cast(
+                "PDFAIdentificationSchema", xmp_metadata.create_and_add_pdfa_identification_schema()
+            )
             pdfa_schema.set_part(1)
             pdfa_schema.set_conformance("B")
-            dublin_core_schema = xmp_metadata.create_and_add_dublin_core_schema()
+            dublin_core_schema = cast(
+                "DublinCoreSchema", xmp_metadata.create_and_add_dublin_core_schema()
+            )
             dublin_core_schema.set_title(title)
             dublin_core_schema.add_creator(creator)
             dublin_core_schema.set_description(subject)
-            basic_schema = xmp_metadata.create_and_add_xmp_basic_schema()
+            basic_schema = cast("XMPBasicSchema", xmp_metadata.create_and_add_xmp_basic_schema())
             basic_schema.set_creator_tool(creator)
             cos_stream = COSStream()
             with cos_stream.create_output_stream() as out:

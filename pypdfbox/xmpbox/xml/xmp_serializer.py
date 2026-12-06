@@ -9,9 +9,10 @@ the same tree with :mod:`xml.dom.minidom`, then call
 ``writexml``/``toprettyxml`` for the final byte stream.
 """
 
+from collections.abc import Iterator
 from datetime import datetime
 from io import StringIO
-from typing import BinaryIO
+from typing import Any, BinaryIO, cast
 from xml.dom.minidom import Document, Element
 
 from pypdfbox.xmpbox.type.abstract_complex_property import AbstractComplexProperty
@@ -55,7 +56,7 @@ class XmpSerializer:
             self._rdf.appendChild(self.serialize_schema(doc, schema))
         self._save(doc, output)
 
-    def serialize_schema(self, doc: Document, schema) -> Element:
+    def serialize_schema(self, doc: Document, schema: Any) -> Element:
         """Build a ``rdf:Description`` element for ``schema``."""
         selem = doc.createElementNS(RDF_NAMESPACE, f"{DEFAULT_RDF_PREFIX}:{DESCRIPTION_NAME}")
         about = schema.get_about_value() if hasattr(schema, "get_about_value") else ""
@@ -74,7 +75,7 @@ class XmpSerializer:
 
     # ------------------------------------------------------------------
     def _normalize_schema_fields(
-        self, schema, raw_fields,
+        self, schema: Any, raw_fields: Any,
     ) -> list[AbstractField]:
         """Coerce a schema's ``get_all_properties()`` payload into a list
         of :class:`AbstractField` ready for serialization.
@@ -91,7 +92,9 @@ class XmpSerializer:
             return list(self._iter_flat_typed(schema, raw_fields))
         return list(raw_fields) if raw_fields else []
 
-    def _iter_flat_typed(self, schema, raw_dict):
+    def _iter_flat_typed(
+        self, schema: Any, raw_dict: dict[str, Any]
+    ) -> Iterator[AbstractField]:
         metadata = getattr(schema, "_metadata", None) or getattr(
             schema, "metadata", None
         )
@@ -111,9 +114,9 @@ class XmpSerializer:
 
     def _wrap_primitive(
         self,
-        metadata, ns: str | None, prefix: str | None, name: str, value: object,
+        metadata: Any, ns: str | None, prefix: str | None, name: str, value: object,
         *,
-        schema=None,
+        schema: Any = None,
     ) -> AbstractField | None:
         """Heuristic primitive → AbstractField wrap for the flat-dict
         schema-storage layout. Returns ``None`` for value shapes the
@@ -163,7 +166,7 @@ class XmpSerializer:
 
     @staticmethod
     def _struct_from_dict(
-        metadata, schema, name: str, item: dict
+        metadata: Any, schema: Any, name: str, item: dict[Any, Any]
     ) -> AbstractStructuredType | None:
         """Rebuild a dict-shaped list entry (e.g. a ``JobRef`` job) as the
         structured type the schema declares in ``_FIELD_STRUCT_TYPES``."""
@@ -180,10 +183,10 @@ class XmpSerializer:
         ensure_seq = getattr(struct, "_ensure_required_arrays", None)
         if callable(ensure_seq):
             ensure_seq()
-        return struct
+        return cast("AbstractStructuredType", struct)
 
     @staticmethod
-    def _cardinality_hint(schema, name: str) -> Cardinality | None:
+    def _cardinality_hint(schema: Any, name: str) -> Cardinality | None:
         """Schemas may declare per-field cardinality overrides via either a
         class-level ``_FIELD_CARDINALITIES`` mapping or a
         ``get_property_cardinality(name)`` method. Used by
@@ -374,7 +377,7 @@ class XmpSerializer:
         if not target.hasAttribute(attr):
             target.setAttributeNS(_XMLNS_NS, attr, ns)
 
-    def _fill_element_with_attributes(self, elem: Element, owner) -> None:
+    def _fill_element_with_attributes(self, elem: Element, owner: Any) -> None:
         if not hasattr(owner, "get_all_attributes"):
             return
         try:

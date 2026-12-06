@@ -175,23 +175,28 @@ def test_compute_font_height_ascent_descent_skipped_when_cap_le_ascent() -> None
 
 
 def test_compute_font_height_type3_uses_font_matrix_transform() -> None:
-    """Type3 fonts run the glyph height through ``font_matrix.transform_point``
-    rather than the ``/1000`` fast path."""
+    """Type3 fonts map the glyph height through the font matrix (upstream
+    ``getFontMatrix().transformPoint(0, h).y``) instead of ``/1000``. The
+    real ``get_font_matrix`` returns ``[a, b, c, d, e, f]``; this used to
+    call ``transform_point`` on that list and raise ``AttributeError``."""
     engine = LegacyPDFStreamEngine()
     bbox = PDRectangle(0.0, 0.0, 1000.0, 800.0)  # glyph_height = 400
     font = PDType3Font()
-    # Patch the bounding box + descriptor + matrix so the Type3 branch
-    # actually returns. The real ``get_font_matrix`` returns a list, but
-    # upstream's branch expects a Matrix; force the Matrix shape here.
-    matrix = Matrix.get_scale_instance(0.001, 0.002)
     with (
         patch.object(font, "get_bounding_box", return_value=bbox),
         patch.object(font, "get_font_descriptor", return_value=None),
-        patch.object(font, "get_font_matrix", return_value=matrix),
+        patch.object(font, "get_font_matrix", return_value=[0.001, 0.0, 0.0, 0.002, 0.0, 0.5]),
     ):
         height = engine.compute_font_height(font)
-    # transform_point(0, 400) -> (0 + 0, 400 * 0.002 + 0) = (0, 0.8). The
-    # matrix stores its cells in float32 (mirroring upstream's float[]), so
-    # 0.002f * 400f narrows to the single-precision "0.8" whose double value is
-    # 0.800000011920929 — exactly what Apache PDFBox's Point2D.Float yields.
-    assert height == pytest.approx(0.8, abs=1e-6)
+    # y of (0, 400) = d * 400 + f = 0.8 + 0.5
+    assert height == pytest.approx(1.3)
+
+
+def test_compute_font_height_type3_default_matrix() -> None:
+    engine = LegacyPDFStreamEngine()
+    font = PDType3Font()
+    with (
+        patch.object(font, "get_bounding_box", return_value=PDRectangle(0.0, 0.0, 1000.0, 800.0)),
+        patch.object(font, "get_font_descriptor", return_value=None),
+    ):
+        assert engine.compute_font_height(font) == pytest.approx(0.4)

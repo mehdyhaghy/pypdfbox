@@ -4,7 +4,7 @@ Mirrors ``org.apache.xmpbox.type.AbstractComplexProperty`` (PDFBox 3.0,
 ``xmpbox/src/main/java/org/apache/xmpbox/type/AbstractComplexProperty.java``).
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.xmpbox.type.abstract_field import AbstractField
 from pypdfbox.xmpbox.type.complex_property_container import ComplexPropertyContainer
@@ -40,7 +40,9 @@ class AbstractComplexProperty(AbstractField):
             # Defensive guard mirroring upstream: ArrayProperty overrides
             # add_property entirely and never calls super(), so the False
             # arm is unreachable from regular call sites.
-            self._container.remove_properties_by_name(obj.get_property_name())
+            self._container.remove_properties_by_name(
+                cast("str", obj.get_property_name())
+            )
         self._container.add_property(obj)
 
     def remove_property(self, property_: AbstractField) -> None:

@@ -11,6 +11,7 @@ from .abstract_processor import AbstractProcessor
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 
 _ADOBE_DEFAULT_APPEARANCE = "/Helv 0 Tf 0 g "
@@ -105,7 +106,7 @@ class AcroFormDefaultsProcessor(AbstractProcessor):
 
     def _ensure_font(
         self,
-        default_resources: object,
+        default_resources: PDResources,
         font_dict: object,
         cos_name: object,
         *,

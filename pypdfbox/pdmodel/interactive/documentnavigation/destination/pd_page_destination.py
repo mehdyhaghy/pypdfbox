@@ -126,11 +126,11 @@ class PDPageDestination(PDDestination):
         outline / link annotations that hold a page reference without an
         owning ``PDDocument``.
         """
-        parent_key = COSName.PARENT  # type: ignore[attr-defined]
+        parent_key = COSName.PARENT
         p_key = COSName.get_pdf_name("P")
-        type_key = COSName.TYPE  # type: ignore[attr-defined]
-        kids_key = COSName.KIDS  # type: ignore[attr-defined]
-        pages_name = COSName.PAGES  # type: ignore[attr-defined]
+        type_key = COSName.TYPE
+        kids_key = COSName.KIDS
+        pages_name = COSName.PAGES
         seen: set[int] = set()
         current = page_dict
         while True:

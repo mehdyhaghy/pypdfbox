@@ -12,7 +12,7 @@ constructor kwargs (the menu wiring is the host frame's concern).
 import contextlib
 import tkinter as tk
 from tkinter import ttk
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.debugger.ui.image_util import ImageUtil
 
@@ -198,11 +198,13 @@ class StreamImageView(ttk.Frame):
 
         # Apply rotation first, then zoom — matches upstream order
         # (``ImageUtil.getRotatedImage`` followed by ``getScaledInstance``).
-        rotated = ImageUtil.get_rotated_image(self._image, self._rotation_degrees)
+        rotated = ImageUtil.get_rotated_image(
+            cast("Any", self._image), self._rotation_degrees
+        )
         if self._zoom_scale != 1.0:
             new_width = max(1, int(rotated.width * self._zoom_scale))
             new_height = max(1, int(rotated.height * self._zoom_scale))
-            rendered = rotated.resize((new_width, new_height), _Image.LANCZOS)
+            rendered = rotated.resize((new_width, new_height), _Image.Resampling.LANCZOS)
         else:
             rendered = rotated
 

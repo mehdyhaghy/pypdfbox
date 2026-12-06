@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSNumber
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
@@ -9,6 +9,7 @@ from .pd_border_effect_dictionary import PDBorderEffectDictionary
 from .pd_border_style_dictionary import PDBorderStyleDictionary
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.pd_document import PDDocument
 
     from .handlers.pd_appearance_handler import PDAppearanceHandler
@@ -202,7 +203,8 @@ class PDAnnotationFreeText(PDAnnotationMarkup):
         ``getNameAsString(COSName.LE, "None")``, so a ``COSString`` value is
         decoded too.
         """
-        return self._dict.get_name_as_string(_LE, PDAnnotationLine.LE_NONE)
+        name: str | None = self._dict.get_name_as_string(_LE, PDAnnotationLine.LE_NONE)
+        return cast("str", name)
 
     def set_line_ending(self, le: str | None) -> None:
         """Set ``/LE``; ``None`` clears the explicit entry."""
@@ -232,7 +234,10 @@ class PDAnnotationFreeText(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     # ---------- /BE (border effect dictionary) ----------
@@ -256,7 +261,10 @@ class PDAnnotationFreeText(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _BE,
-            be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            cast(
+                "COSBase | None",
+                be.get_cos_object() if hasattr(be, "get_cos_object") else be,
+            ),
         )
 
     # ---------- /RD (rectangle differences) ----------

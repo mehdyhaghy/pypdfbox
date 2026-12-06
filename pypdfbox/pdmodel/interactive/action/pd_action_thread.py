@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     )
 
 _B: COSName = COSName.get_pdf_name("B")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _F: COSName = COSName.get_pdf_name("F")
 
 

@@ -12,7 +12,7 @@ batches once writing begins.
 """
 
 import contextlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos.cos_array import COSArray
 from pypdfbox.cos.cos_base import COSBase
@@ -88,7 +88,8 @@ class COSWriterCompressionPool:
 
         encryption = getattr(self._document, "get_encryption", lambda: None)()
         trailer_root = (
-            self._document.get_document().get_trailer().get_cos_dictionary(COSName.ROOT)
+            cast("COSDictionary", self._document.get_document().get_trailer())
+            .get_cos_dictionary(COSName.ROOT)
         )
         not_compressible = (
             (key is not None and key.get_generation() != 0)
