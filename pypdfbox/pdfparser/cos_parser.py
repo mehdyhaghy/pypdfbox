@@ -366,6 +366,12 @@ class COSParser(BaseParser):
         # file. ``None`` means "not yet computed".
         self._bf_objects_cache: dict[COSObjectKey, int] | None = None
         self._all_bytes_cache: bytes | None = None
+        # Upstream ``BruteForceParser.bfSearchXRefTablesOffsets`` /
+        # ``bfSearchXRefStreamsOffsets`` (PDFBOX-6390): the xref tables and
+        # streams found by :meth:`bf_search_for_xref`, searched for once; an
+        # offset is removed once it was used to fix a reference.
+        self._bf_search_xref_tables_offsets: list[int] | None = None
+        self._bf_search_xref_streams_offsets: list[int] | None = None
         # Upstream ``BruteForceParser.bfSearchTriggered`` /
         # ``bfSearchCOSObjectKeyOffsets``: the byte-exact ``bfSearchForObjects``
         # result served by :meth:`get_bf_cos_object_offsets`.
@@ -2324,20 +2330,35 @@ class COSParser(BaseParser):
         On an equal distance the TABLE wins — matching upstream's
         ``Math.abs(differenceTable) > Math.abs(differenceStream)`` branch,
         which only switches to the stream when it is *strictly* nearer.
-        Returns ``-1`` if neither candidate can be located."""
+        Returns ``-1`` if neither candidate can be located.
+
+        The file is searched for candidates only once per parser and the
+        returned candidate is removed from them, so a later call never
+        returns it again (upstream PDFBOX-6390)."""
         target = max(0, int(start_xref_offset))
-        table_candidates = self.bf_search_for_xref_tables()
-        stream_candidates = self.bf_search_for_xref_streams()
+        table_candidates = self._bf_search_xref_tables_offsets
+        if table_candidates is None:
+            table_candidates = self.bf_search_for_xref_tables()
+            self._bf_search_xref_tables_offsets = table_candidates
+        stream_candidates = self._bf_search_xref_streams_offsets
+        if stream_candidates is None:
+            stream_candidates = self.bf_search_for_xref_streams()
+            self._bf_search_xref_streams_offsets = stream_candidates
         nearest_table = self._search_nearest_value(table_candidates, target)
         nearest_stream = self._search_nearest_value(stream_candidates, target)
         if nearest_table > -1 and nearest_stream > -1:
             difference_table = target - nearest_table
             difference_stream = target - nearest_stream
             if abs(difference_table) > abs(difference_stream):
+                stream_candidates.remove(nearest_stream)
                 return nearest_stream
+            table_candidates.remove(nearest_table)
             return nearest_table
         if nearest_table > -1:
+            table_candidates.remove(nearest_table)
             return nearest_table
+        if nearest_stream > -1:
+            stream_candidates.remove(nearest_stream)
         return nearest_stream
 
     def rebuild_trailer(self) -> COSDictionary:

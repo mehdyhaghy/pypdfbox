@@ -262,11 +262,11 @@ def test_actual_text_tail_glyphs_do_not_form_a_word(tmp_path: Path) -> None:
     assert _strip(pdf, sort=True) == "Hello\n"
 
 
-def test_empty_article_slots_are_wrapped_and_persist(tmp_path: Path) -> None:
-    # Page 1 has two beads (5 article slots); page 2 has none but reuses
-    # the 5 slots, and its glyphs land in the last one. The " Right<P></P>"
-    # is upstream's ``inParagraph`` bookkeeping across articles (the text
-    # is PDFBox 3.0.8 output).
+def test_empty_article_slots_are_wrapped_and_trimmed(tmp_path: Path) -> None:
+    # Page 1 has two beads (5 article slots); page 2 has none, and since
+    # PDFBOX-6346 the reused list is trimmed to its single slot (3.0.8 kept
+    # all 5 and wrote 4 empty articles first). The " Right<P></P>" is
+    # upstream's ``inParagraph`` bookkeeping across articles.
     pdf = _build(
         tmp_path / "b.pdf",
         [
@@ -285,7 +285,7 @@ def test_empty_article_slots_are_wrapped_and_persist(tmp_path: Path) -> None:
     text = _strip(tmp_path / "b2.pdf", markers=True)
     assert text == (
         "<PG><A></A><A><P>Left</P></A><A></A><A> Right<P></P></A><A></A></PG>"
-        "<PG><A></A><A></A><A></A><A></A><A><P>Next</P></A></PG>"
+        "<PG><A><P>Next</P></A></PG>"
     )
 
 

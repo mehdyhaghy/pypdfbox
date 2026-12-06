@@ -62,7 +62,12 @@ def test_dictionary_backed_function_uses_empty_sample_body() -> None:
     raw.set_item("Size", _size([2]))
     raw.set_int("BitsPerSample", 8)
 
-    assert PDFunctionType0(raw).get_samples() == [[0], [0]]
+    # PDFBOX-6385: only the samples in the (empty) stream are allocated;
+    # the missing ones read as zeros through get_sample.
+    fn = PDFunctionType0(raw)
+    assert fn.get_samples() == []
+    assert fn.get_sample(0) == [0]
+    assert fn.get_sample(1) == [0]
 
 
 def test_get_size_list_treats_non_numeric_entries_as_zero() -> None:

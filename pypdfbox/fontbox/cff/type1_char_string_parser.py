@@ -35,12 +35,31 @@ _POP = 17
 # (Type1CharStringParser.java MAX_SUBR_NESTING).
 MAX_SUBR_NESTING = 106
 
+# PDFBOX-6356: limit for the total number of subroutine bytes parsed for a
+# single glyph. Subroutines that call each other repeatedly can otherwise cause
+# exponential work within the nesting limit
+# (Type1CharStringParser.java MAX_SUBR_BYTES).
+MAX_SUBR_BYTES = 1 << 20
+
+
+class _SubrByteCounter:
+    """Counts the subroutine bytes parsed for one glyph. It is created for
+    each call of :meth:`Type1CharStringParser.parse` because a parser
+    instance is shared by all glyphs of a font (upstream private class
+    ``SubrByteCounter``)."""
+
+    __slots__ = ("count",)
+
+    def __init__(self) -> None:
+        self.count = 0
+
 
 class Type1CharStringParser:
     """Mirrors upstream ``Type1CharStringParser``
     (Type1CharStringParser.java:37)."""
 
     MAX_SUBR_NESTING = MAX_SUBR_NESTING
+    MAX_SUBR_BYTES = MAX_SUBR_BYTES
 
     def __init__(self, font_name: str) -> None:
         # Upstream constructor: ``Type1CharStringParser(String fontName)``
@@ -57,7 +76,9 @@ class Type1CharStringParser:
         """Mirrors upstream ``parse(byte[], List<byte[]>, String)``
         (Type1CharStringParser.java:71)."""
         self._current_glyph = glyph_name
-        return self._parse(bytes(bytes_), list(subrs), [], 0)
+        return self._parse(
+            bytes(bytes_), list(subrs), [], 0, _SubrByteCounter()
+        )
 
     # ---------- internal walk ------------------------------------------------
     def _parse(
@@ -66,17 +87,23 @@ class Type1CharStringParser:
         subrs: list[bytes | bytearray],
         sequence: list[Any],
         subr_nesting: int = 0,
+        subr_byte_counter: _SubrByteCounter | None = None,
     ) -> list[Any]:
         """Mirrors upstream private ``parse`` recursion
         (Type1CharStringParser.java:77). ``subr_nesting`` is the current
-        subroutine call depth (PDFBOX-6308)."""
+        subroutine call depth (PDFBOX-6308); ``subr_byte_counter`` totals
+        the subroutine bytes parsed for the glyph (PDFBOX-6356)."""
+        if subr_byte_counter is None:
+            subr_byte_counter = _SubrByteCounter()
         i = 0
         n = len(data)
         while i < n:
             b0 = data[i]
             i += 1
             if b0 == _CALLSUBR:
-                self.process_call_subr(subrs, sequence, subr_nesting)
+                self.process_call_subr(
+                    subrs, sequence, subr_nesting, subr_byte_counter
+                )
             elif b0 == _TWO_BYTE and i < n and data[i] == _CALLOTHERSUBR:
                 # ``processCallOtherSubr`` expects to peek at the next byte
                 # then consume the two-byte sequence; we hand it the read
@@ -99,12 +126,18 @@ class Type1CharStringParser:
         subrs: list[bytes | bytearray],
         sequence: list[Any],
         subr_nesting: int = 0,
+        subr_byte_counter: _SubrByteCounter | None = None,
     ) -> None:
         """Mirrors upstream ``processCallSubr`` (Type1CharStringParser.java:108).
 
         PDFBOX-6308: a call that would nest deeper than
         :data:`MAX_SUBR_NESTING` raises ``OSError`` (upstream
-        ``IOException``) instead of recursing without bound."""
+        ``IOException``) instead of recursing without bound.
+
+        PDFBOX-6356: once the glyph's subroutines total more than
+        :data:`MAX_SUBR_BYTES` bytes, ``OSError`` is raised too."""
+        if subr_byte_counter is None:
+            subr_byte_counter = _SubrByteCounter()
         if not sequence:
             return
         obj = sequence.pop()
@@ -125,7 +158,21 @@ class Type1CharStringParser:
                 )
                 raise OSError(msg)
             subr_bytes = subrs[operand]
-            self._parse(bytes(subr_bytes), subrs, sequence, subr_nesting + 1)
+            subr_byte_counter.count += len(subr_bytes)
+            if subr_byte_counter.count > MAX_SUBR_BYTES:
+                msg = (
+                    f"Subroutines exceed the limit of {MAX_SUBR_BYTES} bytes "
+                    f"in glyph '{self._current_glyph}' of font "
+                    f"{self._font_name}"
+                )
+                raise OSError(msg)
+            self._parse(
+                bytes(subr_bytes),
+                subrs,
+                sequence,
+                subr_nesting + 1,
+                subr_byte_counter,
+            )
             if sequence:
                 last = sequence[-1]
                 if (
@@ -298,4 +345,4 @@ class Type1CharStringParser:
         raise ValueError(msg)
 
 
-__all__ = ["MAX_SUBR_NESTING", "Type1CharStringParser"]
+__all__ = ["MAX_SUBR_BYTES", "MAX_SUBR_NESTING", "Type1CharStringParser"]

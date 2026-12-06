@@ -115,6 +115,12 @@ def test_position_unread_bytes() -> None:
         assert view.get_position() == 7
         view.rewind(4)
         assert view.get_position() == 3
+        # PDFBOX-6321: rewinding before the start of the view is rejected.
+        with pytest.raises(
+            OSError,
+            match="Invalid rewind parameter 4 at position 3 would go before the beginning",
+        ):
+            view.rewind(4)
 
 
 def test_create_view() -> None:

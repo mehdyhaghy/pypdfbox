@@ -235,12 +235,13 @@ def test_put_new_substitution_entry_override_logs(caplog: object) -> None:
     Covered: line 361 (LOG.debug "is trying to override the oldValue").
     """
     out: dict[tuple[int, ...], int] = {}
-    GlyphSubstitutionDataExtractor.put_new_substitution_entry(out, 42, [1, 2])
+    extractor = GlyphSubstitutionDataExtractor()
+    extractor.put_new_substitution_entry(out, 42, [1, 2])
     with caplog.at_level(  # type: ignore[attr-defined]
         logging.DEBUG,
         logger="pypdfbox.fontbox.ttf.gsub.glyph_substitution_data_extractor",
     ):
-        GlyphSubstitutionDataExtractor.put_new_substitution_entry(out, 99, [1, 2])
+        extractor.put_new_substitution_entry(out, 99, [1, 2])
     assert out[(1, 2)] == 99
     assert any(
         "is trying to override the oldValue" in rec.message

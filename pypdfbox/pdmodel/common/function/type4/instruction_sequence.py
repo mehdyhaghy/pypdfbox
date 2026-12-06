@@ -26,6 +26,9 @@ class InstructionSequence:
 
     def __init__(self) -> None:
         self._instructions: list[object] = []
+        # number of instructions including those of nested procedures, -1 if
+        # not yet counted
+        self._instruction_count = -1
 
     def get_instructions(self) -> list[object]:
         """Return the underlying instruction list.
@@ -39,22 +42,27 @@ class InstructionSequence:
     def add_name(self, name: str) -> None:
         """Add a name (e.g. an operator)."""
         self._instructions.append(name)
+        self._instruction_count = -1
 
     def add_integer(self, value: int) -> None:
         """Add an int value."""
         self._instructions.append(value)
+        self._instruction_count = -1
 
     def add_real(self, value: float) -> None:
         """Add a real value."""
         self._instructions.append(value)
+        self._instruction_count = -1
 
     def add_boolean(self, value: bool) -> None:
         """Add a bool value."""
         self._instructions.append(value)
+        self._instruction_count = -1
 
     def add_proc(self, child: InstructionSequence) -> None:
         """Add a proc (sub-sequence of instructions)."""
         self._instructions.append(child)
+        self._instruction_count = -1
 
     def execute(self, context: ExecutionContext) -> None:
         """Execute the instruction sequence.
@@ -66,24 +74,50 @@ class InstructionSequence:
         executed in turn (this lets a procedure value be called by
         simply leaving it on top).
         """
-        stack = context.get_stack()
-        for instruction in self._instructions:
-            if isinstance(instruction, str):
-                cmd = context.get_operators().get_operator(instruction)
-                if cmd is not None:
-                    cmd.execute(context)
+        try:
+            context.enter_sequence(self)
+            stack = context.get_stack()
+            for instruction in self._instructions:
+                if isinstance(instruction, str):
+                    cmd = context.get_operators().get_operator(instruction)
+                    if cmd is not None:
+                        cmd.execute(context)
+                    else:
+                        raise NotImplementedError(
+                            f"Unknown operator or name: {instruction}"
+                        )
                 else:
-                    raise NotImplementedError(
-                        f"Unknown operator or name: {instruction}"
-                    )
-            else:
-                stack.append(instruction)
+                    stack.append(instruction)
+                context.instruction_executed()
 
-        # Handles top-level procs that simply need to be executed.
-        while stack and isinstance(stack[-1], InstructionSequence):
-            nested = stack.pop()
-            assert isinstance(nested, InstructionSequence)
-            nested.execute(context)
+            # Handles top-level procs that simply need to be executed.
+            while stack and isinstance(stack[-1], InstructionSequence):
+                nested = stack.pop()
+                assert isinstance(nested, InstructionSequence)
+                nested.execute(context)
+        finally:
+            context.leave_sequence()
+
+    def get_instruction_count(self) -> int:
+        """Return the number of instructions of this sequence, including
+        those of nested procedures.
+
+        Mirrors upstream ``getInstructionCount()`` (PDFBOX-6362). Counted
+        without recursion, as the nesting depth of the procedures isn't
+        limited when parsing.
+        """
+        if self._instruction_count >= 0:
+            return self._instruction_count
+        count = 0
+        sequences: list[InstructionSequence] = [self]
+        while sequences:
+            sequence_instructions = sequences.pop()._instructions
+            count += len(sequence_instructions)
+            for o in sequence_instructions:
+                if isinstance(o, InstructionSequence):
+                    sequences.append(o)
+        self._instruction_count = count
+        return count
 
 
 __all__ = ["InstructionSequence"]

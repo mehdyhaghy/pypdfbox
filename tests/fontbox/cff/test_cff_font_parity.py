@@ -126,15 +126,27 @@ def test_get_property_known_keys(cff_font: CFFFont) -> None:
 def test_get_glyph_widths_batch_matches_get_width(cff_font: CFFFont) -> None:
     widths = cff_font.get_glyph_widths()
     assert isinstance(widths, dict)
-    # Glyphs over the PDFBOX-6308 subroutine limit (STIXGeneral's shade
-    # glyphs make ~225 calls) are left out; every other glyph is present.
+    # Glyphs over the PDFBOX-6308 / PDFBOX-6356 subroutine limits are left
+    # out; every other glyph is present.
     for name in cff_font.get_charset():
         if name not in widths:
-            with pytest.raises(OSError, match="nested more than 150"):
+            with pytest.raises(OSError, match="Subroutines"):
                 cff_font.get_width(name)
     # Every value is a float; widths cache should agree with single-glyph lookup.
     sample = next(iter(widths))
     assert widths[sample] == cff_font.get_width(sample)
+
+
+def test_shade_glyphs_draw_with_depth_based_nesting(cff_font: CFFFont) -> None:
+    # STIXGeneral's shade glyphs make ~225 sequential subroutine calls at a
+    # shallow depth. Upstream 1c2711cfcb decrements the nesting level once a
+    # subroutine finishes, so they are no longer rejected by PDFBOX-6308.
+    if "uni2591" not in cff_font.get_charset():
+        pytest.skip("font has no shade glyphs")
+    for name in ("uni2591", "uni2592", "uni2593"):
+        assert len(cff_font.get_path(name)) > 100
+        assert cff_font.get_width(name) > 0
+        assert name in cff_font.get_glyph_widths()
 
 
 def test_empty_cff_font_accessors_are_safe() -> None:

@@ -494,3 +494,36 @@ def test_to_cid_zero_at_shortest_length_stops_the_length_probing() -> None:
     assert cmap.to_cid_with_length(0x41, 1) == 0
     assert cmap.to_cid_with_length(0x41, 2) == 700
     assert cmap.to_cid(0x41) == 0
+
+
+# Translated from testHugeBfrange (PDFBOX-6368).
+def test_huge_bfrange() -> None:
+    """A single bfrange entry must not span more than 65536 codes, otherwise
+    an entry spanning the whole 4-byte code space would create billions of
+    mappings."""
+    cmap = _parser().parse(b"1 beginbfrange\n<00000000> <0001ffff> <00000041>\nendbfrange")
+    assert cmap.to_unicode_bytes(bytes([0, 0, 0, 0])) is not None
+    assert cmap.to_unicode_bytes(bytes([0, 0, 0xFF, 0xFF])) is not None
+    assert cmap.to_unicode_bytes(bytes([0, 1, 0, 0])) is None
+
+
+# Translated from testManyLargeBfranges (PDFBOX-6368).
+def test_many_large_bfranges() -> None:
+    """Many large bfrange entries must not add up to an unlimited number of
+    mappings."""
+    data = "5 beginbfrange\n"
+    for i in range(5):
+        data += f"<000{i}0000> <000{i}ffff> <0000>\n"
+    data += "endbfrange"
+    cmap = _parser().parse(data.encode("ascii"))
+    assert cmap.to_unicode_bytes(bytes([0, 3, 0xFF, 0xFF])) is not None
+    assert cmap.to_unicode_bytes(bytes([0, 4, 0, 0])) is None
+
+
+# Translated from testBfrangeSingleByteDestinationOverflow (PDFBOX-6368).
+def test_bfrange_single_byte_destination_overflow() -> None:
+    """A single byte destination must end the bfrange entry when it
+    overflows instead of starting again at 0."""
+    cmap = _parser().parse(b"1 beginbfrange\n<00> <ff> <f0>\nendbfrange")
+    assert cmap.to_unicode_bytes(bytes([0x0F])) is not None
+    assert cmap.to_unicode_bytes(bytes([0x10])) is None

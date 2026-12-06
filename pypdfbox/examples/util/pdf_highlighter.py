@@ -72,7 +72,9 @@ class PDFHighlighter(PDFTextStripper):
         if "a" in page:
             page = re.sub(r"a\d{1,3}", ".", page)
         for searched_word in self._searched_words:
-            for match in re.finditer(searched_word, page, flags=re.IGNORECASE):
+            # the words are plain text, not regular expressions (PDFBOX-6363)
+            pattern = re.compile(re.escape(searched_word), re.IGNORECASE)
+            for match in pattern.finditer(page):
                 begin = match.start()
                 end = match.end()
                 page_no = (

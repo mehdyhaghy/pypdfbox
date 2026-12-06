@@ -100,6 +100,9 @@ _TAIL_SCAN_BYTES: int = 4096
 # captures nearly all repeat hits while bounding retained decoded bytes.
 _OBJSTM_CACHE_MAX: int = 16
 
+# Marks an ObjStm absent from ``PDFParser._objstm_members`` (not read yet).
+_OBJSTM_UNREAD: Any = object()
+
 # Minimum bytes kept buffered past an xref offset when checking its object
 # header (see :meth:`PDFParser._find_object_keys`). Comfortably larger than
 # any real header (``999999 65535 obj`` is 18 bytes); anything the buffered
@@ -359,6 +362,14 @@ class PDFParser:
         # stream reuse it instead of building a reader + ``COSParser`` per
         # member; ``busy`` hands a re-entrant resolve a fresh pair.
         self._objstm_member_parser: list[Any] | None = None
+        # Object numbers of every ObjStm read so far, kept for the parser's
+        # lifetime (``None`` once its header could not be read). Mirrors
+        # upstream ``COSParser.decompressedObjects`` (PDFBOX-6388): each
+        # object stream is read only once, so a member the xref assigns to a
+        # stream that does not hold it (an xref stream may list a huge number
+        # of those) resolves to null without decoding the stream again, even
+        # after the decoded bytes left the LRU cache above.
+        self._objstm_members: dict[int, frozenset[int] | None] = {}
         # List the body fast path of ``_fast_load_indirect_object`` appends
         # the update states of the containers it builds to, or ``None``; set
         # by ``_offset_loader`` while it loads an object.
@@ -2919,6 +2930,14 @@ class PDFParser:
         of a plain ``COSDocument``, which is linked when it is pooled, so
         the walk would skip it."""
         assert self._document is not None
+        # Upstream ``parseObjectStreamObject`` (PDFBOX-6388): an object stream
+        # that was already read is not read again for an object it does not
+        # hold, and one whose read failed is not retried (nor logged again).
+        members = self._objstm_members.get(objstm_obj_num, _OBJSTM_UNREAD)
+        if members is not _OBJSTM_UNREAD and (
+            members is None or obj._object_number not in members
+        ):
+            return None
         objstm = self._document._get_object_from_pool_by_number(objstm_obj_num, 0)
         objstm_body = objstm.get_object()
         if not isinstance(objstm_body, COSStream):
@@ -2941,13 +2960,17 @@ class PDFParser:
             # member resolves from the LRU cache — every member of the
             # stream needs the same ``(decoded, pairs, first)`` triple, and
             # recomputing it per member made resolution quadratic in the
-            # stream's /N. Parse failures are deliberately NOT cached so
-            # lenient-mode logging fires per member exactly as before.
+            # stream's /N. A failed read is recorded in ``_objstm_members``
+            # so the stream is not read (or logged) again (PDFBOX-6388).
             cached = self._objstm_offsets_cache.get(objstm_obj_num)
             if cached is None:
-                decoded, pairs, first = _read_object_stream_offsets(
-                    objstm_body, objstm_obj_num
-                )
+                try:
+                    decoded, pairs, first = _read_object_stream_offsets(
+                        objstm_body, objstm_obj_num
+                    )
+                except PDFParseError:
+                    self._objstm_members[objstm_obj_num] = None
+                    raise
                 # Prebuild the stored-number -> header-pair index once so
                 # every subsequent member resolves in O(1) rather than
                 # rescanning all N pairs (the linear scan below made
@@ -2958,6 +2981,7 @@ class PDFParser:
                         (pair_index, off)
                     )
                 cached = (decoded, pairs, first, num_index)
+                self._objstm_members[objstm_obj_num] = frozenset(num_index)
                 self._objstm_offsets_cache[objstm_obj_num] = cached
                 if len(self._objstm_offsets_cache) > _OBJSTM_CACHE_MAX:
                     self._objstm_offsets_cache.popitem(last=False)

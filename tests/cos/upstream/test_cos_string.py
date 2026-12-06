@@ -68,6 +68,9 @@ def test_get_string() -> None:
     line_feed_string = COSString(test_str)
     assert line_feed_string.get_string() == test_str
 
+    fourty_two = COSString.parse_hex(" 3432 ")
+    assert fourty_two.get_string() == "42"
+
 
 def test_get_bytes() -> None:
     esc_char_string = "( test#some) escaped< \\chars>!~1239857 "

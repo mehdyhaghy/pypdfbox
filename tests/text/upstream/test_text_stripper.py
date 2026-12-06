@@ -644,3 +644,46 @@ def test_bead_with_crop_box_and_rotation(rotation: int) -> None:
         assert local_stripper.get_text(doc) == "[BEFORE][IN][AFTER]\n"
     finally:
         doc.close()
+
+
+def test_fewer_beads_than_previous_page() -> None:
+    """PDFBOX-6346: a page with fewer beads than the previous page must not
+    keep the previous page's article lists."""
+    doc = PDDocument()
+    try:
+        page1 = PDPage()
+        cs = PDPageContentStream(doc, page1)
+        try:
+            font = _helvetica()
+            cs.begin_text()
+            cs.set_font(font, 12)
+            cs.new_line_at_offset(50, 700)
+            cs.show_text("one")
+            cs.end_text()
+            cs.begin_text()
+            cs.set_font(font, 12)
+            cs.new_line_at_offset(350, 300)
+            cs.show_text("two")
+            cs.end_text()
+        finally:
+            cs.close()
+        # upstream PDRectangle(x, y, width, height); ours takes the corners
+        bead1 = PDThreadBead()
+        bead1.set_rectangle(PDRectangle(40, 650, 240, 750))
+        bead2 = PDThreadBead()
+        bead2.set_rectangle(PDRectangle(340, 250, 540, 350))
+        page1.set_thread_beads([bead1, bead2])
+        doc.add_page(page1)
+        # no beads
+        doc.add_page(_create_page_with_text(doc, "three"))
+
+        local_stripper = PDFTextStripper()
+        local_stripper.set_line_separator("\n")
+        local_stripper.set_page_end("\n")
+        local_stripper.set_article_start("[")
+        local_stripper.set_article_end("]")
+        # page 1 has 5 articles (before, between and after the beads, and
+        # one for each bead), page 2 has only one
+        assert local_stripper.get_text(doc) == "[][one][][two][]\n[three]\n"
+    finally:
+        doc.close()

@@ -94,10 +94,19 @@ class PDType3Font(PDSimpleFont):
         return self._get_char_proc_by_name(key)
 
     def _get_char_proc_by_name(self, name: str) -> COSStream | None:
+        """Upstream private ``getType3Stream``: the ``/CharProcs`` stream for
+        ``name``, retried with the name's ISO-8859-1 bytes (PDFBOX-6360) so a
+        glyph name read from non-UTF-8 name bytes still finds its proc."""
         char_procs = self.get_char_procs()
         if char_procs is None:
             return None
         entry = char_procs.get_dictionary_object(COSName.get_pdf_name(name))
+        if not isinstance(entry, COSStream):
+            # PDFBOX-6360: try different encoding. Java's
+            # ``getBytes(ISO_8859_1)`` writes ``?`` for unmappable chars.
+            entry = char_procs.get_dictionary_object(
+                COSName.get_pdf_name(name.encode("latin-1", errors="replace"))
+            )
         return entry if isinstance(entry, COSStream) else None
 
     def _get_char_proc_by_code(self, code: int) -> PDType3CharProc | None:

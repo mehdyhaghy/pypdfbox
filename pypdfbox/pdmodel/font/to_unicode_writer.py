@@ -203,11 +203,12 @@ class ToUnicodeWriter:
             return False
         prev_code = ord(prev[0]) if len(prev) >= 1 else 0
         next_code = ord(next_text[0]) if len(next_text) >= 1 else 0
-        # Mirror upstream: must be sequential AND the previous string
-        # must be a single code point (no surrogate pair).
+        # Mirror upstream: must be sequential AND both strings must be a
+        # single code point (PDFBOX-6321 added the check on ``next``).
         return (
             ToUnicodeWriter.allow_code_range(prev_code, next_code)
             and len(prev) == 1
+            and len(next_text) == 1
         )
 
 

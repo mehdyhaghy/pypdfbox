@@ -1060,6 +1060,11 @@ class PDFRenderer(PDFStreamEngine):
     # Class-level default so helpers driven on a bare instance (tests that
     # bypass ``__init__``) still see the page-level initial matrix.
     _pattern_base_ctm: _Matrix = _IDENTITY
+    # Type 3 charprocs being run (nested glyphs included); with
+    # ``_form_x_object_depth`` this is the upstream ``getLevel()`` that the
+    # renderer's own Do / Type 3 paths don't bump (PDFBOX-6361).
+    _type3_glyph_depth: int = 0
+    _form_x_object_depth: int = 0
 
     def __init__(self, document: PDDocument) -> None:
         super().__init__()
@@ -8334,6 +8339,12 @@ class PDFRenderer(PDFStreamEngine):
         self._draw = aggdraw.Draw(self._image)
         self._draw.setantialias(True)
 
+    def _get_nesting_level(self) -> int:
+        """Upstream ``getLevel()`` for the PDFBOX-6361 nested-operator
+        limit: the renderer counts form ``Do`` and Type 3 glyph nesting with
+        its own counters instead of :meth:`increase_level`."""
+        return self._level + self._form_x_object_depth + self._type3_glyph_depth
+
     def _process_form_bytes(self, data: bytes) -> None:
         """Internal: feed a Form XObject's content-stream bytes through
         the same dispatch loop ``process_page`` uses.
@@ -10993,11 +11004,18 @@ class PDFRenderer(PDFStreamEngine):
             # colour op immediately after ``d1`` is already suppressed.
             prev_ignore_color = self._type3_ignore_color
             self._type3_ignore_color = _first_operator_is_d1(data)
+            # Upstream ``showType3Glyph`` raises the level around the glyph
+            # and skips it above 50 (PDFBOX-6266); the level also drives the
+            # PDFBOX-6361 nested-operator limit.
+            self._type3_glyph_depth += 1
             try:
-                if data:
+                if self._get_nesting_level() > 50:
+                    _log.error("recursion is too deep, skipping Type3 glyph")
+                elif data:
                     with contextlib.suppress(Exception):
                         self._process_form_bytes(data)
             finally:
+                self._type3_glyph_depth -= 1
                 self._type3_ignore_color = prev_ignore_color
         finally:
             self._resources = prev_resources

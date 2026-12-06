@@ -728,36 +728,25 @@ def format_page(
     if text is None:
         return None
 
-    # ``charactersByArticle``: one slot, or the last of the bead slots.
-    slot_count = max(1, s._article_slot_count)
-    s._article_slot_count = slot_count
+    # ``charactersByArticle``: a page without beads has exactly one slot
+    # (upstream trims the reused list to the page's need, PDFBOX-6346).
+    s._article_slot_count = 1
     keep_l = keep.tolist() if src is None else src[keep].tolist()
-    slots: list[list[int]] = [[] for _ in range(slot_count)]
-    slots[slot_count - 1 if s._should_separate_by_beads else 0] = keep_l
+    slots: list[list[int]] = [keep_l]
     s._set_lazy_articles(LazyArticles(cols, objects, slots))
     return text
 
 
 def _write_page(s, seq, pieces, ids, first_of, gx, gy, gw, gh, gws, gnw, grp_of, group_info):
-    """``PDFTextStripper._write_articles`` for one non-empty article (the
-    others empty) over the glyph columns ``seq``."""
+    """``PDFTextStripper._write_articles`` for the page's single article
+    over the glyph columns ``seq``."""
     from .pdf_text_stripper import _F32_TENTH
 
-    slot_count = max(1, s._article_slot_count)
+    # A page without beads has exactly one article slot (PDFBOX-6346), so
+    # there are no empty articles to write around it.
     chunks: list[str] = []
     sink = chunks.append
     m = len(seq)
-
-    def write_empty_articles(count: int) -> None:
-        for _ in range(count):
-            if s._article_start:
-                s.write_article_start(sink)
-            if s._article_end:
-                s.write_article_end(sink)
-
-    # Empty slots before the glyph slot.
-    glyph_slot = slot_count - 1 if s._should_separate_by_beads else 0
-    write_empty_articles(glyph_slot)
     if s._article_start:
         s.write_article_start(sink)
     if m:
@@ -850,7 +839,6 @@ def _write_page(s, seq, pieces, ids, first_of, gx, gy, gw, gh, gws, gnw, grp_of,
         s.write_paragraph_end(sink)
     if s._article_end:
         s.write_article_end(sink)
-    write_empty_articles(slot_count - 1 - glyph_slot)
     return "".join(chunks)
 
 

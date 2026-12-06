@@ -35,6 +35,12 @@ from .word_with_text_positions import WordWithTextPositions
 
 _log = logging.getLogger(__name__)
 
+# PDFBOX-6361 (upstream ``PDFStreamEngine``): the operators executed per page
+# in streams nested deeper than a form called from the page are limited in
+# proportion to the operators executed above them.
+_MIN_NESTED_OPERATORS = 10_000_000
+_NESTED_OPERATORS_PER_OPERATOR = 100
+
 # Unicode bidi-mirroring map for L4 — pairs are derived from
 # ``unicodedata.mirrored`` at module load time. The PDFBox upstream
 # parses ``BidiMirroring.txt`` from its bundled resources; we use the
@@ -958,8 +964,8 @@ class PDFTextStripper:
         self._rendering_scale_cache: dict[tuple[float, ...], tuple[float, float]] = {}
         # ``_plain_glyph_step`` memos keyed by their run-invariant inputs.
         self._plain_step_memo: dict[bytes, tuple[dict, dict]] = {}
-        # Size upstream's reused ``charactersByArticle`` list has reached in
-        # the current walk (see ``_assign_articles``).
+        # Size of upstream's ``charactersByArticle`` list for the current
+        # page (see ``_assign_articles``).
         self._article_slot_count: int = 0
         self._active_cmap: CMap | None = None
         self._active_font: PDFont | None = None
@@ -973,6 +979,13 @@ class PDFTextStripper:
         # Form-XObject recursion depth guard, matching the upstream
         # ``DrawObject`` cap of 50 nested forms.
         self._form_level: int = 0
+        # PDFBOX-6361 per-page operator counters: ``_operator_counter[0]``
+        # counts the operators of the page and of the forms it calls (level
+        # <= 1), shared with the parser's raw walk; deeper ones are counted
+        # by :meth:`_count_nested_operator`.
+        self._operator_counter: list[int] = [0]
+        self._nested_operator_count: int = 0
+        self._nested_operator_limit_reached: bool = False
         # Per-glyph advance for the active font in user-space units (i.e.
         # already multiplied by ``font_size`` and divided by 1000). When
         # ``None`` we fall back to the legacy 0.5-em estimate so unknown
@@ -1754,6 +1767,8 @@ class PDFTextStripper:
         state = _TextState()
         state.ctm = self._initial_ctm()
         self._fast_show = self._stock_show_hooks()
+        self._reset_nested_operator_limit()
+        counter = self._operator_counter
 
         with RandomAccessReadBuffer(body) as src:
             parser = PDFStreamParser(src)
@@ -1762,6 +1777,7 @@ class PDFTextStripper:
                 return positions
             for token in parser.tokens():
                 if isinstance(token, Operator):
+                    counter[0] += 1
                     self._dispatch(token.get_name(), operands, state, positions)
                     operands = []
                 else:
@@ -1781,11 +1797,53 @@ class PDFTextStripper:
                 return False
         return True
 
+    def _reset_nested_operator_limit(self) -> None:
+        """Reset the PDFBOX-6361 operator counters, as upstream
+        ``PDFStreamEngine.initPage`` does for each page."""
+        self._operator_counter = [0]
+        self._nested_operator_count = 0
+        self._nested_operator_limit_reached = False
+
+    def _count_nested_operator(self) -> bool:
+        """Count an operator of a stream nested deeper than level 1 (a form
+        in a form); ``False`` once the PDFBOX-6361 limit is exceeded, i.e.
+        the rest of the nested streams on this page is skipped."""
+        if self._nested_operator_limit_reached:
+            return False
+        self._nested_operator_count += 1
+        operator_count = self._operator_counter[0]
+        if self._nested_operator_count > max(
+            _MIN_NESTED_OPERATORS, _NESTED_OPERATORS_PER_OPERATOR * operator_count
+        ):
+            self._nested_operator_limit_reached = True
+            _log.error(
+                "too many operators in nested streams on this page, skipping the "
+                "remaining nested streams (%d operators, %d operators in nested "
+                "streams)",
+                operator_count,
+                self._nested_operator_count - 1,
+            )
+            return False
+        return True
+
+    def _nested_raw_operations(
+        self, parser: PDFStreamParser
+    ) -> Iterable[tuple[str, list[object]]]:
+        """The raw operations :meth:`_walk_raw` reads in a stream nested
+        deeper than level 1: every operator is counted against the
+        PDFBOX-6361 limit, and the walk ends when it is exceeded."""
+        for op, operands in parser._raw_operations():
+            if not self._count_nested_operator():
+                return
+            if op in _RAW_WANTED:
+                yield op, operands
+
     def _walk_raw(
         self,
         parser: PDFStreamParser,
         state: _TextState,
         positions: list[TextPosition],
+        level: int = 0,
     ) -> None:
         """The token loop and :meth:`_dispatch` over the raw operands of
         ``PDFStreamParser._raw_operations`` (Python numbers and bytes in
@@ -1803,7 +1861,14 @@ class PDFTextStripper:
         dispatch = self._dispatch
         show_fast = self._show_fast
         raw_float = _raw_float
-        for op, operands in parser._raw_operations(_RAW_WANTED):
+        # ``level`` is the PDFBOX-6361 nesting level of the stream: 0 for the
+        # page, 1 for a form it calls, and so on.
+        operations = (
+            parser._raw_operations(_RAW_WANTED, self._operator_counter)
+            if level <= 1
+            else self._nested_raw_operations(parser)
+        )
+        for op, operands in operations:
             if op == "Td":
                 if not state.in_text_object:
                     continue
@@ -2265,14 +2330,24 @@ class PDFTextStripper:
         form_state.in_text_object = state.in_text_object
         form_state.ctm = form_ctm
         try:
+            level = self._form_level
+            if level > 1 and self._nested_operator_limit_reached:
+                # PDFBOX-6361: limit reached and already logged, skip the
+                # stream without parsing it
+                return
             with RandomAccessReadBuffer(body) as src:
                 parser = PDFStreamParser(src)
                 if raw and self._fast_show and self._raw_operands_ok():
-                    self._walk_raw(parser, form_state, positions)
+                    self._walk_raw(parser, form_state, positions, level)
                     return
+                counter = self._operator_counter
                 form_operands: list[COSBase] = []
                 for token in parser.tokens():
                     if isinstance(token, Operator):
+                        if level <= 1:
+                            counter[0] += 1
+                        elif not self._count_nested_operator():
+                            return
                         dispatch(token.get_name(), form_operands, form_state, positions)
                         form_operands = []
                     else:
@@ -5914,16 +5989,15 @@ class PDFTextStripper:
         """Upstream's ``charactersByArticle`` for the page: one slot without
         bead separation, ``2 * N + 1`` slots for ``N`` beads otherwise.
 
-        Upstream reuses the list from page to page and only clears it, so a
-        page never has fewer slots than an earlier page of the same walk had
-        (the slots past this page's need stay empty, and glyphs outside every
-        bead go to the last one); ``reset_engine`` starts over.
+        Upstream reuses the list from page to page but, since PDFBOX-6346,
+        trims it to this page's need, so a page with fewer beads than an
+        earlier one no longer inherits extra empty articles.
         """
         rects: list[tuple[float, float, float, float] | None] = []
         if self._should_separate_by_beads and self._active_page is not None:
             rects = self._bead_rectangles_java(self._active_page)
         sections = 1 + 2 * len(rects)
-        slot_count = max(sections, self._article_slot_count)
+        slot_count = sections
         self._article_slot_count = slot_count
         if not self._should_separate_by_beads:
             slots: list[list[TextPosition]] = [[] for _ in range(slot_count)]
@@ -6102,10 +6176,9 @@ class PDFTextStripper:
           entirely (upstream guards the whole block with
           ``this.actualText == null``): they are always shown and are never
           recorded in the map.
-        - An empty decoded text mirrors Java float arithmetic: with a
-          positive width, ``width / 0`` is ``+Infinity`` — any earlier
-          empty-text run on the page suppresses; with width 0 the tolerance
-          is ``NaN`` and nothing ever matches (the run is always shown).
+        - A run with an empty decoded text is always shown and never
+          recorded: upstream's ``OverlappingTextFilter.accept`` (PDFBOX-6353)
+          has no text to compare and would otherwise divide by zero.
 
         Coordinates and width are upstream's page-rotation-adjusted
         ``getX()`` / ``getY()`` / ``getWidth()`` (see :data:`_GEOMETRY_FIELDS`),
@@ -6134,8 +6207,8 @@ class PDFTextStripper:
         #                    most 2x2 probes);
         #   * ``grid``     — ``{cx * _GRID_ROW + cy: [x0, y0, x1, y1, ...]}``
         #                    cell buckets (flat, so no per-origin tuple);
-        #   * ``overflow`` — origins that predate a grid cell (empty-text
-        #                    buckets, whose tolerance is always inf/NaN) or
+        #   * ``overflow`` — origins that predate a grid cell (a bucket
+        #                    whose tolerance is non-finite or zero) or
         #                    carry a non-finite coordinate; always scanned so
         #                    the result stays exact for those edge cases.
         seen: dict[str, list] = {}
@@ -6153,10 +6226,10 @@ class PDFTextStripper:
         # non-finite ``v``: the cases the grid cannot index.
         not_indexable = (ZeroDivisionError, OverflowError, ValueError)
         for pos in positions:
-            if pos.in_actual_text_span:
+            text = pos.text
+            if pos.in_actual_text_span or not text:
                 append(pos)
                 continue
-            text = pos.text
             try:
                 geometry = pos._java_geometry or _java_geometry(pos)
             except AttributeError:
@@ -6170,19 +6243,13 @@ class PDFTextStripper:
             if fast and bucket is not None and width == bucket[3]:
                 tol = bucket[4]
             else:
-                # Java: text.getWidth() / textCharacter.length() / 3.0f —
-                # float division, so length 0 yields +Infinity (or NaN for a
-                # zero width, which never matches). A non-finite value packs
-                # as is.
-                char_count = len(text)
-                if char_count:
-                    tol = width / char_count / 3.0
-                    try:
-                        tol = unpack1(pack1(tol))[0]
-                    except OverflowError:
-                        tol = f32(tol)
-                else:
-                    tol = _fdiv(_fdiv(width, 0.0), 3.0)
+                # Java: text.getWidth() / textCharacter.length() / 3.0f; the
+                # text is never empty here. A non-finite value packs as is.
+                tol = width / len(text) / 3.0
+                try:
+                    tol = unpack1(pack1(tol))[0]
+                except OverflowError:
+                    tol = f32(tol)
                 if bucket is not None:
                     bucket[3] = width
                     bucket[4] = tol

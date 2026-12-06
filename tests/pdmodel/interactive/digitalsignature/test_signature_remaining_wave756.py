@@ -14,24 +14,26 @@ from pypdfbox.pdmodel.interactive.digitalsignature.pkcs7_signature import (
 )
 
 
-def test_seed_value_sub_filter_returns_none_for_malformed_name_array() -> None:
+def test_seed_value_sub_filter_skips_non_name_entries() -> None:
     seed = PDSeedValue()
     seed.get_cos_object().set_item(
         "SubFilter",
         COSArray([COSString("adbe.pkcs7.detached")]),
     )
 
-    assert seed.get_sub_filter() is None
+    # PDFBOX-6321: non-name entries are skipped.
+    assert seed.get_sub_filter() == []
 
 
-def test_seed_value_reasons_returns_none_for_malformed_string_array() -> None:
+def test_seed_value_reasons_skips_non_string_entries() -> None:
     seed = PDSeedValue()
     seed.get_cos_object().set_item(
         "Reasons",
         COSArray([COSName.get_pdf_name("NotText")]),
     )
 
-    assert seed.get_reasons() is None
+    # PDFBOX-6321: non-string entries are skipped.
+    assert seed.get_reasons() == []
 
 
 def test_seed_value_set_legal_attestation_none_removes_entry() -> None:
@@ -44,14 +46,14 @@ def test_seed_value_set_legal_attestation_none_removes_entry() -> None:
     assert seed.has_legal_attestation() is False
 
 
-def test_signature_lock_fields_returns_none_for_malformed_array() -> None:
+def test_signature_lock_fields_skips_non_string_entries() -> None:
     lock = PDSignatureLock()
     lock.get_cos_object().set_item(
         "Fields",
         COSArray([COSName.get_pdf_name("Signature1")]),
     )
 
-    assert lock.get_fields() is None
+    assert lock.get_fields() == []
 
 
 def test_signature_lock_get_p_returns_none_for_non_integer() -> None:

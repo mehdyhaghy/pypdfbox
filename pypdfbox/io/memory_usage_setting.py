@@ -56,6 +56,13 @@ class MemoryUsageSetting:
         max_main_memory_bytes: int,
         max_storage_bytes: int = UNLIMITED,
     ) -> MemoryUsageSetting:
+        # PDFBOX-6387: as the javadoc says, an unrestricted main memory
+        # means main memory only and a zero budget means temp file only
+        # (upstream calls the no-arg factories, dropping max_storage_bytes).
+        if max_main_memory_bytes == UNLIMITED:
+            return cls.setup_main_memory_only()
+        if max_main_memory_bytes == 0:
+            return cls.setup_temp_file_only()
         if max_main_memory_bytes < 0:
             raise ValueError("max_main_memory_bytes must be >= 0 in mixed mode")
         cls._validate_limit(max_storage_bytes, "max_storage_bytes")

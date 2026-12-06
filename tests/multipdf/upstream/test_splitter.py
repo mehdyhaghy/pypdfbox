@@ -126,3 +126,75 @@ def test_splitter_can_be_reused() -> None:
             for dst_doc in split:
                 assert dst_doc.get_number_of_pages() == 1
                 dst_doc.close()
+
+
+def _create_structure_element(type_name, page, kids):  # type: ignore[no-untyped-def]
+    from pypdfbox.cos import COSDictionary, COSName
+
+    element = COSDictionary()
+    element.set_item(COSName.TYPE, COSName.get_pdf_name("StructElem"))
+    element.set_item(COSName.get_pdf_name("S"), type_name)
+    if page is not None:
+        element.set_item(COSName.get_pdf_name("Pg"), page)
+    element.set_item(COSName.get_pdf_name("K"), kids)
+    return element
+
+
+def _split_shared_structure(levels: int) -> None:
+    from pypdfbox.cos import COSArray, COSInteger, COSName
+    from pypdfbox.pdmodel.documentinterchange.logicalstructure.pd_structure_tree_root import (
+        PDStructureTreeRoot,
+    )
+
+    with PDDocument() as doc:
+        page1 = PDPage()
+        page2 = PDPage()
+        doc.add_page(page1)
+        doc.add_page(page2)
+
+        array = COSArray()
+        array.add(_create_structure_element(COSName.P, page1, COSInteger.ZERO))
+        for _ in range(levels):
+            parent = COSArray()
+            parent.add(array)
+            parent.add(array)
+            array = parent
+
+        element = _create_structure_element(COSName.P, page2, COSInteger.ZERO)
+        for _ in range(levels):
+            kids = COSArray()
+            kids.add(element)
+            kids.add(element)
+            element = _create_structure_element(
+                COSName.get_pdf_name("Div"), None, kids
+            )
+
+        k = COSArray()
+        k.add(array)
+        k.add(element)
+        structure_tree_root = PDStructureTreeRoot()
+        structure_tree_root.set_k(k)
+        doc.get_document_catalog().set_structure_tree_root(structure_tree_root)
+
+        split_result = Splitter().split(doc)
+        assert len(split_result) == 2
+        for split_doc in split_result:
+            split_doc.close()
+
+
+def test_split_with_shared_structure_elements(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Translation of upstream ``testSplitWithSharedStructureElements``
+    (PDFBOX-6391). Upstream bounds the allocated bytes; here the number of
+    clone calls is bounded instead: 18 levels of shared arrays and
+    structure elements are 2**18 paths, but each shared node is cloned only
+    once per destination document."""
+    calls = [0]
+    original = Splitter._k_create_clone
+
+    def counting(self, *args):  # type: ignore[no-untyped-def]
+        calls[0] += 1
+        return original(self, *args)
+
+    monkeypatch.setattr(Splitter, "_k_create_clone", counting)
+    _split_shared_structure(18)
+    assert calls[0] < 1000, calls[0]

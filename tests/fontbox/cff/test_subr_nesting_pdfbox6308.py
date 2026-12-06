@@ -54,15 +54,12 @@ def test_type2_error_message_names_font() -> None:
         Type2CharStringParser("F").parse(loop, [], [loop], "g")
 
 
-def test_type2_counter_is_cumulative_like_upstream() -> None:
-    # Upstream increments GlyphData.subrNesting per call and never
-    # decrements it, so 151 sequential calls in one glyph exceed the limit.
+def test_type2_nesting_is_depth_not_call_count() -> None:
+    # Upstream 1c2711cfcb decrements GlyphData.subrNesting once a subroutine
+    # finishes, so sequential calls in one glyph stay at depth 1.
     subr = bytes([NUMBER_100, RETURN])
-    ok = bytes([T2_SUBR_0, CALLSUBR] * 150 + [ENDCHAR])
-    assert Type2CharStringParser("F").parse(ok, [], [subr], "g").count(100) == 150
-    too_many = bytes([T2_SUBR_0, CALLSUBR] * 151 + [ENDCHAR])
-    with pytest.raises(OSError):
-        Type2CharStringParser("F").parse(too_many, [], [subr], "g")
+    program = bytes([T2_SUBR_0, CALLSUBR] * 400 + [ENDCHAR])
+    assert Type2CharStringParser("F").parse(program, [], [subr], "g").count(100) == 400
 
 
 def test_type2_counter_resets_per_parse() -> None:

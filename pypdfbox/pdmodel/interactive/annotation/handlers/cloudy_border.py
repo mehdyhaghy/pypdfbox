@@ -11,6 +11,10 @@ _ANGLE_90_DEG: float = math.pi / 2
 _ANGLE_34_DEG: float = math.radians(34)
 _ANGLE_30_DEG: float = math.radians(30)
 _ANGLE_12_DEG: float = math.radians(12)
+# PDFBOX-6386: the number of curls grows with the size of the annotation,
+# which comes from the document. Annotations of the maximum page size need
+# about 7000 curls, larger ones get a plain border.
+_MAX_CURLS: int = 10000
 
 
 class CloudyBorder:
@@ -30,6 +34,7 @@ class CloudyBorder:
     ANGLE_34_DEG: float = _ANGLE_34_DEG
     ANGLE_30_DEG: float = _ANGLE_30_DEG
     ANGLE_12_DEG: float = _ANGLE_12_DEG
+    MAX_CURLS: int = _MAX_CURLS
 
     def __init__(
         self,
@@ -321,9 +326,7 @@ class CloudyBorder:
         if num_points < 2:
             return
         if self._intensity <= 0.0:
-            self.move_to(polygon_list[0])
-            for i in range(1, num_points):
-                self.line_to(polygon_list[i])
+            self.draw_basic_polygon(polygon_list)
             return
 
         cloud_radius = (
@@ -337,6 +340,20 @@ class CloudyBorder:
         k = math.cos(_ANGLE_34_DEG)
         adv_interm_default = 2 * k * cloud_radius
         adv_corner_default = k * cloud_radius
+
+        curls = 0.0
+        for j in range(num_points - 1):
+            curls += (
+                math.hypot(
+                    polygon_list[j + 1][0] - polygon_list[j][0],
+                    polygon_list[j + 1][1] - polygon_list[j][1],
+                )
+                / adv_interm_default
+            )
+        # negated to include NaN
+        if not curls <= _MAX_CURLS:
+            self.draw_basic_polygon(polygon_list)
+            return
         array = [0.0, 0.0]
         angle_prev = 0.0
 
@@ -500,7 +517,13 @@ class CloudyBorder:
 
         k = math.cos(_ANGLE_34_DEG)
         curl_advance = 2 * k * cloud_radius
-        n = int(math.ceil(tot_len / curl_advance))
+        curls = tot_len / curl_advance
+        # Java's ``(int) Math.ceil`` gives 0 for NaN, which takes the basic
+        # path like more than MAX_CURLS curls (PDFBOX-6386) or infinity.
+        if not curls <= _MAX_CURLS:
+            self.draw_basic_ellipse(left_orig, bottom_orig, right_orig, top_orig)
+            return
+        n = int(math.ceil(curls))
         if n < 2:
             self.draw_basic_ellipse(left_orig, bottom_orig, right_orig, top_orig)
             return
@@ -950,6 +973,13 @@ class CloudyBorder:
             result.append(pt)
             pt_prev = pt
         return result
+
+    def draw_basic_polygon(self, polygon: list[tuple[float, float]]) -> None:
+        """Draws the polygon without curls. Mirrors upstream's private
+        ``drawBasicPolygon`` (PDFBOX-6386)."""
+        self.move_to(polygon[0])
+        for i in range(1, len(polygon)):
+            self.line_to(polygon[i])
 
     def draw_basic_ellipse(
         self, left: float, bottom: float, right: float, top: float

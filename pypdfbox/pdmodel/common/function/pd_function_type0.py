@@ -250,6 +250,10 @@ class PDFunctionType0(PDFunction):
         invalidated when any of ``/Size``, ``/BitsPerSample`` is reset
         via the setters above. Mirrors PDFBox ``getSamples()`` which
         also caches its decoded ``int[][]``.
+
+        PDFBOX-6385: only the samples that are in the sample stream are
+        allocated, not all that ``/Size`` declares; a missing sample reads
+        as all zeros (see :meth:`get_sample`).
         """
         if self._samples_cache is not None:
             return self._samples_cache
@@ -270,7 +274,7 @@ class PDFunctionType0(PDFunction):
         for i in range(num_in):
             total_cells *= sizes[i]
         out: list[list[int]] = []
-        for cell in range(total_cells):
+        for cell in range(self._available_cells(total_cells, num_out, bits, body)):
             coords: list[int] = []
             tmp = cell
             for i in range(num_in):
@@ -284,6 +288,31 @@ class PDFunctionType0(PDFunction):
             out.append(row)
         self._samples_cache = out
         return out
+
+    def get_sample(self, index: int) -> list[int]:
+        """Return one sample (one value per output) of the sample table.
+
+        Mirrors upstream ``Rinterpol.getSample(int)`` (PDFBOX-6385): all
+        values are 0 if the sample is missing in the sample stream.
+        """
+        all_samples = self.get_samples()
+        if index < 0 or index >= len(all_samples):
+            return [0] * self.get_number_of_output_parameters()
+        return all_samples[index]
+
+    @staticmethod
+    def _available_cells(total_cells: int, num_out: int, bits: int, body: bytes) -> int:
+        """Number of samples to decode: those declared by ``/Size`` that are
+        completely in the sample stream (PDFBOX-6385)."""
+        available = len(body) * 8 // (bits * num_out) if bits > 0 and num_out > 0 else 0
+        if available < total_cells:
+            _LOG.error(
+                "The sample stream of this function has %d of %d samples, "
+                "the missing ones are 0",
+                available,
+                total_cells,
+            )
+        return min(total_cells, available)
 
     # ---------- evaluation ----------
 
@@ -415,6 +444,10 @@ class PDFunctionType0(PDFunction):
         for i, c in enumerate(coords):
             linear += c * stride
             stride *= sizes[i]
+        # PDFBOX-6385: a sample that isn't completely in the stream is
+        # missing, and all its values are 0.
+        if (linear + 1) * num_outputs * bits > len(body) * 8:
+            return 0
         bit_offset = (linear * num_outputs + output_index) * bits
 
         # Generic MSB-first bit-stream read — handles 1, 2, 4, 8, 12, 16,
@@ -461,7 +494,8 @@ class PDFunctionType0(PDFunction):
         ``/Decode`` mapping into the function's output range happens later
         during :meth:`eval`. Provided as a public diagnostic / parity
         helper; eval reads samples on demand via :meth:`_read_sample`
-        without materialising the full grid.
+        without materialising the full grid. Like :meth:`get_samples`, only
+        the cells that are in the sample stream are returned (PDFBOX-6385).
         """
         num_in = self.get_number_of_input_parameters()
         num_out = self.get_number_of_output_parameters()
@@ -480,7 +514,7 @@ class PDFunctionType0(PDFunction):
         for i in range(num_in):
             total_cells *= sizes[i]
         grid: list[list[float]] = []
-        for cell in range(total_cells):
+        for cell in range(self._available_cells(total_cells, num_out, bits, body)):
             # Reconstruct per-axis coords for this linear index.
             coords: list[int] = []
             tmp = cell

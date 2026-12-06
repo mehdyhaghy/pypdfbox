@@ -54,8 +54,10 @@ def test_use_cmap_lifts_parent_code_length_bounds() -> None:
 def test_increment_non_strict_all_ff_carries_through_high_byte() -> None:
     value = bytearray(b"\xff\xff")
 
-    assert _increment(value, 1, use_strict_mode=False) is True
-    assert value == b"\x00\x00"
+    # PDFBOX-6368: the carry reaches the first byte, whose overflow
+    # exhausts all values
+    assert _increment(value, 1, use_strict_mode=False) is False
+    assert value == b"\xff\x00"
 
 
 class _BeyondUCS4Start:

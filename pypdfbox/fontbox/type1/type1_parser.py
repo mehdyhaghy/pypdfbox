@@ -29,6 +29,7 @@ delegates to fontTools); it only recovers the raw byte payload so the
 Type1Font accessors can hand it on.
 """
 
+import logging
 import re
 import string
 from typing import Any
@@ -601,6 +602,11 @@ class Type1Parser:
         # populated so callers can also drive the parser one token at a
         # time after handing in segments.
         self._lexer: Type1Lexer | None = None
+        # Mirror of upstream's ``private int binaryLength`` (PDFBOX-6383):
+        # the length of the decrypted binary segment, which bounds the
+        # declared ``/Subrs`` count. ``None`` until a binary segment is
+        # parsed, so the token-level helpers can still be driven alone.
+        self._binary_length: int | None = None
 
     # ---------- entry point ----------
 
@@ -963,6 +969,7 @@ class Type1Parser:
         """
         if not decrypted:
             return
+        self._binary_length = len(decrypted)
         lex = Type1Lexer(decrypted)
         self._lexer = lex
         private: dict[str, Any] = {}
@@ -1141,7 +1148,7 @@ class Type1Parser:
         length_tok = lex.next_token()
         if length_tok is None or length_tok[0] != TOKEN_INTEGER:
             return
-        length = int(length_tok[1])
+        length = self._limit_subrs_count(int(length_tok[1]))
         # Pre-fill so out-of-order indexes are positional.
         out.extend(b"" for _ in range(length))
         # Optional ``array`` operator.
@@ -1835,6 +1842,7 @@ class Type1Parser:
         else:
             decrypted = self.decrypt(self.hex_to_binary(raw), self.EEXEC_KEY, 4)
         self.decrypted_binary = decrypted
+        self._binary_length = len(decrypted)
 
         lex = Type1Lexer(decrypted)
         self._lexer = lex
@@ -1905,6 +1913,21 @@ class Type1Parser:
         self.read(TOKEN_LITERAL, "CharStrings")
         self.read_char_strings(len_iv)
 
+    def _limit_subrs_count(self, length: int) -> int:
+        """PDFBOX-6383: each subroutine takes several bytes, so there can't
+        be more of them than bytes in the binary segment. A larger declared
+        ``/Subrs`` count is reduced to that length with a warning instead of
+        preallocating a huge list."""
+        binary_length = self._binary_length
+        if binary_length is not None and length > binary_length:
+            logging.getLogger(__name__).warning(
+                "Subrs count %d reduced to the length of the binary segment, %d",
+                length,
+                binary_length,
+            )
+            return binary_length
+        return length
+
     def read_subrs(self, len_iv: int) -> None:
         """Read the ``/Subrs N array dup K M RD <bytes> NP …`` block.
 
@@ -1916,7 +1939,7 @@ class Type1Parser:
         """
         if self._lexer is None:
             raise OSError("Type1Parser has no active lexer")
-        length = int(self.read(TOKEN_INTEGER)[1])
+        length = self._limit_subrs_count(int(self.read(TOKEN_INTEGER)[1]))
         private = self.font_dict.setdefault("Private", {})
         subrs: list[bytes] = private.setdefault("Subrs", [])
         # Pre-size with empty slots — upstream uses null; we use b"".

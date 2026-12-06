@@ -477,10 +477,13 @@ class PDFTextStripperByArea(PDFTextStripper):
         records ``(x, y)`` under the glyph's unicode and returns ``False``.
         """
         text_character = text.get_unicode()
+        if not text_character:
+            # PDFBOX-6353 ``OverlappingTextFilter.accept``: no text to
+            # compare, so it is shown and not recorded.
+            return False
         same_text = self._character_list_mapping.setdefault(text_character, {})
         # Java L932: tolerance = width / textCharacter.length() / 3.0f.
-        char_len = max(len(text_character), 1)
-        tolerance = text.get_width() / char_len / 3.0
+        tolerance = text.get_width() / len(text_character) / 3.0
         # Java L934-944: scan the x-submap within [x-tol, x+tol) for any
         # recorded y within [y-tol, y+tol). subMap/subSet are half-open on
         # the upper bound; we match that with ``< x + tolerance`` etc.

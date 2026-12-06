@@ -1159,8 +1159,9 @@ def test_append_document_with_clone_returning_none_for_scalar_catalog_entries(
     dc = dst.get_document_catalog().get_cos_object()
     # None of the cloned entries should have been installed. /Lang is a
     # string copied without cloning, merged since PDFBOX-6299 even without a
-    # structure tree.
-    assert dc.get_dictionary_object(_PAGE_MODE) is None
+    # structure tree. /PageMode is set from the source's enum value, not
+    # cloned (PDFBOX-6321).
+    assert dc.get_dictionary_object(_PAGE_MODE) == COSName.get_pdf_name("UseOutlines")
     assert dc.get_dictionary_object(_PAGE_LAYOUT) is None
     assert dc.get_string(_LANG) == "en-US"
     src.close()

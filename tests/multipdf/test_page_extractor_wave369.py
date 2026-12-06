@@ -12,20 +12,14 @@ def _make_doc(n_pages: int) -> PDDocument:
     return doc
 
 
-def test_wave369_extract_start_past_document_raises_like_upstream() -> None:
+def test_wave369_extract_start_past_document_returns_empty() -> None:
     """A range entirely past the document (``start=9, end=9`` on a 2-page
-    source) raises, mirroring upstream.
+    source) returns an empty document.
 
-    The raw-span guard ``end - start + 1 = 1 > 0`` passes, so upstream
-    builds a ``Splitter`` with ``setStartPage(max(9, 1) = 9)`` and
-    ``setEndPage(min(9, 2) = 2)``. ``Splitter.setEndPage`` rejects
-    ``end < startPage`` with ``IllegalArgumentException`` — the Python
-    port raises the analogous ``ValueError``. Wave 369 originally pinned
-    the bespoke page-walk's lenient "return empty doc with metadata
-    copied" behaviour; wave 1505 retargets it to the upstream contract
-    now that ``extract`` delegates to the ported ``Splitter`` (verified
-    against PDFBox 3.0.7: ``IllegalArgumentException: End page is smaller
-    than startPage``)."""
+    Before PDFBOX-6321 upstream built a ``Splitter`` with
+    ``setEndPage(min(9, 2) = 2)`` < ``startPage`` and threw
+    ``IllegalArgumentException``. The 6321 fix adds
+    ``startPage > getNumberOfPages()`` to the early-return guard."""
     src = _make_doc(2)
     info = src.get_document_information()
     info.set_title("wave369 title")
@@ -33,25 +27,19 @@ def test_wave369_extract_start_past_document_raises_like_upstream() -> None:
     prefs.set_hide_menubar(True)
     src.get_document_catalog().set_viewer_preferences(prefs)
 
-    with pytest.raises(ValueError, match="End page is smaller than startPage"):
-        PageExtractor(src, 9, 9).extract()
-
+    result = PageExtractor(src, 9, 9).extract()
+    assert result.get_number_of_pages() == 0
+    result.close()
     src.close()
 
 
-def test_wave369_extract_zero_page_source_raises_like_upstream() -> None:
-    """Extracting ``[1..1]`` from a zero-page document raises, mirroring
-    upstream.
-
-    The raw-span guard ``1 - 1 + 1 = 1 > 0`` passes; upstream then calls
-    ``setEndPage(min(1, 0) = 0)`` which ``Splitter.setEndPage`` rejects
-    (``IllegalArgumentException: End page is smaller than one``). The port
-    raises the analogous ``ValueError``. Wave 369 originally pinned the
-    bespoke walk's lenient empty-doc return; retargeted in wave 1505 to
-    the upstream contract."""
+def test_wave369_extract_zero_page_source_returns_empty() -> None:
+    """Extracting ``[1..1]`` from a zero-page document returns an empty
+    document: ``startPage (1) > getNumberOfPages() (0)`` (PDFBOX-6321)."""
     empty = _make_doc(0)
-    with pytest.raises(ValueError, match="End page is smaller than one"):
-        PageExtractor(empty, 1, 1).extract()
+    result = PageExtractor(empty, 1, 1).extract()
+    assert result.get_number_of_pages() == 0
+    result.close()
     empty.close()
 
 

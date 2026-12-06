@@ -24,6 +24,8 @@ class ExportXFDF:
                 if form is None:
                     import sys
                     sys.stderr.write("Error: This PDF does not contain a form.\n")
+                    # PDFBOX-6321: a missing form is an error (exit status 1).
+                    return 1
                 else:
                     if self.outfile is None:
                         self.outfile = Path(self.infile).resolve().with_suffix(".xfdf")

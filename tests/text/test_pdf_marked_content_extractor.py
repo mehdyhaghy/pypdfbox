@@ -1,4 +1,4 @@
-from pypdfbox.cos import COSStream
+from pypdfbox.cos import COSName, COSStream
 from pypdfbox.pdmodel import PDDocument, PDPage, PDRectangle
 from pypdfbox.pdmodel.documentinterchange.markedcontent import PDMarkedContent
 from pypdfbox.text import PDFMarkedContentExtractor, TextPosition
@@ -372,3 +372,19 @@ def test_stray_emc_does_not_raise() -> None:
     extractor.end_marked_content_sequence()
     extractor.end_marked_content_sequence()
     assert extractor.get_marked_contents() == []
+
+
+def test_suppressed_duplicates_reset_per_page_and_keep_empty_text() -> None:
+    # PDFBOX-6353: the extractor shares OverlappingTextFilter; empty text is
+    # never suppressed and positions are forgotten between pages.
+    extractor = PDFMarkedContentExtractor()
+    extractor.begin_marked_content_sequence(COSName.get_pdf_name("P"), None)
+    for text in ("A", "A", "", ""):
+        extractor.process_text_position(
+            TextPosition(text=text, x=1.0, y=1.0, font_size=12.0, width=6.0)
+        )
+    contents = extractor.get_marked_contents()[0].get_contents()
+    assert [c.get_unicode() for c in contents] == ["A", "", ""]
+    extractor.set_suppress_duplicate_overlapping_text(False)
+    extractor.process_text_position(TextPosition(text="A", x=1.0, y=1.0, font_size=12.0, width=6.0))
+    assert len(contents) == 4

@@ -128,3 +128,10 @@ def test_lower_limit() -> None:
 
     node1.set_kids(None)
     assert node1.get_lower_limit() is None
+
+
+def test_cycle() -> None:
+    """Port of ``testCycle`` (PDFBOX-6347): kid cycles don't overflow."""
+    tree_node = _IntNumberTreeNode()
+    tree_node.set_kids([tree_node])
+    tree_node.get_tree_as_map()

@@ -53,7 +53,28 @@ def test_mixed_rejects_storage_below_memory() -> None:
 
 def test_mixed_rejects_negative_memory() -> None:
     with pytest.raises(ValueError):
-        MemoryUsageSetting.setup_mixed(max_main_memory_bytes=-1)
+        MemoryUsageSetting.setup_mixed(max_main_memory_bytes=-2)
+
+
+def test_mixed_unlimited_memory_is_main_memory_only() -> None:
+    # PDFBOX-6387: -1 means main memory only, storage cap dropped.
+    setting = MemoryUsageSetting.setup_mixed(-1, 4096)
+    assert setting.is_main_memory_only()
+    assert setting == MemoryUsageSetting.setup_main_memory_only()
+
+
+def test_mixed_zero_memory_is_temp_file_only() -> None:
+    # PDFBOX-6387: 0 means temp file only, storage cap dropped.
+    setting = MemoryUsageSetting.setup_mixed(0, 4096)
+    assert setting.is_temp_file_only()
+    assert setting == MemoryUsageSetting.setup_temp_file_only()
+
+
+def test_mixed_positive_memory_stays_mixed() -> None:
+    setting = MemoryUsageSetting.setup_mixed(1024, 4096)
+    assert setting.is_mixed()
+    assert setting.get_max_main_memory_bytes() == 1024
+    assert setting.get_max_storage_bytes() == 4096
 
 
 def test_invalid_limits_raise() -> None:

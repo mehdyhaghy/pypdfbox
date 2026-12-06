@@ -319,8 +319,10 @@ class PDFCloneUtility:
                 existing = target_base.get_item(key)
                 if existing is not None:
                     # Both sides present — recurse into the pair so nested
-                    # dictionaries/arrays are merged element-wise.
-                    self.clone_merge_cos_base(value, existing, seen_pairs)
+                    # dictionaries/arrays are merged element-wise (upstream
+                    # ``cloneMerge`` skips a value that is the target itself).
+                    if value is not existing:
+                        self.clone_merge_cos_base(value, existing, seen_pairs)
                 else:
                     cloned = self.clone_for_new_document(value)
                     if cloned is not None:

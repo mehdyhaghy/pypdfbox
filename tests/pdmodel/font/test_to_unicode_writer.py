@@ -154,6 +154,10 @@ def test_allow_destination_range() -> None:
     # Ligatures (multi-char dest strings).
     assert ToUnicodeWriter.allow_destination_range("ff", "fi") is False
 
+    # PDFBOX-6321: both strings must be a single code point.
+    assert ToUnicodeWriter.allow_destination_range("a", "bc") is False
+    assert ToUnicodeWriter.allow_destination_range("ab", "c") is False
+
 
 # ---------------------------------------------------------------------------
 # Hand-written tests covering behaviour upstream tests only touch indirectly.
