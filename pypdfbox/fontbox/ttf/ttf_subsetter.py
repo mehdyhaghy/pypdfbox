@@ -25,6 +25,8 @@ from collections.abc import Iterable
 from importlib import import_module
 from typing import IO, TYPE_CHECKING, Any
 
+from ._cmap_limits import install_limited_cmap
+
 if TYPE_CHECKING:
     from .true_type_font import TrueTypeFont
 
@@ -270,6 +272,8 @@ class TTFSubsetter:
         # TrueTypeFont may still be using for accessor calls.
         raw = self._ttf._read_all_bytes(self._ttf._data)
         tt = ttLib.TTFont(io.BytesIO(raw))
+        # PDFBOX-6370: the subsetter decodes the whole cmap
+        install_limited_cmap(tt)
 
         options = ft_subset.Options()
         # Match upstream's "embed for PDF" posture: keep hinting bytes
@@ -370,6 +374,8 @@ class TTFSubsetter:
         APIs: build an empty ``Glyph`` for the target glyph name and
         write a zero-advance entry into the ``hmtx`` table.
         """
+        # ``tt`` is the subset font; its cmap was rebuilt by the subsetter
+        # from the limited table (PDFBOX-6370), see ``install_limited_cmap``
         cmap = tt.getBestCmap() or {}
         if "glyf" not in tt:
             return
@@ -696,6 +702,8 @@ class TTFSubsetter:
 
         raw = self._ttf._read_all_bytes(self._ttf._data)
         tt = ttLib.TTFont(io.BytesIO(raw))
+        # PDFBOX-6370: the subsetter decodes the whole cmap
+        install_limited_cmap(tt)
 
         options = ft_subset.Options()
         options.notdef_outline = True

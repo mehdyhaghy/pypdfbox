@@ -1264,9 +1264,9 @@ def test_commit_text_clip_no_image_or_paths_returns_early() -> None:
     r._commit_text_clip()  # no crash
 
 
-def test_commit_text_clip_zero_bounds_returns_early() -> None:
-    """Line 6793 — a path whose bounds are degenerate (zero width or
-    height) is skipped before rasterisation."""
+def test_commit_text_clip_zero_bounds_clips_everything() -> None:
+    """A path whose bounds are degenerate (zero width or height) installs
+    an all-zero clip, matching upstream's clip to an empty area."""
     import skia
 
     r = _bare_renderer()
@@ -1276,8 +1276,9 @@ def test_commit_text_clip_zero_bounds_returns_early() -> None:
     p.moveTo(5.0, 5.0)
     r._text_clip_paths = [p]
     r._commit_text_clip()
-    # No clip mask was installed because bounds were degenerate.
-    assert r._gs.clip_mask is None
+    assert r._gs.clip_mask is not None
+    assert r._gs.clip_mask.size == (10, 10)
+    assert r._gs.clip_mask.getbbox() is None
 
 
 def test_commit_text_clip_intersects_existing_clip_mask() -> None:

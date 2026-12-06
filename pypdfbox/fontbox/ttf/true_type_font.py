@@ -320,6 +320,10 @@ class TrueTypeFont:
         """
         if tag not in self.get_table_map():
             return
+        if tag == NamingTable.TAG:
+            if out_headers is not None:
+                self._read_naming_headers(out_headers)
+            return
         # Best-effort projection: surface the most-frequently-consumed
         # head / hhea / OS-2 / post fields onto the supplied DTO. The
         # caller decides which subset to inspect.
@@ -1425,6 +1429,33 @@ class TrueTypeFont:
         self._data.seek(nt.get_offset())
         nt.read(self, self._data)
         return nt
+
+    def _read_naming_headers(self, out_headers: Any) -> None:
+        """Headers-only ``name`` read: upstream ``readTableHeaders`` with
+        ``NamingTable#readHeaders``, which decodes only the records
+        :meth:`NamingTable.is_useful_for_only_headers` keeps. Read errors
+        propagate like upstream's ``IOException``. A reader-less in-memory
+        font falls back to the fontTools projection."""
+        reader = getattr(self._tt, "reader", None)
+        tables = getattr(reader, "tables", None) if reader is not None else None
+        entry = tables.get("name") if tables is not None else None
+        if entry is None or self._data is None:
+            naming = self.get_naming()
+            if naming is not None:
+                out_headers.set_name(naming.get_post_script_name())
+                out_headers.set_font_family(
+                    naming.get_font_family(), naming.get_font_sub_family()
+                )
+            return
+        nt = NamingTable()
+        nt.set_tag(NamingTable.TAG)
+        nt.set_check_sum(int(entry.checkSum))
+        nt.set_offset(int(entry.offset))
+        nt.set_length(int(entry.length))
+        current_position = self._data.get_current_position()
+        self._data.seek(nt.get_offset())
+        nt.read_headers(self, self._data, out_headers)
+        self._data.seek(current_position)
 
     def _project_naming_from_fonttools(self) -> NamingTable:
         """Legacy fallback: rebuild the naming table from fontTools records.

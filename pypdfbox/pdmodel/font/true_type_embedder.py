@@ -230,6 +230,10 @@ class TrueTypeEmbedder(Subsetter):
                 [*options.no_subset_tables, *self._no_subset_tables]
             )
         )
+        # PDFBOX-6370: the fontTools subsetter decodes the whole cmap
+        from pypdfbox.fontbox.ttf._cmap_limits import install_limited_cmap
+
+        install_limited_cmap(self._ttf)
         subsetter = FTSubsetter(options=options)
         if self._subset_code_points:
             subsetter.populate(unicodes=list(self._subset_code_points))

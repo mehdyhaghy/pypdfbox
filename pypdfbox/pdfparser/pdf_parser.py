@@ -2106,6 +2106,18 @@ class PDFParser:
         self._document._pool_with_loaders(pooled_keys, loaders)
         if offset_table:
             self._document.add_xref_table(offset_table)
+        # Remember the highest xref object number so it is not reused when
+        # saving. Mirrors upstream ``COSParser.parseXref`` and
+        # ``BruteForceParser.rebuildTrailer``, which both take the max object
+        # number over ``document.getXrefTable()`` right after
+        # ``addXRefTable`` (0 for an empty table). Free entries never reach
+        # the table, so a trailing free slot does not count.
+        self._document.set_highest_xref_object_number(
+            max(
+                (key.get_number() for key in self._document.get_xref_table()),
+                default=0,
+            )
+        )
         # Install the lenient free/missing-key resolution fallback so a
         # reference to a free (or absent) xref slot whose ``n g obj`` body
         # still exists in the file resolves on demand. Mirrors upstream
