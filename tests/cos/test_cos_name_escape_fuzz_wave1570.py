@@ -301,7 +301,7 @@ def test_parse_then_get_pdf_name_interns() -> None:
 
 
 # ---------------------------------------------------------------------------
-# get_name UTF-8 vs cp1252 fallback byte interpretation
+# get_name UTF-8 vs ISO-8859-1 fallback byte interpretation
 # ---------------------------------------------------------------------------
 
 
@@ -312,12 +312,12 @@ def test_get_name_utf8_decode() -> None:
 
 
 def test_get_name_latin1_fallback() -> None:
-    # A lone 0xE9 is not valid UTF-8 -> cp1252 fallback maps it to 'é'.
+    # A lone 0xE9 is not valid UTF-8 -> ISO-8859-1 fallback maps it to 'é'.
     name = COSName.get_pdf_name(b"Caf\xe9").get_name()
     assert name == "Café"
 
 
-def test_get_name_cp1252_high_byte() -> None:
-    # 0x80 in cp1252 is the euro sign (distinct from Latin-1's U+0080).
+def test_get_name_latin1_high_byte() -> None:
+    # 0x80 maps to U+0080 under PDFBox 3.0.8's ISO-8859-1 fallback.
     name = COSName.get_pdf_name(b"\x80").get_name()
-    assert name == "€"
+    assert name == "\x80"

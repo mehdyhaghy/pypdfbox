@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from pypdfbox.cos import COSDictionary, COSFloat, COSName, COSStream
@@ -36,8 +37,7 @@ def _is_close(
     return all(abs(a - e) <= tol for a, e in zip(actual, expected, strict=True))
 
 
-def test_dispatch_ignores_unknown_none_operands_and_logs_dropped_handler(
-    caplog: Any,
+def test_dispatch_ignores_unknown_none_operands_and_propagates_handler_bug(
     monkeypatch: Any,
 ) -> None:
     doc, renderer = _prepared_renderer()
@@ -48,11 +48,10 @@ def test_dispatch_ignores_unknown_none_operands_and_logs_dropped_handler(
     try:
         renderer.process_operator("NotARealOperator", None)
 
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
+        # A non-OSError is upstream's unchecked exception: not triaged.
         monkeypatch.setitem(pdf_renderer._DISPATCH, "rg", _raise_value_error)
-        renderer.process_operator("rg", None)
-
-        assert "rendering: dropping operator rg: bad operands" in caplog.text
+        with pytest.raises(ValueError, match="bad operands"):
+            renderer.process_operator("rg", None)
     finally:
         doc.close()
 

@@ -135,6 +135,9 @@ class PDPageTree:
         self._root = root
         self._document = document
         self._page_set: set[int] = set()
+        # Flat-/Kids verdicts for the ``_get_cos`` fast path, keyed by node
+        # id: (kids array, size, every entry a leaf dictionary).
+        self._flat_kids: dict[int, tuple[COSArray, int, bool]] = {}
 
     # ---------- COS surface ----------
 
@@ -300,10 +303,17 @@ class PDPageTree:
                 # means the array is not flat, so we fall through to the
                 # faithful linear scan. The only shape this could mis-handle is
                 # a doubly-malformed node mixing an empty ``/Pages`` sibling
-                # (``/Count 0``) with a fat one so the sums still coincide; such
-                # a tree is not produced by any parser/API path and is caught by
-                # the differential fuzz. When in doubt we defer to the scan.
-                if kids is not None and count == size and size > 0:
+                # (``/Count 0``) with a fat one so the sums still coincide, or a
+                # skipped non-dictionary entry shifting the positions. The fast
+                # path therefore also requires every ``/Kids`` entry to be a leaf
+                # dictionary (checked once per node and cached), otherwise the
+                # faithful scan decides.
+                if (
+                    kids is not None
+                    and count == size
+                    and size > 0
+                    and self._is_flat_kids(node, kids, size)
+                ):
                     local = page_num - encountered - 1  # 0 <= local < size
                     kid = self._resolve_kid(kids, local)
                     if kid is not None and not _is_page_tree_node(kid):
@@ -330,6 +340,22 @@ class PDPageTree:
         if encountered == page_num:
             return node
         raise RuntimeError(f"1-based index not found: {page_num}")
+
+    def _is_flat_kids(self, node: COSDictionary, kids: COSArray, size: int) -> bool:
+        """True when every ``/Kids`` entry of ``node`` resolves to a leaf page
+        dictionary, so the ``i``-th kid is the ``i``-th page under ``node``.
+        Cached per node while its ``/Kids`` array and size are unchanged."""
+        cached = self._flat_kids.get(id(node))
+        if cached is not None and cached[0] is kids and cached[1] == size:
+            return cached[2]
+        flat = True
+        for i in range(size):
+            kid = self._resolve_kid(kids, i)
+            if kid is None or _is_page_tree_node(kid):
+                flat = False
+                break
+        self._flat_kids[id(node)] = (kids, size, flat)
+        return flat
 
     @staticmethod
     def _resolve_kid(kids: COSArray, i: int) -> COSDictionary | None:

@@ -10,7 +10,9 @@ from pypdfbox._lazy_exports import lazy_modules
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSFloat, COSInteger, COSName, COSStream
 from pypdfbox.pdmodel.common.pd_stream import PDStream
 from pypdfbox.pdmodel.graphics.color import PDColorSpace
+from pypdfbox.pdmodel.graphics.color.pd_color_space import java_round_byte, trunc_byte
 from pypdfbox.pdmodel.graphics.pd_x_object import PDXObject
+from pypdfbox.util.matrix import f32 as _f32
 
 _LOG = logging.getLogger(__name__)
 
@@ -1370,21 +1372,25 @@ def _unpremultiply_matte(
         return rgba
     if not matte or len(matte) < 3:
         return rgba
-    m = [max(0.0, min(255.0, float(c) * 255.0)) for c in matte[:3]]
     import numpy as np
 
-    # Vectorised equivalent of the former per-pixel loop:
-    #   c = m + (c' - m) * (255 / a)   (alpha 0 left untouched; every
-    # recovered component clamped to [0, 255] with round-half-to-even,
-    # matching ``int(round(...))``).
+    # Upstream ``PDImageXObject.applyMask`` un-premultiplies in Q16.15 fixed
+    # point: ``m = Math.round(factor * matte) * 255`` (``float`` product),
+    # ``mh = m / 255 + 2^14`` and per component
+    # ``clamp(((c * factor - m) / a + mh) >> 15)`` with Java's truncating
+    # integer division and arithmetic shift. Alpha 0 is left untouched.
+    fraction = 15
+    factor = 255 << fraction
     arr = np.array(rgba)  # writable (H, W, 4) uint8 copy
-    av = np.asarray(alpha, dtype=np.float64)
+    av = np.asarray(alpha, dtype=np.int64)
     nonzero = av > 0
-    scale = 255.0 / np.where(nonzero, av, 1.0)
+    safe_a = np.where(nonzero, av, 1)
     for ch in range(3):
-        c = arr[:, :, ch].astype(np.float64)
-        new = m[ch] + (c - m[ch]) * scale
-        new = np.clip(np.rint(new), 0, 255).astype(np.uint8)
+        m = math.floor(_f32(factor * _f32(float(matte[ch]))) + 0.5) * 255
+        mh = m // 255 + (1 << (fraction - 1))
+        num = arr[:, :, ch].astype(np.int64) * factor - m
+        quotient = np.sign(num) * (np.abs(num) // safe_a)
+        new = np.clip((quotient + mh) >> fraction, 0, 255).astype(np.uint8)
         arr[:, :, ch] = np.where(nonzero, new, arr[:, :, ch])
     return Image.fromarray(arr, "RGBA")
 
@@ -1588,9 +1594,12 @@ def _apply_color_key_index_decode(
     max_sample = float((1 << int(bpc if bpc in (1, 2, 4) else 8)) - 1)
     if max_sample <= 0.0:
         return samples[:pixel_count]
-    dmin, dmax = decode[0], decode[1]
+    # ``SampledImageReader`` resolves an Indexed sample with
+    # ``Math.round(output)`` (float, half up).
+    dmin = _f32(decode[0])
+    step = _f32(_f32(_f32(decode[1]) - dmin) / max_sample)
     return [
-        int(round(_clamp(dmin + (samples[i] / max_sample) * (dmax - dmin), 0.0, 255.0)))
+        math.floor(_clamp(_f32(dmin + _f32(samples[i] * step)), 0.0, 255.0) + 0.5)
         for i in range(pixel_count)
     ]
 
@@ -1679,8 +1688,11 @@ def _apply_decode_to_8bit_samples(
 def _decode_sample_to_byte(
     sample: int, dmin: float, dmax: float, max_sample: float
 ) -> int:
-    value = dmin + (sample / max_sample) * (dmax - dmin)
-    return int(round(_clamp01(value) * 255.0))
+    # ``SampledImageReader``: ``dMin + value * ((dMax - dMin) / sampleMax)``
+    # in ``float``, then ``Math.round(x * 255f)`` (half up).
+    dmin = _f32(dmin)
+    value = _f32(dmin + _f32(sample * _f32(_f32(_f32(dmax) - dmin) / max_sample)))
+    return java_round_byte(value)  # Math.round(NaN) == 0
 
 
 def _apply_decode_to_8bit_samples_loop(
@@ -1885,8 +1897,7 @@ def _apply_devicen_decode(
         component = i % components
         dmin = decode[component * 2]
         dmax = decode[component * 2 + 1]
-        value = dmin + (data[i] / 255.0) * (dmax - dmin)
-        out[i] = int(round(_clamp01(value) * 255.0))
+        out[i] = _decode_sample_to_byte(data[i], dmin, dmax, 255.0)
     return bytes(out)
 
 
@@ -1947,12 +1958,10 @@ def _decode_devicen_to_rgb(
                 avg = sum(sample) // n if n > 0 else 0
                 rgb = (avg, avg, avg)
             else:
+                # ``PDSeparation`` / ``PDDeviceN`` ``toRGBImage`` truncate
+                # the tint-transform output: ``(int) (result * 255)``.
                 r, g, b = triple
-                rgb = (
-                    int(round(_clamp01(r) * 255.0)),
-                    int(round(_clamp01(g) * 255.0)),
-                    int(round(_clamp01(b) * 255.0)),
-                )
+                rgb = (trunc_byte(r), trunc_byte(g), trunc_byte(b))
             cache[sample] = rgb
         out_offset = pixel * 3
         out[out_offset] = rgb[0]

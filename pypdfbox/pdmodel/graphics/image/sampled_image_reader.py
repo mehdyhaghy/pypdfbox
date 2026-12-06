@@ -13,8 +13,11 @@ returns a Pillow image containing the un-colour-converted samples.
 
 import io
 import logging
+import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
+
+from pypdfbox.util.matrix import f32 as _f32
 
 if TYPE_CHECKING:
 
@@ -212,15 +215,11 @@ class SampledImageReader:
                             raw >= color_key_ranges[c * 2]
                             and raw <= color_key_ranges[c * 2 + 1]
                         )
-                    d_min = decode[c * 2]
-                    d_max = decode[(c * 2) + 1]
-                    if sample_max == 0:  # pragma: no cover -- bpc>=1 -> sample_max>=1
-                        decoded = d_min
-                    else:
-                        decoded = d_min + raw * ((d_max - d_min) / sample_max)
-                    span = abs(d_max - d_min) or 1.0
-                    byte_val = int(round(((decoded - min(d_min, d_max)) / span) * 255.0))
-                    comps.append(max(0, min(255, byte_val)))
+                    comps.append(
+                        _sample_to_byte(
+                            raw, decode[c * 2], decode[(c * 2) + 1], sample_max
+                        )
+                    )
                 row_samples.append((comps, is_masked))
             reader.read_bits(padding_bits)
 
@@ -312,15 +311,11 @@ class SampledImageReader:
                 comps: list[int] = []
                 for c in range(num_components):
                     raw = reader.read_bits(bpc)
-                    d_min = decode[c * 2]
-                    d_max = decode[(c * 2) + 1]
-                    if sample_max == 0:  # pragma: no cover -- bpc>=1 -> sample_max>=1
-                        decoded = d_min
-                    else:
-                        decoded = d_min + raw * ((d_max - d_min) / sample_max)
-                    span = abs(d_max - d_min) or 1.0
-                    byte_val = int(round(((decoded - min(d_min, d_max)) / span) * 255.0))
-                    comps.append(max(0, min(255, byte_val)))
+                    comps.append(
+                        _sample_to_byte(
+                            raw, decode[c * 2], decode[(c * 2) + 1], sample_max
+                        )
+                    )
                 if mode == "L":
                     pixels[px, py] = comps[0]
                 elif mode == "RGB":
@@ -485,6 +480,28 @@ class MultipleInputStream(io.RawIOBase):
             with contextlib.suppress(OSError):
                 s.close()
         super().close()
+
+
+def _sample_to_byte(raw: int, d_min: float, d_max: float, sample_max: int) -> int:
+    """Map one raw sample through the decode range to a byte, as upstream
+    ``SampledImageReader`` does in ``float`` arithmetic::
+
+        output = dMin + value * ((dMax - dMin) / sampleMax)
+        Math.round(((output - Math.min(dMin, dMax)) / Math.abs(dMax - dMin)) * 255f)
+
+    ``Math.round`` rounds half up; a zero-width decode range divides 0 by 0
+    and ``Math.round(NaN)`` is 0."""
+    d_min = _f32(d_min)
+    d_max = _f32(d_max)
+    if sample_max == 0:  # pragma: no cover -- bpc>=1 -> sample_max>=1
+        output = d_min
+    else:
+        output = _f32(d_min + _f32(raw * _f32(_f32(d_max - d_min) / sample_max)))
+    span = _f32(abs(d_max - d_min))
+    if span == 0.0:
+        return 0
+    scaled = _f32(_f32(_f32(output - min(d_min, d_max)) / span) * 255.0)
+    return max(0, min(255, math.floor(scaled + 0.5)))
 
 
 def _get_decode_array(pd_image: PDImage) -> list[float]:

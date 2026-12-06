@@ -177,6 +177,9 @@ class XmpSerializer:
         for key, value in item.items():
             if isinstance(key, str) and value is not None:
                 struct.add_simple_property(key, value)
+        ensure_seq = getattr(struct, "_ensure_required_arrays", None)
+        if callable(ensure_seq):
+            ensure_seq()
         return struct
 
     @staticmethod

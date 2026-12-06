@@ -111,6 +111,11 @@ class CFFParser:
         # 168-180). We forward only the inner ``CFF `` table to
         # fontTools so the ``decompile`` call stays pure-CFF.
         cff_payload = _strip_otf_wrapper(data)
+        # fontTools reads the INDEX headers more leniently than upstream
+        # (header offSize ignored, an INDEX offSize of 0 accepted), so walk
+        # them first exactly as upstream ``parse(DataInput)`` does
+        # (``CFFParser.java`` lines 193-209) and fail the same way.
+        self._validate_index_structure(cff_payload)
         from fontTools.cffLib import CFFFontSet  # type: ignore[import-untyped]
 
         fontset = CFFFontSet()
@@ -184,6 +189,27 @@ class CFFParser:
             raise OSError(f"Invalid CFF font data: {exc}") from exc
 
         return fonts
+
+    @staticmethod
+    def _validate_index_structure(cff_payload: bytes) -> None:
+        """Read the header and the Name, Top DICT, String and Global Subr
+        INDEXes with the ported upstream readers, raising ``OSError``
+        where upstream ``CFFParser.parse(DataInput)`` throws."""
+        input_ = DataInputByteArray(cff_payload)
+        try:
+            CFFParser.read_header(input_)
+            if not CFFParser.read_string_index_data(input_):
+                msg = "Name index missing in CFF font"
+                raise OSError(msg)
+            if not CFFParser.read_index_data(input_):
+                msg = "Top DICT INDEX missing in CFF font"
+                raise OSError(msg)
+            CFFParser.read_string_index_data(input_)
+            CFFParser.read_index_data(input_)
+        except OSError:
+            raise
+        except Exception as exc:
+            raise OSError(f"Invalid CFF font data: {exc}") from exc
 
     def parse_first_sub_font_ros(
         self,

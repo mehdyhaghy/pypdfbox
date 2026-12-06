@@ -187,6 +187,13 @@ class COSObject(COSBase):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, COSObject):
+            if self._object_number == 0:
+                # A keyless reference (never keyed, or cleared by
+                # ``reset_object_keys`` on page import) has no number to
+                # compare, so fall back to upstream's identity equality.
+                # Otherwise every imported resource reference would collide
+                # on ``0 0 R`` in caches keyed by COSObject.
+                return self is other
             return (
                 self._object_number == other._object_number
                 and self._generation_number == other._generation_number
@@ -194,6 +201,8 @@ class COSObject(COSBase):
         return NotImplemented
 
     def __hash__(self) -> int:
+        if self._object_number == 0:
+            return object.__hash__(self)
         return hash((self._object_number, self._generation_number))
 
     def __repr__(self) -> str:

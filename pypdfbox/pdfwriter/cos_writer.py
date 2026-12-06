@@ -2681,7 +2681,11 @@ class COSWriter(ICOSVisitor):
             # every packed object: once as a free-standing indirect, once
             # inside the ObjStm body, inflating the file ~30% (e.g. 91 KB vs
             # upstream's 69 KB on unencrypted.pdf).
-            self._collect_indirect_objects(root, info, encrypt)
+            self._collect_indirect_objects(root, info)
+            if encrypt is not None:
+                # Upstream keeps /Encrypt out of the compression pool, so it
+                # is keyed only after every pooled object.
+                self._collect_indirect_objects(encrypt)
             self._pack_object_streams(doc)
             # Emit every TOP-LEVEL (non-packed) indirect object — the
             # ``topLevelObjects`` bucket upstream's pool produces. We packed
@@ -2750,18 +2754,18 @@ class COSWriter(ICOSVisitor):
         identical to what the subsequent emit pass would assign, just
         without writing bytes.
         """
-        # Explicit LIFO stack (no recursion); the visiting order — and so
-        # the order fresh keys are minted in — is the plain depth-first
-        # "pop last, push children in order" walk. Values whose type is
-        # already known to be a leaf (``_KIND_OTHER``: names, numbers,
-        # strings, ...) are never pushed: popping them was a no-op, so
-        # filtering them at push time keeps the walk order of everything
-        # else unchanged. Unseen types (cache miss -> ``None``) are pushed
-        # and classified when popped.
+        # Breadth-first FIFO walk, the order upstream
+        # ``COSWriterCompressionPool`` mints keys in: its constructor seeds
+        # the frontier with /Root then /Info and processes it level by level
+        # (``addStructure(List)``), visiting each node's children in
+        # dictionary / array order. Values whose type is already known to be
+        # a leaf (``_KIND_OTHER``: names, numbers, strings, ...) are never
+        # queued. Unseen types (cache miss -> ``None``) are queued and
+        # classified when popped.
         seen: set[int] = set()
         seen_add = seen.add
-        stack: list[COSBase] = [r for r in roots if r is not None]
-        pop = stack.pop
+        stack: deque[COSBase] = deque(r for r in roots if r is not None)
+        pop = stack.popleft
         extend = stack.extend
         assign_key = self._assign_object_key
         honor_declared = bool(
@@ -3079,10 +3083,12 @@ class COSWriter(ICOSVisitor):
         # Build the COSStream wrapper. ``set_data(..., FlateDecode)``
         # compresses on commit and sets /Filter; we then add the §7.5.7
         # required keys.
+        # Key order follows upstream ``writeObjectsToStream``: /Type and /N,
+        # then /Filter (from ``createOutputStream``), then /First.
         objstm = COSStream()
-        objstm.set_data(payload, [_FLATE_DECODE_NAME])
         objstm.set_item(COSName.TYPE, COSName.get_pdf_name("ObjStm"))  # type: ignore[attr-defined]
         objstm.set_int(COSName.get_pdf_name("N"), len(chunk))
+        objstm.set_data(payload, [_FLATE_DECODE_NAME])
         objstm.set_int(COSName.get_pdf_name("First"), first_offset)
 
         # Register the ObjStm in the writer's key tables so the xref pass
@@ -3301,30 +3307,34 @@ class COSWriter(ICOSVisitor):
         w_arr.add(COSInteger.get(w2))
         w_arr.add(COSInteger.get(w3))
 
-        # Build the xref-stream COSStream.
+        # Build the xref-stream COSStream in upstream's key order:
+        # ``addTrailerInfo`` copies /Root /Info /Encrypt /ID in the trailer's
+        # own iteration order, then ``getStream`` sets /Type /Size /Index /W
+        # and ``createOutputStream`` appends /Filter. Per §7.5.8.4 the xref
+        # stream IS the trailer in this mode (no ``trailer`` keyword).
         xref_stream = COSStream()
-        xref_stream.set_data(bytes(body), [_FLATE_DECODE_NAME])
-        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))  # type: ignore[attr-defined]
-        # /Size = highest object number + 1.
-        size_value = max(col_num, default=0) + 1
-        xref_stream.set_int(COSName.SIZE, size_value)  # type: ignore[attr-defined]
-        xref_stream.set_item(COSName.get_pdf_name("W"), w_arr)
-        xref_stream.set_item(COSName.get_pdf_name("Index"), index_arr)
-
-        # Promote trailer entries (Root, Info, Encrypt, ID) into the xref-
-        # stream dict. Per §7.5.8.4 the xref stream IS the trailer in this
-        # mode — there is no separate ``trailer`` keyword.
         trailer = doc.get_trailer()
         if trailer is not None:
-            for tkey in (
+            trailer_info_keys = {
                 COSName.ROOT,  # type: ignore[attr-defined]
                 COSName.INFO,  # type: ignore[attr-defined]
                 COSName.ENCRYPT,  # type: ignore[attr-defined]
                 COSName.get_pdf_name("ID"),
-            ):
-                value = trailer.get_item(tkey)
-                if value is not None:
-                    xref_stream.set_item(tkey, value)
+            }
+            for tkey in trailer.key_set():
+                if tkey in trailer_info_keys:
+                    value = trailer.get_item(tkey)
+                    if value is not None:  # pragma: no branch
+                        xref_stream.set_item(tkey, value)
+        xref_stream.set_item(COSName.TYPE, COSName.get_pdf_name("XRef"))  # type: ignore[attr-defined]
+        # /Size = highest object number + 1.
+        size_value = max(col_num, default=0) + 1
+        xref_stream.set_int(COSName.SIZE, size_value)  # type: ignore[attr-defined]
+        xref_stream.set_item(COSName.get_pdf_name("Index"), index_arr)
+        xref_stream.set_item(COSName.get_pdf_name("W"), w_arr)
+        xref_stream.set_data(bytes(body), [_FLATE_DECODE_NAME])
+
+        if trailer is not None:
             # Ensure /ID stays direct (not promoted into a fresh indirect).
             id_arr = xref_stream.get_dictionary_object(COSName.get_pdf_name("ID"))
             if isinstance(id_arr, COSArray):  # pragma: no branch
@@ -3995,8 +4005,22 @@ class COSWriter(ICOSVisitor):
         # writer is the right place: COSStream's ``/Length``-absent state is
         # load-bearing elsewhere (length queries return -1, parser
         # commit hooks), so the reorder is applied only at serialization time.
-        obj.remove_item(COSName.LENGTH)  # type: ignore[attr-defined]
-        length_value = COSInteger.get(len(raw))
+        #
+        # Upstream writes the stream dictionary as is, so an indirect
+        # ``/Length N 0 R`` stays a reference (the length object is written
+        # too, packed into an object stream on a compressed save). Keep the
+        # reference while it still resolves to the emitted length; replace
+        # it with a direct integer only when the body length changed (e.g.
+        # after encryption), as upstream's stream update does.
+        old_length = obj.remove_item(COSName.LENGTH)  # type: ignore[attr-defined]
+        length_value: COSBase = COSInteger.get(len(raw))
+        if isinstance(old_length, COSObject):
+            resolved_length = old_length.get_object()
+            if (
+                isinstance(resolved_length, COSInteger)
+                and resolved_length.long_value() == len(raw)
+            ):
+                length_value = old_length
         existing_items = list(obj.entry_set())  # type: ignore[attr-defined]
         obj.clear()  # type: ignore[attr-defined]
         obj.set_item(COSName.LENGTH, length_value)  # type: ignore[attr-defined]

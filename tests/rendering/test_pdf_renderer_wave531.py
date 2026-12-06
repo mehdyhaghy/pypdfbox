@@ -1,6 +1,6 @@
-import logging
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from pypdfbox.cos import COSDictionary, COSName, COSStream
@@ -109,9 +109,7 @@ def test_save_restore_uses_clone_and_keeps_base_state_on_extra_restore() -> None
         doc.close()
 
 
-def test_process_operator_logs_and_swallows_handler_value_error(
-    caplog: Any,
-) -> None:
+def test_process_operator_propagates_handler_value_error() -> None:
     def _raise_value_error(
         _renderer: PDFRenderer,
         _op: object,
@@ -123,11 +121,8 @@ def test_process_operator_logs_and_swallows_handler_value_error(
     original = renderer_mod._DISPATCH.get("W531")
     renderer_mod._DISPATCH["W531"] = _raise_value_error
     try:
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
-
-        renderer.process_operator("W531", [])
-
-        assert "dropping operator W531: synthetic handler boom" in caplog.text
+        with pytest.raises(ValueError, match="synthetic handler boom"):
+            renderer.process_operator("W531", [])
     finally:
         if original is None:
             renderer_mod._DISPATCH.pop("W531", None)

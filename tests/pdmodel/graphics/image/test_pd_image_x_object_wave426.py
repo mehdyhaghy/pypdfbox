@@ -182,7 +182,9 @@ def test_wave426_decode_devicen_to_rgb_clamps_and_caches_samples() -> None:
     rendered = _decode_devicen_to_rgb(color_space, bytes([200, 200]), 2, 1)
 
     assert rendered is not None
-    assert list(rendered.get_flattened_data()) == [(255, 0, 128), (255, 0, 128)]
+    # 0.5 * 255 = 127.5 truncates to 127, as PDSeparation / PDDeviceN
+    # ``toRGBImage`` store ``(int) (result * 255)``.
+    assert list(rendered.get_flattened_data()) == [(255, 0, 127), (255, 0, 127)]
 
 
 def test_wave426_decode_devicen_to_rgb_handles_short_zero_and_failing_transforms() -> None:

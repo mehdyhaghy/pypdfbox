@@ -1,12 +1,45 @@
+import math
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName
+from pypdfbox.util.matrix import f32 as _f32
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_resources import PDResources
 
     from .pd_color import PDColor
+
+
+def java_round_byte(value: float) -> int:
+    """Quantize a unit color component as ``Math.round(value * 255)`` with a
+    ``float`` operand (``PDColor.toRGB``, ``SampledImageReader``): the product
+    is evaluated in single precision and rounded half up. The result is
+    clamped to ``[0, 255]`` (upstream relies on its inputs already being in
+    range); ``NaN`` maps to 0 like ``Math.round(Float.NaN)``."""
+    if value != value:  # NaN
+        return 0
+    if value <= 0.0:
+        return 0
+    if value >= 1.0:
+        return 255
+    return min(255, math.floor(_f32(_f32(value) * 255.0) + 0.5))
+
+
+def trunc_byte(value: float) -> int:
+    """Quantize a unit color component as ``(int) (value * 255)`` with a
+    ``float`` operand: the truncation upstream applies when a ``float[]``
+    pixel is stored into an integer raster (``PDCIEBasedColorSpace`` and
+    ``PDLab`` ``toRGBImage``) or explicitly cast (``PDIndexed`` color table,
+    ``PDSeparation.tintTransform``). Clamped to ``[0, 255]``; ``NaN`` maps
+    to 0."""
+    if value != value:  # NaN
+        return 0
+    if value <= 0.0:
+        return 0
+    if value >= 1.0:
+        return 255
+    return int(_f32(_f32(value) * 255.0))
 
 
 class PDColorSpace(ABC):
@@ -319,20 +352,38 @@ class PDColorSpace(ABC):
             decode = []
             for _ in range(n):
                 decode.extend([0.0, 1.0])
-        out = bytearray(int(width) * int(height) * 3)
-        for pixel_index in range(int(width) * int(height)):
+        name = self.get_name()
+        pixels = int(width) * int(height)
+        if name == "DeviceRGB" and n == 3:
+            # PDDeviceRGB.toRGBImage copies the raster verbatim.
+            return Image.frombytes(
+                "RGB", (int(width), int(height)), data[: pixels * 3]
+            )
+        if name == "DeviceGray" and n == 1:
+            # PDDeviceGray.toRGBImage replicates each gray sample.
+            return Image.frombytes(
+                "L", (int(width), int(height)), data[:pixels]
+            ).convert("RGB")
+        # PDCIEBasedColorSpace.toRGBImage (CalGray / CalRGB) stores the
+        # float ``rgb * 255`` into an integer raster, which truncates. Other
+        # spaces reaching this generic fallback keep half-up rounding.
+        quantize = (
+            trunc_byte if name in ("CalGray", "CalRGB") else java_round_byte
+        )
+        out = bytearray(pixels * 3)
+        for pixel_index in range(pixels):
             offset = pixel_index * n
             components = []
             for c in range(n):
                 low = decode[2 * c]
                 high = decode[2 * c + 1]
-                sample = data[offset + c] / 255.0
-                components.append(low + sample * (high - low))
+                sample = _f32(data[offset + c] / 255.0)
+                components.append(_f32(low + sample * (high - low)))
             r, g, b = PDColor(components, self).to_rgb()
             base = pixel_index * 3
-            out[base] = max(0, min(255, int(round(r * 255.0))))
-            out[base + 1] = max(0, min(255, int(round(g * 255.0))))
-            out[base + 2] = max(0, min(255, int(round(b * 255.0))))
+            out[base] = quantize(r)
+            out[base + 1] = quantize(g)
+            out[base + 2] = quantize(b)
         return Image.frombytes("RGB", (int(width), int(height)), bytes(out))
 
     def to_raw_image(

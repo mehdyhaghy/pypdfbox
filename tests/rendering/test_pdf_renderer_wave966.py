@@ -1,4 +1,3 @@
-import logging
 from typing import Any
 
 from tests.rendering import test_pdf_renderer_wave531 as wave531
@@ -31,7 +30,7 @@ def test_wave531_make_doc_removes_existing_pages(monkeypatch: Any) -> None:
     assert doc.added_pages == [page]
 
 
-def test_wave531_dispatch_test_restores_existing_handler(caplog: Any) -> None:
+def test_wave531_dispatch_test_restores_existing_handler() -> None:
     def original_handler(
         _renderer: wave531.PDFRenderer,
         _op: object,
@@ -42,9 +41,7 @@ def test_wave531_dispatch_test_restores_existing_handler(caplog: Any) -> None:
     previous = wave531.renderer_mod._DISPATCH.get("W531")
     wave531.renderer_mod._DISPATCH["W531"] = original_handler
     try:
-        caplog.set_level(logging.DEBUG, logger="pypdfbox.rendering.pdf_renderer")
-
-        wave531.test_process_operator_logs_and_swallows_handler_value_error(caplog)
+        wave531.test_process_operator_propagates_handler_value_error()
 
         assert wave531.renderer_mod._DISPATCH["W531"] is original_handler
     finally:
