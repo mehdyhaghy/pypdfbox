@@ -2,7 +2,7 @@ import io
 import threading
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .cmap_table import CmapTable
 from .control_value_program_table import ControlValueProgramTable
@@ -713,7 +713,7 @@ class TrueTypeFont:
 
     # ---------- hinting tables (cvt / fpgm / prep / gasp) --------------
 
-    def _get_hinting_table(self, table_class: type[TTFTable]) -> Any:
+    def _get_hinting_table[T: TTFTable](self, table_class: type[T]) -> T | None:
         """Return the typed hinting table for ``table_class.TAG`` or ``None``.
 
         Mirrors upstream ``getTable(String)`` for the four hinting tables:
@@ -1193,8 +1193,11 @@ class TrueTypeFont:
         if cmap is not None and self._enabled_gsub_features:
             gsub_table = self.get_gsub()
             if gsub_table is not None:
-                return _SubstitutingCmapLookup(
-                    cmap, gsub_table, tuple(self._enabled_gsub_features)
+                return cast(
+                    "CmapLookup",
+                    _SubstitutingCmapLookup(
+                        cmap, gsub_table, tuple(self._enabled_gsub_features)
+                    ),
                 )
         return cmap
 
@@ -1269,7 +1272,7 @@ class TrueTypeFont:
         result = get_data()
         if result is None:
             return GsubData.NO_DATA_FOUND
-        return result  # pragma: no cover - corpus fonts lack GSUB tables
+        return cast("GsubData", result)  # pragma: no cover - corpus fonts lack GSUB tables
 
     def name_to_gid(self, name: str) -> int:
         """Return the GID for a PostScript glyph name (0 / ``.notdef`` if unknown).
@@ -1296,7 +1299,7 @@ class TrueTypeFont:
         except AttributeError:
             pass
         else:
-            psn = getattr(self, "_post_script_names", None)
+            psn: dict[str, int] | None = getattr(self, "_post_script_names", None)
             if psn:
                 gid = psn.get(name)
                 if gid is not None and gid > 0:
@@ -1347,7 +1350,9 @@ class TrueTypeFont:
         post = self.get_post_script()
         names = post.get_glyph_names() if post is not None else None
         if names:
-            self._post_script_names = {n: i for i, n in enumerate(names)}
+            self._post_script_names = cast(
+                "dict[str, int]", {n: i for i, n in enumerate(names)}
+            )
         else:
             self._post_script_names = {}
 

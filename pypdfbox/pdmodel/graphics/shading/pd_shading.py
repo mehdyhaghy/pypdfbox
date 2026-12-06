@@ -11,7 +11,7 @@ from pypdfbox.cos import (
     COSStream,
 )
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SHADING: COSName = COSName.get_pdf_name("Shading")
 _SHADING_TYPE: COSName = COSName.get_pdf_name("ShadingType")
 _COLOR_SPACE: COSName = COSName.get_pdf_name("ColorSpace")

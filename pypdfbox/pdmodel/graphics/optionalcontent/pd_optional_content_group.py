@@ -54,7 +54,7 @@ class RenderState(Enum):
 
 _RenderState = RenderState
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _OCG: COSName = COSName.get_pdf_name("OCG")
 _NAME: COSName = COSName.get_pdf_name("Name")
 _INTENT: COSName = COSName.get_pdf_name("Intent")

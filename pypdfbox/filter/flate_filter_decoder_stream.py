@@ -89,7 +89,7 @@ class FlateFilterDecoderStream(io.RawIOBase):
     def readable(self) -> bool:
         return True
 
-    def read(self, size: int = -1) -> bytes:  # type: ignore[override]
+    def read(self, size: int = -1) -> bytes:
         if self._eof and self._buffer_pos >= len(self._buffer):
             return b""
 

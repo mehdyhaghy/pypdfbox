@@ -27,7 +27,9 @@ class CFFStandardEncoding(CFFEncoding):
         # and unaliased: aliasing a CamelCase third-party symbol trips one of
         # pep8-naming's N81x rules whatever the alias looks like, and the
         # upstream name is the clearer one here.
-        from fontTools.encodings.StandardEncoding import StandardEncoding
+        from fontTools.encodings.StandardEncoding import (  # type: ignore[import-untyped]
+            StandardEncoding,
+        )
 
         super().__init__()
         # Walk fontTools' StandardEncoding list; each index is the char

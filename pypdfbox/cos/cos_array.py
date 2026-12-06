@@ -127,7 +127,7 @@ class COSArray(COSBase):
         if index < 0:
             raise IndexError("COSArray index out of range")
         # Inlined ``_resolve``.
-        item = self._items[index]
+        item: COSBase | None = self._items[index]
         if isinstance(item, COSObject):
             item = item.get_object()
             if item is None:

@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ class PrintPDF:
         self.infile: Path | None = None
 
     # --- helpers that don't need a printer subsystem --------------------
-    def create_print_request_attribute_set(self, document) -> dict[str, str]:
+    def create_print_request_attribute_set(self, document: Any) -> dict[str, str]:
         """Mirror of upstream ``createPrintRequestAttributeSet``. Returns a
         plain dict (Python lacks ``HashPrintRequestAttributeSet``)."""
         pras: dict[str, str] = {}
@@ -151,7 +152,8 @@ class PrintPDF:
             from pypdfbox.loader import Loader
 
             with Loader.load_pdf(pdf_path, self.password or "") as document:
-                ap = document.get_current_access_permission()
+                # A bare ``COSDocument`` lacks this; the AttributeError is handled below.
+                ap = document.get_current_access_permission()  # type: ignore[attr-defined]
                 if ap is not None and not ap.can_print():
                     sys.stderr.write("You do not have permission to print\n")
                     return 4

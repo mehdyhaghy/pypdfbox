@@ -939,7 +939,7 @@ class DomXmpParser:
                 # namespaces, properties and value types in the TypeMapping.
                 _populate_schema_types(
                     metadata,
-                    items,
+                    cast("list[PDFASchemaType]", items),
                     self._strict_parsing,
                     self._on_extension_error,
                     _warn_missing_extension_properties,
@@ -1211,7 +1211,11 @@ class DomXmpParser:
                         {
                             name: value
                             for name in JobType._FIELD_TYPES
-                            if (value := instance.get_property_value_as_string(name))
+                            if (
+                                value := cast(
+                                    "AbstractStructuredType", instance
+                                ).get_property_value_as_string(name)
+                            )
                             is not None
                         }
                     )

@@ -2,7 +2,7 @@
 
 import datetime as _dt
 from pathlib import Path
-from typing import IO
+from typing import TYPE_CHECKING, BinaryIO
 
 from pypdfbox.examples.signature.create_signature_base import CreateSignatureBase
 from pypdfbox.examples.signature.sig_utils import SigUtils
@@ -10,6 +10,9 @@ from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignatu
 from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
     SignatureOptions,
 )
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.pd_document import PDDocument
 
 
 class CreateSignature(CreateSignatureBase):
@@ -79,7 +82,7 @@ class CreateSignature(CreateSignatureBase):
         ):
             self.sign_detached_document(doc, out)
 
-    def sign_detached_document(self, document, output: IO[bytes]) -> None:
+    def sign_detached_document(self, document: PDDocument, output: BinaryIO) -> None:
         """Apply a detached PKCS#7 signature to ``document`` (upstream 116)."""
         access_permissions = SigUtils.get_mdp_permission(document)
         if access_permissions == 1:

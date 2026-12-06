@@ -62,8 +62,8 @@ def _make_collection_field(
     and an explicit screen-order integer.
     """
     field = COSDictionary()
-    field.set_item(COSName.TYPE, _COLLECTION_FIELD)  # type: ignore[attr-defined]
-    field.set_item(COSName.SUBTYPE, subtype)  # type: ignore[attr-defined]
+    field.set_item(COSName.TYPE, _COLLECTION_FIELD)
+    field.set_item(COSName.SUBTYPE, subtype)
     field.set_string(_N, header)
     field.set_int(_O, order)
     return field
@@ -106,7 +106,7 @@ class CreatePortableCollection:
             fs1.set_file_unicode("Test1.txt")
             data1 = b"This is the contents of the first embedded file"
             ef1 = PDEmbeddedFile(
-                doc, io.BytesIO(data1), COSName.FLATE_DECODE,  # type: ignore[attr-defined]
+                doc, io.BytesIO(data1), COSName.FLATE_DECODE,
             )
             ef1.set_subtype("text/plain")
             ef1.set_size(len(data1))
@@ -121,7 +121,7 @@ class CreatePortableCollection:
             fs2.set_file_unicode("Test2.txt")
             data2 = b"This is the contents of the second embedded file"
             ef2 = PDEmbeddedFile(
-                doc, io.BytesIO(data2), COSName.FLATE_DECODE,  # type: ignore[attr-defined]
+                doc, io.BytesIO(data2), COSName.FLATE_DECODE,
             )
             ef2.set_subtype("text/plain")
             ef2.set_size(len(data2))
@@ -145,19 +145,19 @@ class CreatePortableCollection:
             # --- collection dictionary (upstream lines 146-178) ---
             collection_dic = COSDictionary()
             schema_dict = COSDictionary()
-            schema_dict.set_item(COSName.TYPE, _COLLECTION_SCHEMA)  # type: ignore[attr-defined]
+            schema_dict.set_item(COSName.TYPE, _COLLECTION_SCHEMA)
 
             sort_dic = COSDictionary()
-            sort_dic.set_item(COSName.TYPE, _COLLECTION_SORT)  # type: ignore[attr-defined]
-            sort_dic.set_string(COSName.A, "true")  # type: ignore[attr-defined]  # ascending sort
+            sort_dic.set_item(COSName.TYPE, _COLLECTION_SORT)
+            sort_dic.set_string(COSName.A, "true")  # ascending sort
             sort_dic.set_item(
                 _S_NAME, COSName.get_pdf_name("fieldtwo"),
             )
 
-            collection_dic.set_item(COSName.TYPE, _COLLECTION)  # type: ignore[attr-defined]
+            collection_dic.set_item(COSName.TYPE, _COLLECTION)
             collection_dic.set_item(_SCHEMA, schema_dict)
             collection_dic.set_item(_SORT, sort_dic)
-            collection_dic.set_item(_VIEW, COSName.D)  # type: ignore[attr-defined]  # Details mode
+            collection_dic.set_item(_VIEW, COSName.D)  # Details mode
 
             # Three fields: description (text), name (text), size (number).
             field_dict1 = _make_collection_field(
@@ -186,7 +186,7 @@ class CreatePortableCollection:
 
             # Per-file collection-item dictionaries (upstream lines 181-196).
             ci_dict1 = COSDictionary()
-            ci_dict1.set_item(COSName.TYPE, _COLLECTION_ITEM)  # type: ignore[attr-defined]
+            ci_dict1.set_item(COSName.TYPE, _COLLECTION_ITEM)
             ci_dict1.set_string("fieldone", fs1.get_file_description() or "")
             ci_dict1.set_string("fieldtwo", fs1.get_file() or "")
             embedded1 = fs1.get_embedded_file()
@@ -196,7 +196,7 @@ class CreatePortableCollection:
             fs1.get_cos_object().set_item(_CI, ci_dict1)
 
             ci_dict2 = COSDictionary()
-            ci_dict2.set_item(COSName.TYPE, _COLLECTION_ITEM)  # type: ignore[attr-defined]
+            ci_dict2.set_item(COSName.TYPE, _COLLECTION_ITEM)
             ci_dict2.set_string("fieldone", fs2.get_file_description() or "")
             ci_dict2.set_string("fieldtwo", fs2.get_file() or "")
             embedded2 = fs2.get_embedded_file()

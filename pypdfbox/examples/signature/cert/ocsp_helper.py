@@ -15,7 +15,7 @@ import os
 import urllib.error
 import urllib.request
 from collections.abc import Iterable
-from typing import Any
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -34,6 +34,9 @@ from cryptography.x509.oid import (
     OCSPExtensionOID,
     SignatureAlgorithmOID,
 )
+
+if TYPE_CHECKING:
+    from email.message import Message
 
 from pypdfbox.examples.signature.cert.revoked_certificate_exception import (
     RevokedCertificateException,
@@ -60,11 +63,19 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     ``http://X`` -> ``https://X`` upgrade; everything else is ignored.
     """
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         return None
 
 
-def _open_url(request: urllib.request.Request):
+def _open_url(request: urllib.request.Request) -> Any:
     """Open ``request`` without following redirects.
 
     Returns the response object; HTTP error statuses (including the 3xx
@@ -562,7 +573,8 @@ class OcspHelper:
                 raise OSError(
                     f"OCSP: Could not access url, ResponseCode {response_code}: {reason}"
                 )
-            return response.read()
+            body: bytes = response.read()
+            return body
         finally:
             response.close()
 
@@ -598,7 +610,9 @@ class OcspHelper:
         try:
             from cryptography.x509 import OCSPNonce
 
-            builder = builder.add_extension(OCSPNonce(self._encoded_nonce), critical=False)
+            builder = builder.add_extension(
+                OCSPNonce(cast("bytes", self._encoded_nonce)), critical=False
+            )
         except ImportError:  # pragma: no cover - very old cryptography
             self._encoded_nonce = None
         req = builder.build()

@@ -8,7 +8,7 @@ shape (each setter is a no-set bare method-name, e.g. ``signerName``
 instead of ``setSignerName``).
 """
 
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 if TYPE_CHECKING:
     from .pd_visible_sign_designer import PDVisibleSignDesigner
@@ -36,7 +36,9 @@ class PDVisibleSigProperties:
 
         builder = PDVisibleSigBuilder()
         creator = PDFTemplateCreator(builder)
-        self.set_visible_signature(creator.build_pdf(self.get_pd_visible_signature()))
+        self.set_visible_signature(
+            creator.build_pdf(cast("PDVisibleSignDesigner", self.get_pd_visible_signature()))
+        )
 
     def get_signer_name(self) -> str | None:
         return self._signer_name

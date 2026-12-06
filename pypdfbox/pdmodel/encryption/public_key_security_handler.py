@@ -33,6 +33,7 @@ from .security_handler import SecurityHandler
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+    from cryptography.x509 import Certificate
 
     from .pd_encryption import PDEncryption
     from .public_key_recipient import PublicKeyRecipient
@@ -370,7 +371,7 @@ class PublicKeySecurityHandler(SecurityHandler):
 
             builder = pkcs7.PKCS7EnvelopeBuilder()
             builder = builder.set_data(blob)
-            builder = builder.add_recipient(recipient.get_x509())
+            builder = builder.add_recipient(cast("Certificate", recipient.get_x509()))
             builder = builder.set_content_encryption_algorithm(content_alg)
             envelope_der = builder.encrypt(
                 serialization.Encoding.DER,

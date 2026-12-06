@@ -12,7 +12,7 @@ from pypdfbox.cos import (
 
 _LOG = logging.getLogger(__name__)
 
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
+_KIDS: COSName = COSName.KIDS
 _NUMS: COSName = COSName.get_pdf_name("Nums")
 _LIMITS: COSName = COSName.get_pdf_name("Limits")
 _MAX_NUMS = 64

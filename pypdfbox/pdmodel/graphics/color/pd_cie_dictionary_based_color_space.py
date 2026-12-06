@@ -4,6 +4,7 @@ Mirrors ``org.apache.pdfbox.pdmodel.graphics.color.PDCIEDictionaryBasedColorSpac
 """
 
 import functools
+from typing import cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
 
@@ -125,7 +126,7 @@ def adaptation_matrix(
         [0.0, 0.0, dst_cone[2] / src_cone[2]],
     ]
     m = _multiply_mm(_multiply_mm(_BRADFORD_INV, scale), _BRADFORD)
-    return tuple(tuple(row) for row in m)  # type: ignore[return-value]
+    return tuple(cast("tuple[float, float, float]", tuple(row)) for row in m)
 
 
 def _srgb_encode(u: float) -> float:

@@ -9,8 +9,8 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 
 # Canonical /Type and /Subtype tag values for a document-level XMP metadata
 # stream. Mirrors the literal strings stamped by upstream's

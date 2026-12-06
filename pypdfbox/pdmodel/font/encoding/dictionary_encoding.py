@@ -9,7 +9,7 @@ from pypdfbox.cos import (
 from .encoding import Encoding
 from .standard_encoding import StandardEncoding
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _ENCODING: COSName = COSName.get_pdf_name("Encoding")
 _BASE_ENCODING: COSName = COSName.get_pdf_name("BaseEncoding")
 _DIFFERENCES: COSName = COSName.get_pdf_name("Differences")

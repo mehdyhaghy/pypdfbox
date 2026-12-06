@@ -216,7 +216,7 @@ class FontEncodingView(ttk.Frame):
         if hasattr(value, "size") and callable(getattr(value, "resize", None)):
             try:
                 resized = value.resize(
-                    (_CELL_WIDTH, _CELL_HEIGHT), Image.LANCZOS
+                    (_CELL_WIDTH, _CELL_HEIGHT), Image.Resampling.LANCZOS
                 )
             except Exception:  # defensive
                 return None
@@ -284,7 +284,10 @@ class GlyphCellRenderer:
             except ImportError:  # pragma: no cover - PIL declared in deps
                 return None
             try:
-                return value.resize((_CELL_WIDTH, _CELL_HEIGHT), Image.LANCZOS)
+                thumb: Image.Image = value.resize(
+                    (_CELL_WIDTH, _CELL_HEIGHT), Image.Resampling.LANCZOS
+                )
+                return thumb
             except Exception:  # defensive
                 return None
         # Vector path: delegate to the module-level rasteriser.

@@ -26,7 +26,7 @@ import heapq
 import logging
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.fontbox.cid_font_mapping import CIDFontMapping
 from pypdfbox.fontbox.font_format import FontFormat
@@ -299,7 +299,7 @@ class FontMapperImpl(FontMapper):
         provider = self.get_provider()
         cache = getattr(provider, "get_cache", None)
         if callable(cache):
-            return cache()
+            return cast("FontCache", cache())
         return FontCache()
 
     # ---------- substitute table ----------
@@ -475,7 +475,7 @@ class FontMapperImpl(FontMapper):
                 # unless the user opted in via ``pypdfbox[cjk]`` + the
                 # ``PYPDFBOX_CJK_AUTODOWNLOAD`` env var, so default
                 # behaviour matches PDFBox (.notdef glyphs).
-                fetched = self._try_fetch_noto_cjk(ordering)
+                fetched = self._try_fetch_noto_cjk(cast("str", ordering))
                 if fetched is not None:
                     return CIDFontMapping(None, fetched, True)
         last = self._get_last_resort_font(font_descriptor)

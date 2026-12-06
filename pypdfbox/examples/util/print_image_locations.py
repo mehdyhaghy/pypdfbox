@@ -12,7 +12,7 @@ isn't exposed yet — produces a comparable output.
 
 import contextlib
 import sys
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.contentstream.pdf_stream_engine import PDFStreamEngine
 from pypdfbox.pdmodel.pd_document import PDDocument
@@ -61,7 +61,7 @@ class PrintImageLocations(PDFStreamEngine):
     def process_operator(
         self,
         operator: Any,
-        operands: list[Any],
+        operands: list[Any] | None,
     ) -> None:
         """Mirrors upstream's overridden ``processOperator`` (line 103).
         The lite port forwards to the base implementation when the
@@ -72,8 +72,8 @@ class PrintImageLocations(PDFStreamEngine):
                 resources = self.get_resources()
                 if resources is None:
                     return
-                xobject = resources.get_x_object(operands[0])
-                self._maybe_print_image(operands[0], xobject)
+                xobject = resources.get_x_object(cast("list[Any]", operands)[0])
+                self._maybe_print_image(cast("list[Any]", operands)[0], xobject)
             except Exception:
                 pass
             return

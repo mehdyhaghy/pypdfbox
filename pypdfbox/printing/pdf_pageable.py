@@ -10,7 +10,7 @@ per-page :class:`PDFPrintable`.
 """
 
 from enum import Enum, unique
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.printing.pdf_printable import PDFPrintable
 
@@ -43,13 +43,13 @@ class PDFPageable:
         self._center = center
         self._subsampling_allowed = False
         self._hinting_enabled = False
-        self._rendering_hints: dict | None = None
+        self._rendering_hints: dict[Any, Any] | None = None
         self._number_of_pages = document.get_number_of_pages()
 
-    def get_rendering_hints(self) -> dict | None:
+    def get_rendering_hints(self) -> dict[Any, Any] | None:
         return self._rendering_hints
 
-    def set_rendering_hints(self, rendering_hints: dict | None) -> None:
+    def set_rendering_hints(self, rendering_hints: dict[Any, Any] | None) -> None:
         self._rendering_hints = rendering_hints
 
     def is_subsampling_allowed(self) -> bool:
@@ -69,7 +69,7 @@ class PDFPageable:
     def get_number_of_pages(self) -> int:
         return self._number_of_pages
 
-    def get_page_format(self, page_index: int) -> dict:
+    def get_page_format(self, page_index: int) -> dict[Any, Any]:
         """Return a paper-size descriptor for page ``page_index``."""
         page = self._document.get_page(page_index)
         media = page.get_media_box()

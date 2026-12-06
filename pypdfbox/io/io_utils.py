@@ -6,11 +6,11 @@ import shutil
 import stat
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, Protocol
+from typing import TYPE_CHECKING, BinaryIO, Protocol, cast
 
 if TYPE_CHECKING:
     from .random_access_stream_cache import RandomAccessStreamCache
-    from .stream_cache_create_function import StreamCacheCreateFunction
+    from .stream_cache_create_function import StreamCacheCreateCallable
 
 
 DEFAULT_COPY_BUFFER: int = 8192
@@ -46,11 +46,11 @@ class IOUtils:
         return populate_buffer(in_stream, buffer)
 
     @staticmethod
-    def create_memory_only_stream_cache() -> StreamCacheCreateFunction:
+    def create_memory_only_stream_cache() -> StreamCacheCreateCallable:
         return create_memory_only_stream_cache()
 
     @staticmethod
-    def create_temp_file_only_stream_cache() -> StreamCacheCreateFunction:
+    def create_temp_file_only_stream_cache() -> StreamCacheCreateCallable:
         return create_temp_file_only_stream_cache()
 
     @staticmethod
@@ -230,7 +230,7 @@ def close_and_log_exception(
     return initial_exception
 
 
-def create_memory_only_stream_cache() -> StreamCacheCreateFunction:
+def create_memory_only_stream_cache() -> StreamCacheCreateCallable:
     """Return a factory that produces fresh in-memory stream caches.
 
     Mirrors upstream ``IOUtils.createMemoryOnlyStreamCache`` (Java line
@@ -248,7 +248,7 @@ def create_memory_only_stream_cache() -> StreamCacheCreateFunction:
     return _create
 
 
-def create_temp_file_only_stream_cache() -> StreamCacheCreateFunction:
+def create_temp_file_only_stream_cache() -> StreamCacheCreateCallable:
     """Return a factory that produces fresh temp-file stream caches.
 
     Mirrors upstream ``IOUtils.createTempFileOnlyStreamCache`` (Java line
@@ -263,7 +263,7 @@ def create_temp_file_only_stream_cache() -> StreamCacheCreateFunction:
     setting = MemoryUsageSetting.setup_temp_file_only()
 
     def _create() -> RandomAccessStreamCache:
-        return ScratchFile(setting)
+        return cast("RandomAccessStreamCache", ScratchFile(setting))
 
     return _create
 
@@ -282,7 +282,7 @@ def create_protected_temp_dir() -> Path:
 
 
 def create_protected_temp_file(
-    directory: Path | str | None,
+    directory: Path | str | os.PathLike[str] | None,
     prefix: str | None,
     suffix: str | None,
 ) -> Path:

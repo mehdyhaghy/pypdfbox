@@ -9,7 +9,7 @@ xref gap detection. Library-first: certificate usage parsing comes from
 import logging
 import urllib.error
 import urllib.request
-from typing import TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from cryptography import x509
 from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID
@@ -20,6 +20,8 @@ from pypdfbox.cos.cos_name import COSName
 from pypdfbox.examples.util.connected_input_stream import ConnectedInputStream
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from email.message import Message
+
     from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
     from pypdfbox.pdmodel.pd_document import PDDocument
 
@@ -38,7 +40,15 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     the redirect status itself and only follows an ``http://X`` ->
     ``https://X`` upgrade, as upstream."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         return None
 
 
@@ -234,7 +244,7 @@ class SigUtils:
         sigs = list(document.get_signature_dictionaries())
         if not sigs:
             return None
-        last = max(sigs, key=lambda sig: sig.get_byte_range()[1])
+        last = max(sigs, key=lambda sig: cast("list[int]", sig.get_byte_range())[1])
         type_ = last.get_cos_object().get_item(COSName.TYPE)
         if type_ is None or type_ == _SIG or type_ == COSName.DOC_TIME_STAMP:
             return last
@@ -242,19 +252,21 @@ class SigUtils:
         return None
 
     @staticmethod
-    def extract_time_stamp_token_from_signer_information(signer_information) -> bytes | None:
+    def extract_time_stamp_token_from_signer_information(
+        signer_information: Any,
+    ) -> bytes | None:
         """Pull a TST attribute out of a CMS ``SignerInfo`` (upstream 298)."""
         return None
 
     @staticmethod
-    def validate_timestamp_token(time_stamp_token) -> None:
+    def validate_timestamp_token(time_stamp_token: Any) -> None:
         """Verify a TimeStampToken signature (upstream 318). Offline stub."""
 
     @staticmethod
     def verify_certificate_chain(
-        certificates_store,
-        cert_from_signed_data,
-        sign_date,
+        certificates_store: Any,
+        cert_from_signed_data: Any,
+        sign_date: Any,
     ) -> None:
         """Verify a CMS-extracted cert chain (upstream 343)."""
         from pypdfbox.examples.signature.cert.certificate_verifier import (
@@ -274,7 +286,7 @@ class SigUtils:
         return None
 
     @staticmethod
-    def get_certificate_from_time_stamp_token(time_stamp_token) -> object | None:
+    def get_certificate_from_time_stamp_token(time_stamp_token: Any) -> object | None:
         """Extract an X.509 cert from a TimeStampToken (upstream 391). Offline stub."""
         return None
 

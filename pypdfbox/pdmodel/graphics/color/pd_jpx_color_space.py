@@ -58,7 +58,7 @@ class PDJPXColorSpace(PDColorSpace):
             return list(self._awt_color_space.to_rgb(value))
         return list(value[:3])
 
-    def to_rgb_image(self, raster: Any) -> Any:
+    def to_rgb_image(self, raster: Any) -> Any:  # type: ignore[override]
         """Build an sRGB image by walking pixels through ``to_rgb``."""
         try:
             from PIL import Image
@@ -67,7 +67,7 @@ class PDJPXColorSpace(PDColorSpace):
         width = raster.get_width()
         height = raster.get_height()
         out = Image.new("RGB", (width, height))
-        pixels = out.load()
+        pixels: Any = out.load()
         n = self.get_number_of_components()
         for y in range(height):
             for x in range(width):
@@ -80,7 +80,7 @@ class PDJPXColorSpace(PDColorSpace):
                 )
         return out
 
-    def to_raw_image(self, raster: Any) -> Any:
+    def to_raw_image(self, raster: Any) -> Any:  # type: ignore[override]
         """Return the raster as-is in the underlying color space."""
         return raster
 

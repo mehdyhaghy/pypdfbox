@@ -60,7 +60,7 @@ class PrintTextColors(PDFTextStripper):
         unicode_ = getattr(text, "get_unicode", lambda: "")()
         gs = None
         try:
-            gs = self.get_graphics_state()
+            gs = self.get_graphics_state()  # type: ignore[attr-defined]
         except Exception:
             gs = None
         stroking_color = getattr(gs, "get_stroking_color", lambda: None)() if gs else None

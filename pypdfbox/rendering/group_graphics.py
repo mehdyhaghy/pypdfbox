@@ -430,7 +430,8 @@ class GroupGraphics:
         rx, ry, rw, rh = rect
         cx, cy = rx + rw / 2.0, ry + rh / 2.0
         sl, st, sr, sb = s
-        return sl <= cx <= sr and st <= cy <= sb
+        inside: bool = sl <= cx <= sr and st <= cy <= sb
+        return inside
 
     def rotate(self, *args: Any) -> None:
         """Rotate the transform. ``rotate(theta)`` or ``rotate(theta, x, y)``."""

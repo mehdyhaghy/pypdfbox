@@ -1,6 +1,6 @@
 import logging
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSDictionary, COSName, COSStream
 from pypdfbox.fontbox.ttf import OTFParser, TrueTypeFont, TTFParser
@@ -10,6 +10,7 @@ from .pd_cid_font import PDCIDFont
 
 if TYPE_CHECKING:
     from pypdfbox.fontbox.cid_font_mapping import CIDFontMapping
+    from pypdfbox.fontbox.ttf.open_type_font import OpenTypeFont
     from pypdfbox.pdmodel.common.pd_stream import PDStream
 
     from .pd_type0_font import PDType0Font
@@ -1017,7 +1018,7 @@ class PDCIDFontType2(PDCIDFont):
 
     # ---------- unicode -> bytes encoding ----------
 
-    def encode(self, unicode_codepoint: int) -> bytes:
+    def encode(self, unicode_codepoint: int) -> bytes:  # type: ignore[override]
         """Encode a single unicode codepoint as the descendant byte
         sequence for a Type 0 content stream.
 
@@ -1255,7 +1256,7 @@ class PDCIDFontType2(PDCIDFont):
         try:
             if not substitute.is_post_script():
                 return False
-            cff = substitute.get_cff()
+            cff = cast("OpenTypeFont", substitute).get_cff()
         except Exception:
             return False
         if cff is not None and not isinstance(cff, CFFCIDFont):
@@ -1298,10 +1299,13 @@ class PDCIDFontType2(PDCIDFont):
         if not callable(get_cid_font):
             return None
         try:
-            return get_cid_font(
-                self.get_base_font() or self.get_name() or "",
-                self.get_font_descriptor(),
-                self.get_cid_system_info(),
+            return cast(
+                "CIDFontMapping | None",
+                get_cid_font(
+                    self.get_base_font() or self.get_name() or "",
+                    self.get_font_descriptor(),
+                    self.get_cid_system_info(),
+                ),
             )
         except Exception:
             return None

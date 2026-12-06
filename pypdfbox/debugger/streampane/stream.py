@@ -19,7 +19,7 @@ or raw views, handled by the dispatcher in :meth:`get_stream`.
 
 import logging
 from collections import OrderedDict
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSName, COSStream
 from pypdfbox.pdmodel.common.pd_stream import PDStream
@@ -141,7 +141,7 @@ class Stream:
             parts.append(base.get_name())
         elif isinstance(base, COSArray):
             for i in range(base.size()):
-                parts.append(base.get(i).get_name())
+                parts.append(cast("COSName", base.get(i)).get_name())
         return "Encoded (" + ", ".join(parts) + ")"
 
     def create_filter_list(

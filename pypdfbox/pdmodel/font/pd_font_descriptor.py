@@ -2,7 +2,7 @@ from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSStream
 from pypdfbox.pdmodel.common.pd_stream import PDStream
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _FONT_DESCRIPTOR: COSName = COSName.get_pdf_name("FontDescriptor")
 _FONT_NAME: COSName = COSName.get_pdf_name("FontName")
 _FONT_FAMILY: COSName = COSName.get_pdf_name("FontFamily")

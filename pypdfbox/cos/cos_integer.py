@@ -22,6 +22,14 @@ class COSInteger(COSNumber):
 
     _cache: ClassVar[dict[int, COSInteger]] = {}
 
+    # Shared constants, bound at module level below.
+    ZERO: ClassVar[COSInteger]
+    ONE: ClassVar[COSInteger]
+    TWO: ClassVar[COSInteger]
+    THREE: ClassVar[COSInteger]
+    OUT_OF_RANGE_MAX: ClassVar[COSInteger]
+    OUT_OF_RANGE_MIN: ClassVar[COSInteger]
+
     # ``COSBase`` state defaults, held on the class so construction (a parser
     # hot path) skips the ``COSBase.__init__`` call: reads fall through to
     # these until a setter stores a per-instance value, exactly the values
@@ -186,10 +194,10 @@ for _v in range(_CACHE_LOW, _CACHE_HIGH + 1):
 del _v
 _cache_get = COSInteger._cache.get
 
-COSInteger.ZERO = COSInteger.get(0)  # type: ignore[attr-defined]
-COSInteger.ONE = COSInteger.get(1)  # type: ignore[attr-defined]
-COSInteger.TWO = COSInteger.get(2)  # type: ignore[attr-defined]
-COSInteger.THREE = COSInteger.get(3)  # type: ignore[attr-defined]
+COSInteger.ZERO = COSInteger.get(0)
+COSInteger.ONE = COSInteger.get(1)
+COSInteger.TWO = COSInteger.get(2)
+COSInteger.THREE = COSInteger.get(3)
 
 # Sentinel singletons returned by ``COSNumber.get`` when the textual literal
 # parses to a value outside Java's ``Long`` range — mirrors PDFBox's
@@ -199,5 +207,5 @@ _OUT_OF_RANGE_MAX = COSInteger(_LONG_MAX)
 _OUT_OF_RANGE_MAX.set_valid(False)
 _OUT_OF_RANGE_MIN = COSInteger(_LONG_MIN)
 _OUT_OF_RANGE_MIN.set_valid(False)
-COSInteger.OUT_OF_RANGE_MAX = _OUT_OF_RANGE_MAX  # type: ignore[attr-defined]
-COSInteger.OUT_OF_RANGE_MIN = _OUT_OF_RANGE_MIN  # type: ignore[attr-defined]
+COSInteger.OUT_OF_RANGE_MAX = _OUT_OF_RANGE_MAX
+COSInteger.OUT_OF_RANGE_MIN = _OUT_OF_RANGE_MIN

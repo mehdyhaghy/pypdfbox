@@ -1,10 +1,11 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSDictionary, COSName
 
 from .pd_annotation import PDAnnotation
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.interactive.action import (
         PDAction,
         PDAnnotationAdditionalActions,
@@ -70,7 +71,8 @@ class PDAnnotationWidget(PDAnnotation):
         absent) falls back to the spec default ``I``. Using ``get_name``
         here would wrongly discard a string-typed ``/H``.
         """
-        return self._dict.get_name_as_string(_H, "I")
+        name: str | None = self._dict.get_name_as_string(_H, "I")
+        return cast("str", name)
 
     def set_highlighting_mode(self, mode: str | None) -> None:
         if mode is None:
@@ -104,7 +106,10 @@ class PDAnnotationWidget(PDAnnotation):
             return
         self._dict.set_item(
             _A,
-            action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            cast(
+                "COSBase | None",
+                action.get_cos_object() if hasattr(action, "get_cos_object") else action,
+            ),
         )
 
     def has_action(self) -> bool:
@@ -144,7 +149,10 @@ class PDAnnotationWidget(PDAnnotation):
             return
         self._dict.set_item(
             _AA,
-            actions.get_cos_object() if hasattr(actions, "get_cos_object") else actions,
+            cast(
+                "COSBase | None",
+                actions.get_cos_object() if hasattr(actions, "get_cos_object") else actions,
+            ),
         )
 
     def has_actions(self) -> bool:
@@ -178,7 +186,10 @@ class PDAnnotationWidget(PDAnnotation):
             return
         self._dict.set_item(
             _BS,
-            bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            cast(
+                "COSBase | None",
+                bs.get_cos_object() if hasattr(bs, "get_cos_object") else bs,
+            ),
         )
 
     def has_border_style(self) -> bool:
@@ -215,7 +226,10 @@ class PDAnnotationWidget(PDAnnotation):
             return
         self._dict.set_item(
             _MK,
-            ac.get_cos_object() if hasattr(ac, "get_cos_object") else ac,
+            cast(
+                "COSBase | None",
+                ac.get_cos_object() if hasattr(ac, "get_cos_object") else ac,
+            ),
         )
 
     def has_appearance_characteristics(self) -> bool:

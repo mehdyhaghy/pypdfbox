@@ -1,7 +1,7 @@
 import contextlib
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 from .naming_table import NamingTable
 from .true_type_font import TrueTypeFont
@@ -408,7 +408,7 @@ class TTFParser:
             # PDFBOX-6216: an OTF PostScript font whose only outline table
             # is CFF2 is unsupported — flag it via set_error and stop, same
             # as upstream ``parseTableHeaders`` (TTFParser.java 3.0.8).
-            if font.is_supported_otf():
+            if cast("OpenTypeFont", font).is_supported_otf():
                 is_otf_and_post_script = True
             else:
                 out.set_error("OpenType fonts using CFF2 outlines are not supported")

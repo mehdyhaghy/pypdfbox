@@ -36,10 +36,10 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
 
 
-_FILTER: COSName = COSName.FILTER  # type: ignore[attr-defined]
+_FILTER: COSName = COSName.FILTER
 _DCT_DECODE: COSName = COSName.get_pdf_name("DCTDecode")
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_SUBTYPE: COSName = COSName.SUBTYPE
+_TYPE: COSName = COSName.TYPE
 _XOBJECT: COSName = COSName.get_pdf_name("XObject")
 _IMAGE: COSName = COSName.get_pdf_name("Image")
 

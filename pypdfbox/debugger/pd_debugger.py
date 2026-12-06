@@ -47,7 +47,7 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -235,7 +235,7 @@ class PDFDebugger:
         # Title and window-state restoration. ``_master`` is a Tk root or
         # Toplevel; ``ttk.Frame`` does not own ``title``.
         with contextlib.suppress(AttributeError, tk.TclError):
-            self._master.title(self.TITLE)  # type: ignore[union-attr]
+            cast("tk.Wm", self._master).title(self.TITLE)
 
         with contextlib.suppress(AttributeError, tk.TclError):
             # Mirror upstream WindowPrefs.getBounds, which reads the real
@@ -243,12 +243,12 @@ class PDFDebugger:
             # Python WindowPrefs defaults are 1280x800 — too small for
             # modern displays. Pass actual screen size so the default
             # bounds (screen/4 offset, screen/2 width+height) adapt.
-            sw = self._master.winfo_screenwidth()  # type: ignore[union-attr]
-            sh = self._master.winfo_screenheight()  # type: ignore[union-attr]
+            sw = self._master.winfo_screenwidth()
+            sh = self._master.winfo_screenheight()
             x, y, w, h = self._window_prefs.get_bounds(
                 screen_width=sw, screen_height=sh
             )
-            self._master.geometry(f"{w}x{h}+{x}+{y}")  # type: ignore[union-attr]
+            cast("tk.Wm", self._master).geometry(f"{w}x{h}+{x}+{y}")
 
     def _init_menu_bar(self) -> None:
         """Construct the menubar and attach it to the toplevel."""
@@ -1010,7 +1010,7 @@ class PDFDebugger:
         # Tear down the current widget without destroying any of its
         # children (callers retain references for testability).
         for child in self._right_frame.winfo_children():
-            child.pack_forget()
+            cast("tk.Widget", child).pack_forget()
         if widget is None:
             self._current_right_widget = None
             return
@@ -1149,7 +1149,7 @@ class PDFDebugger:
         if widget is None:
             self._show_text_details(node)
             return
-        self._replace_right_component(widget)
+        self._replace_right_component(cast("tk.Widget", widget))
 
     def _show_signature_pane(self, node: Any) -> None:
         underneath = self._get_underneath_object(node)
@@ -1319,7 +1319,7 @@ class PDFDebugger:
 
         from pypdfbox.rendering.pdf_renderer import PDFRenderer
 
-        renderer = PDFRenderer(self._document)
+        renderer = PDFRenderer(cast("PDDocument", self._document))
         # Upstream: pageable.setHintingEnabled(ViewMenu.isHintingEnabled()).
         hinting_setter = getattr(renderer, "set_hinting_enabled", None)
         if callable(hinting_setter):
@@ -1518,7 +1518,7 @@ class PDFDebugger:
             ):
                 self._read_pdf_file(self._current_file_path, "")
             with contextlib.suppress(AttributeError, tk.TclError):
-                self._toplevel.deiconify()  # type: ignore[union-attr]
+                cast("tk.Wm", self._toplevel).deiconify()
         except Exception as ex:  # mirrors upstream broad catch
             _LOG.error("PDFDebugger.call failed: %s", ex)
             with contextlib.suppress(Exception):
@@ -1664,7 +1664,7 @@ class PDFDebugger:
         text.insert("1.0", body)
         text.configure(state="disabled")
         text.pack(fill="both", expand=True)
-        dialog.transient(self._toplevel)
+        dialog.transient(cast("tk.Wm", self._toplevel))
         # Force the new Toplevel through the geometry queue immediately so
         # ``winfo_children`` on the master picks it up synchronously. On
         # Windows the MapNotify is otherwise deferred until the next
@@ -1697,7 +1697,7 @@ class PDFDebugger:
         text.insert("1.0", body)
         text.configure(state="disabled")
         text.pack(fill="both", expand=True)
-        dialog.transient(self._toplevel)
+        dialog.transient(cast("tk.Wm", self._toplevel))
 
     @staticmethod
     def convert_to_string(node: Any) -> str | None:
@@ -1747,7 +1747,7 @@ class PDFDebugger:
             else f"PDF Debugger - {Path(file_path).resolve()}"
         )
         with contextlib.suppress(AttributeError, tk.TclError):
-            self._toplevel.title(new_title)  # type: ignore[union-attr]
+            cast("tk.Wm", self._toplevel).title(new_title)
         self._populate_recent_files_menu()
 
     def _read_pdf_url(self, url_string: str, password: str | bytes = "") -> None:
@@ -1785,7 +1785,7 @@ class PDFDebugger:
             url_string if _is_mac_os() else f"PDF Debugger - {url_string}"
         )
         with contextlib.suppress(AttributeError, tk.TclError):
-            self._toplevel.title(new_title)  # type: ignore[union-attr]
+            cast("tk.Wm", self._toplevel).title(new_title)
         self._populate_recent_files_menu()
 
     def _enable_document_actions(self) -> None:
@@ -1819,7 +1819,7 @@ class PDFDebugger:
         for path in reversed(files):
             name = Path(path).name
 
-            def _opener(path=path) -> None:  # local default arg
+            def _opener(path: str = path) -> None:  # local default arg
                 with contextlib.suppress(OSError):
                     self._read_pdf_file(path, "")
 
@@ -2014,7 +2014,7 @@ class PDFDebugger:
             else:
                 title = f"PDF Debugger - {self._current_file_path}"
         with contextlib.suppress(AttributeError, tk.TclError):
-            self._toplevel.title(title)  # type: ignore[union-attr]
+            cast("tk.Wm", self._toplevel).title(title)
 
     def update_status(self, message: str = "") -> None:
         """Replace the status-bar text with ``message``.
@@ -2297,7 +2297,7 @@ def _ensure_default_root() -> tk.Tk:
     # ``tk._default_root`` is a private but stable Tkinter API.
     existing = getattr(tk, "_default_root", None)
     if existing is not None:
-        return existing
+        return cast("tk.Tk", existing)
     return tk.Tk()
 
 
@@ -2326,7 +2326,7 @@ def _convert_to_string(node: Any) -> str | None:
     if isinstance(node, COSNull):
         return "null"
     if isinstance(node, COSInteger):
-        return str(node.long_value() if hasattr(node, "long_value") else int(node))
+        return str(node.long_value() if hasattr(node, "long_value") else int(cast("Any", node)))
     if isinstance(node, COSName):
         return node.get_name()
     if isinstance(node, COSString):
@@ -2363,7 +2363,8 @@ def _read_stream_bytes(stream: COSStream, *, raw: bool = False) -> bytes:
     try:
         with creator() as data:
             if hasattr(data, "read"):
-                return data.read()
+                payload: bytes = data.read()
+                return payload
             return bytes(data)
     except OSError:
         return b""

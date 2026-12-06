@@ -12,7 +12,7 @@ import sys
 from collections.abc import Sequence
 from importlib import import_module
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 # (command, implementation module, one-line help). Order matters only for
 # ``--help`` rendering; argparse dispatches by name. The help strings must
@@ -107,7 +107,7 @@ def _build_root_parser() -> argparse.ArgumentParser:
         action=_LazySubParsersAction,
     )
     for name, module_name, help_text in _COMMANDS:
-        subparsers.add_lazy_parser(name, module_name, help_text)
+        cast("_LazySubParsersAction", subparsers).add_lazy_parser(name, module_name, help_text)
     return parser
 
 

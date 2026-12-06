@@ -5,6 +5,7 @@ annotations from any pages that referenced them.
 """
 
 import sys
+from typing import Any
 
 from pypdfbox.cos import COSName
 from pypdfbox.pdmodel.interactive.form.pd_field import PDField
@@ -59,7 +60,7 @@ class FieldRemover:
         result to ``dst``. Returns ``True`` when the field was located and
         removed. Mirrors upstream's ``remove`` (line 98)."""
         with PDDocument.load(src) as doc:
-            widget_set: list = []
+            widget_set: list[Any] = []
             acro_form = doc.get_document_catalog().get_acro_form()
             if acro_form is None:
                 return False

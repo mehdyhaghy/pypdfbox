@@ -10,9 +10,9 @@ if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_document import PDDocument
 
 
-_FILTER: COSName = COSName.FILTER  # type: ignore[attr-defined]
-_LENGTH: COSName = COSName.LENGTH  # type: ignore[attr-defined]
-_METADATA: COSName = COSName.METADATA  # type: ignore[attr-defined]
+_FILTER: COSName = COSName.FILTER
+_LENGTH: COSName = COSName.LENGTH
+_METADATA: COSName = COSName.METADATA
 _DL: COSName = COSName.get_pdf_name("DL")
 _DECODE_PARMS: COSName = COSName.get_pdf_name("DecodeParms")
 _DP: COSName = COSName.get_pdf_name("DP")

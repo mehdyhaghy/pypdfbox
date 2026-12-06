@@ -1,6 +1,6 @@
 import io
 import struct
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .byte_source import ByteSource
 from .cff_cid_font import CFFCIDFont
@@ -11,6 +11,9 @@ from .data_input_byte_array import DataInputByteArray
 from .dict_data import DictData
 from .dict_data import Entry as _DictEntry
 from .header import Header
+
+if TYPE_CHECKING:
+    from .cff_encoding import CFFEncoding
 
 
 class _BytesSource(ByteSource):
@@ -540,7 +543,7 @@ class CFFParser:
             msg = "Invalid negative index when reading a string"
             raise OSError(msg)
         if index <= 390:
-            return CFFStandardString.get_name(index)
+            return cast("str", CFFStandardString.get_name(index))
         if (
             self._string_index is not None
             and index - 391 < len(self._string_index)
@@ -936,6 +939,7 @@ class CFFParser:
         else:
             encoding_id = 0
 
+        encoding: CFFEncoding
         if encoding_id == 0:
             encoding = CFFStandardEncoding.get_instance()
         elif encoding_id == 1:

@@ -1,3 +1,5 @@
+from typing import cast
+
 
 class AccessPermission:
     """
@@ -57,7 +59,7 @@ class AccessPermission:
         if permissions is self._UNSET:
             self._bytes: int = self._DEFAULT_PERMISSIONS
         else:
-            self._bytes = int(permissions)  # type: ignore[arg-type]
+            self._bytes = int(cast("int", permissions))
         self._read_only: bool = False
 
     # ---------- raw access ----------

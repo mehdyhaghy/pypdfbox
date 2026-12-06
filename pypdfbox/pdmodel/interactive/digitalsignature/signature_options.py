@@ -10,7 +10,7 @@ size) used by :class:`PDDocument.add_signature`.
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from pypdfbox.io.io_utils import close_and_log_exception
 
@@ -84,8 +84,8 @@ class SignatureOptions:
         if hasattr(source, "length") and hasattr(source, "read"):
             import io as _io
 
-            length = source.length()  # type: ignore[attr-defined]
-            data = source.read(length)  # type: ignore[attr-defined]
+            length = source.length()
+            data = source.read(length)
             self._init_from_input(_io.BytesIO(data))
             return
         if hasattr(source, "read"):
@@ -102,8 +102,12 @@ class SignatureOptions:
         from pypdfbox.pdfparser.pdf_parser import PDFParser
 
         self._pdf_source = handle
-        parser = PDFParser(handle)
-        self._visual_signature = parser.parse().get_document()
+        from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
+
+        parser = PDFParser(RandomAccessReadBuffer(handle))
+        # PDFParser.parse() returns the COSDocument upstream reaches via
+        # PDDocument.getDocument().
+        self._visual_signature = parser.parse()
 
     def get_visual_signature(self) -> COSDocument | None:
         """Mirrors ``getVisualSignature`` (Java line 121)."""
@@ -131,7 +135,7 @@ class SignatureOptions:
         for resource in (self._visual_signature, self._pdf_source):
             if resource is not None and getattr(resource, "close", None) is not None:
                 first_exception = close_and_log_exception(
-                    resource, _LOG, "SignatureOptions", first_exception
+                    cast("Any", resource), _LOG, "SignatureOptions", first_exception
                 )
         if first_exception is not None:
             raise first_exception

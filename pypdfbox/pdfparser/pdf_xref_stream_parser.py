@@ -152,7 +152,7 @@ class PDFXrefStreamParser(BaseParser):
         """
         if self._src is not None:
             self._src.close()
-        self._document = None  # type: ignore[assignment]
+        self._document = None
         self._object_numbers = None
 
     _close = close

@@ -64,7 +64,7 @@ class ViewMenu(MenuBase):
 
     _instance: ClassVar[ViewMenu | None] = None
 
-    def __init__(self, pdf_debugger: Any = None, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, pdf_debugger: Any = None, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -77,7 +77,7 @@ class ViewMenu(MenuBase):
         # Mirror that exactly so the upstream method exists on the Python class.
         self.set_menu(self.create_view_menu())
 
-    def create_view_menu(self) -> tk.Menu:  # type: ignore[name-defined]
+    def create_view_menu(self) -> tk.Menu:
         """Build the *View* ``tk.Menu`` and return it.
 
         Direct port of upstream's private ``createViewMenu`` (promoted to
@@ -204,7 +204,7 @@ class ViewMenu(MenuBase):
     def get_instance(
         cls,
         pdf_debugger: Any = None,
-        master: tk.Misc | None = None,  # type: ignore[name-defined]
+        master: tk.Misc | None = None,
     ) -> ViewMenu:
         if cls._instance is None:
             cls._instance = cls(pdf_debugger=pdf_debugger, master=master)

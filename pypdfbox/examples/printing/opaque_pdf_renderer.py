@@ -8,6 +8,8 @@ operators into the page drawer so printing pipelines do not pay the
 transparency-group cost (PDFBOX-4123, PDFBOX-5605).
 """
 
+from typing import TYPE_CHECKING, cast
+
 from pypdfbox.examples.printing.opaque_draw_object import OpaqueDrawObject
 from pypdfbox.examples.printing.opaque_set_graphics_state_parameters import (
     OpaqueSetGraphicsStateParameters,
@@ -16,6 +18,9 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.rendering.page_drawer import PageDrawer
 from pypdfbox.rendering.page_drawer_parameters import PageDrawerParameters
 from pypdfbox.rendering.pdf_renderer import PDFRenderer
+
+if TYPE_CHECKING:
+    from pypdfbox.contentstream.operator_processor import OperatorProcessor
 
 
 class OpaquePDFRenderer(PDFRenderer):
@@ -49,7 +54,7 @@ class _OpaquePageDrawer(PageDrawer):
     def __init__(self, parameters: PageDrawerParameters) -> None:
         super().__init__(parameters)
         try:
-            self.add_operator(OpaqueDrawObject(self))
-            self.add_operator(OpaqueSetGraphicsStateParameters(self))
+            self.add_operator(cast("OperatorProcessor", OpaqueDrawObject(self)))
+            self.add_operator(cast("OperatorProcessor", OpaqueSetGraphicsStateParameters(self)))
         except AttributeError:  # pragma: no cover - bare scaffold
             pass

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from .type.type_mapping import TypeMapping
     from .xmp_schema import XMPSchema
 
 
@@ -69,7 +70,7 @@ class XMPMetadata:
         # ``private final TypeMapping typeMapping`` on ``XMPMetadata`` (line 67).
         # Built lazily here to avoid an import cycle at module load time —
         # ``TypeMapping`` lives under ``pypdfbox.xmpbox.type``.
-        self._type_mapping: object | None = None
+        self._type_mapping: TypeMapping | None = None
 
     # --- factory --------------------------------------------------------
 
@@ -139,7 +140,7 @@ class XMPMetadata:
 
     # --- type mapping --------------------------------------------------
 
-    def get_type_mapping(self) -> object:
+    def get_type_mapping(self) -> TypeMapping:
         """Return this packet's :class:`TypeMapping` instance.
 
         Mirror of upstream ``XMPMetadata.getTypeMapping()`` (line 127).

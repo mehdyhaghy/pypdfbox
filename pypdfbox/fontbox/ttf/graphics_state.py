@@ -45,6 +45,8 @@ class GraphicsState:
     ROUND_SUPER_45 = 7
     """Super round 45 degrees (set by S45ROUND)."""
 
+    _round_state: int
+
     __slots__ = (
         "_auto_flip",
         "_control_value_cut_in",

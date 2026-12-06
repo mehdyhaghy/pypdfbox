@@ -12,7 +12,7 @@ The class collects ``(COSObjectKey, COSBase)`` pairs via
 import logging
 from binascii import hexlify
 from io import BytesIO
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from pypdfbox.cos.cos_array import COSArray
 from pypdfbox.cos.cos_base import COSBase
@@ -107,7 +107,12 @@ class COSWriterObjectStream:
             return
         self._prepared_keys.append(key)
         self._prepared_objects.append(
-            obj.get_object() if isinstance(obj, COSObject) and obj.get_object() is not None else obj
+            cast(
+                "COSBase",
+                obj.get_object()
+                if isinstance(obj, COSObject) and obj.get_object() is not None
+                else obj,
+            )
         )
 
     def get_prepared_keys(self) -> list[COSObjectKey]:
@@ -154,7 +159,8 @@ class COSWriterObjectStream:
         concrete COS type and recurses into containers."""
         if obj is None:
             return
-        base: COSBase
+        # Exact-type dispatch through ``_KIND_CACHE`` narrows ``base`` below.
+        base: Any
         tp = type(obj)
         is_cos_object = _IS_COS_OBJECT.get(tp)
         if is_cos_object is None:
@@ -165,7 +171,7 @@ class COSWriterObjectStream:
                 if actual_key is not None:
                     self.write_object_reference(output, actual_key)
                     return
-            inner = obj.get_object()
+            inner = cast("COSObject", obj).get_object()
             if inner is None:
                 _LOG.debug("Can't dereference indirect object, writing COSNull instead %s", obj)
                 self.write_cos_null(output)
@@ -312,7 +318,7 @@ class _ListSink:
 _VALUE_KINDS: frozenset[int] = frozenset(
     (_K_STRING, _K_FLOAT, _K_INTEGER, _K_BOOLEAN, _K_NAME)
 )
-_END = object()
+_END: Any = object()
 
 
 # Pre-formatted ``b"N "`` for the integers documents use most (MCIDs, page
@@ -323,9 +329,9 @@ _INT_SP: dict[int, bytes] = {i: b"%d " % i for i in range(-128, 2048)}
 def _string_sp(cos_string: COSString) -> bytes:
     """``COSWriter.write_string`` output plus separator for an exact
     ``COSString`` (literal for 7-bit data without CR/LF, else hex)."""
-    data: bytes = cos_string._bytes  # type: ignore[attr-defined]
+    data: bytes = cos_string._bytes
     if (
-        not cos_string._force_hex_form  # type: ignore[attr-defined]
+        not cos_string._force_hex_form
         and data.isascii()
         and b"\r" not in data
         and b"\n" not in data
@@ -424,25 +430,25 @@ def serialize_packed_objects(
                 raise OSError(
                     f"Error: Adding unknown object reference to object stream:{item}"
                 )
-        return key  # type: ignore[return-value]
+        return cast("COSObjectKey | None", key)
 
     def emit_scalar(base: COSBase, kind: int, item: object) -> None:
         """Write a resolved non-container value (``write_cos_*``)."""
         if kind == _K_NAME:
             if type(base) is name_type:
-                append(name_sp(base))  # type: ignore[arg-type]
+                append(name_sp(base))
             else:
                 _write_pdf(base, sink)  # type: ignore[arg-type]
                 append(space)
         elif kind == _K_INTEGER:
             if type(base) is int_type:
-                append(b"%d " % base.value)  # type: ignore[attr-defined]
+                append(b"%d " % base.value)
             else:
                 _write_pdf(base, sink)  # type: ignore[arg-type]
                 append(space)
         elif kind == _K_STRING:
             if type(base) is string_type:
-                append(string_sp(base))  # type: ignore[arg-type]
+                append(string_sp(base))
             else:
                 write_string(base, sink)  # type: ignore[arg-type]
                 append(space)
@@ -457,7 +463,7 @@ def serialize_packed_objects(
     def emit_key(dkey: object) -> None:
         """Dictionary keys are written as top-level (PDFBOX-5927)."""
         if type(dkey) is name_type:
-            append(name_sp(dkey))  # type: ignore[arg-type]
+            append(name_sp(dkey))
         else:
             walk(dkey, True)
 
@@ -579,7 +585,7 @@ def serialize_packed_objects(
                 elif key is None:
                     key = pool_key(value, _K_NAME, value)  # type: ignore[arg-type]
             if key is None:
-                append(name_sp(value))  # type: ignore[arg-type]
+                append(name_sp(value))
                 return
         elif tv is int_type:
             if kinds_in_pool:
@@ -625,13 +631,14 @@ def serialize_packed_objects(
             append(ref_bytes(key))
 
     def emit_dict(cos_dict: COSDictionary, depth: int) -> None:
+        data: bytes | None
         append(b"<<")
-        for dkey, dvalue in cos_dict._items.items():  # type: ignore[attr-defined]
+        for dkey, dvalue in cos_dict._items.items():
             if dvalue is None:
                 continue
             if type(dkey) is name_type:
-                token = dkey._token_sp  # type: ignore[attr-defined]
-                append(name_sp(dkey) if token is None else token)  # type: ignore[arg-type]
+                token = dkey._token_sp
+                append(name_sp(dkey) if token is None else token)
             else:
                 emit_key(dkey)
             # Exact-type dispatch, commonest first (indirect references,
@@ -643,7 +650,7 @@ def serialize_packed_objects(
                 # ``emit_nested`` -> ``walk`` -> ``resolve`` -> ``pool_key``
                 # for every target type (a keyed target is always written as
                 # its reference); anything else takes the general path.
-                if dvalue._key is None:  # type: ignore[attr-defined]
+                if dvalue._key is None:
                     inner = (
                         dvalue._object  # type: ignore[attr-defined]
                         if dvalue._dereferenced  # type: ignore[attr-defined]
@@ -665,7 +672,7 @@ def serialize_packed_objects(
                 # direct scalar into a reference.
                 if no_pool and keys_get(id(dvalue), _END) is _END:
                     token = dvalue._token_sp  # type: ignore[attr-defined]
-                    append(name_sp(dvalue) if token is None else token)  # type: ignore[arg-type]
+                    append(name_sp(dvalue) if token is None else token)
                     continue
             elif tv is int_type:
                 if no_pool and keys_get(id(dvalue), _END) is _END:
@@ -705,15 +712,16 @@ def serialize_packed_objects(
         append(b">> ")
 
     def emit_array(cos_array: COSArray, depth: int) -> None:
+        data: bytes | None
         append(b"[")
-        for value in cos_array._items:  # type: ignore[attr-defined]
+        for value in cos_array._items:
             if value is None:
                 append(b"null ")
                 continue
             tv = type(value)
             if tv is object_type:
                 # Same keyed-reference fast path as ``emit_dict``.
-                if value._key is None:  # type: ignore[attr-defined]
+                if value._key is None:
                     inner = (
                         value._object  # type: ignore[attr-defined]
                         if value._dereferenced  # type: ignore[attr-defined]
@@ -739,7 +747,7 @@ def serialize_packed_objects(
             elif tv is name_type:
                 if no_pool and keys_get(id(value), _END) is _END:
                     token = value._token_sp  # type: ignore[attr-defined]
-                    append(name_sp(value) if token is None else token)  # type: ignore[arg-type]
+                    append(name_sp(value) if token is None else token)
                     continue
             elif tv is dict_type or tv is array_type or tv is stream_type:
                 key = keys_get(id(value), _END)

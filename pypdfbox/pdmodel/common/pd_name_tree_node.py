@@ -1,11 +1,12 @@
 import logging
 from abc import ABC, abstractmethod
+from typing import cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSNull, COSString
 
 _LOG = logging.getLogger(__name__)
 
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
+_KIDS: COSName = COSName.KIDS
 _NAMES: COSName = COSName.get_pdf_name("Names")
 _LIMITS: COSName = COSName.get_pdf_name("Limits")
 _MAX_NAMES_IN_LEAF = 64
@@ -284,7 +285,7 @@ class PDNameTreeNode[T](ABC):
             # yields a wrapper around a fresh empty dictionary. Mirror that
             # here so the upstream ``TestEmbeddedFiles#testNullEmbeddedFile``
             # contract holds — see CHANGES.md Wave 1360.
-            out[base.get_string()] = self.convert_cos_to_value(cos_value)
+            out[base.get_string()] = self.convert_cos_to_value(cast("COSBase", cos_value))
             i += 2
         return out
 

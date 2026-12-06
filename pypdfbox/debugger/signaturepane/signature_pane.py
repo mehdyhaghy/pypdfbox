@@ -25,6 +25,7 @@ import logging
 import tkinter as tk
 from dataclasses import dataclass, field
 from tkinter import ttk
+from typing import cast
 
 from pypdfbox.cos import COSString
 
@@ -134,8 +135,12 @@ class SignaturePane:
 
         self._asn1_text = self.create_text_view(cos_string)
         self._cert_tree = self._create_cert_view(cos_string)
-        self._tabbed_pane.add(self._asn1_text.master, text=self._ASN1_TAB)
-        self._tabbed_pane.add(self._cert_tree.master, text=self._CERTS_TAB)
+        self._tabbed_pane.add(
+            cast("tk.Widget", self._asn1_text.master), text=self._ASN1_TAB
+        )
+        self._tabbed_pane.add(
+            cast("tk.Widget", self._cert_tree.master), text=self._CERTS_TAB
+        )
 
     # ---- public accessors --------------------------------------------------
 

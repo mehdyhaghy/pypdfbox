@@ -349,7 +349,8 @@ def _read_stream(stream: COSStream, *, raw: bool) -> bytes:
         return b""
     with creator() as data:
         if hasattr(data, "read"):
-            return data.read()
+            payload: bytes = data.read()
+            return payload
         return bytes(data)
 
 
@@ -374,7 +375,8 @@ def _read_stream_partial(stream: COSStream, stop_index: int) -> bytes:
     except TypeError:
         data = creator()
     if hasattr(data, "read"):
-        return data.read()
+        decoded: bytes = data.read()
+        return decoded
     return bytes(data)
 
 

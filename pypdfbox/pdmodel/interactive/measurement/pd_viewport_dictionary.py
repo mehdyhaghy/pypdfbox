@@ -6,7 +6,7 @@ from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 if TYPE_CHECKING:
     from .pd_measure_dictionary import PDMeasureDictionary
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _BBOX: COSName = COSName.get_pdf_name("BBox")
 _NAME: COSName = COSName.get_pdf_name("Name")
 _MEASURE: COSName = COSName.get_pdf_name("Measure")

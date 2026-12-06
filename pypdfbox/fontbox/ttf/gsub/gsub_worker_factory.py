@@ -66,7 +66,7 @@ def _normalize_language(language: object) -> str:
     try:
         from ..model.language import Language
     except ImportError:
-        Language = None  # type: ignore[assignment]  # noqa: N806 (import fallback)
+        Language = None  # type: ignore[assignment, misc]  # noqa: N806 (import fallback)
     if Language is not None and isinstance(language, Language):
         return language.name.upper()
     return str(language).strip().upper()

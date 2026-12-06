@@ -8,7 +8,7 @@ from .pd_action import PDAction
 from .pd_windows_launch_params import PDWindowsLaunchParams
 
 _F: COSName = COSName.get_pdf_name("F")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _O: COSName = COSName.get_pdf_name("O")
 _P: COSName = COSName.get_pdf_name("P")
 _NEW_WINDOW: COSName = COSName.get_pdf_name("NewWindow")

@@ -409,7 +409,7 @@ def _compose_overlay(base: Any, overlay: Any) -> Any:
     base_rgba = base.convert("RGBA") if base.mode != "RGBA" else base.copy()
     overlay_rgba = overlay.convert("RGBA") if overlay.mode != "RGBA" else overlay
     if overlay_rgba.size != base_rgba.size:
-        overlay_rgba = overlay_rgba.resize(base_rgba.size, Image.LANCZOS)
+        overlay_rgba = overlay_rgba.resize(base_rgba.size, Image.Resampling.LANCZOS)
     base_rgba.alpha_composite(overlay_rgba)
     return base_rgba
 

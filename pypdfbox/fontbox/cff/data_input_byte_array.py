@@ -1,4 +1,5 @@
 import struct
+from typing import cast
 
 from .data_input import DataInput
 
@@ -98,18 +99,18 @@ class DataInputByteArray(DataInput):
             raise OSError("End off buffer reached")
         (value,) = struct.unpack_from(">H", self._buffer, self._position)
         self._position += 2
-        return value
+        return cast("int", value)
 
     def read_short(self) -> int:
         if len(self._buffer) - self._position < 2:
             raise OSError("End off buffer reached")
         (value,) = struct.unpack_from(">h", self._buffer, self._position)
         self._position += 2
-        return value
+        return cast("int", value)
 
     def read_int(self) -> int:
         if len(self._buffer) - self._position < 4:
             raise OSError("End off buffer reached")
         (value,) = struct.unpack_from(">i", self._buffer, self._position)
         self._position += 4
-        return value
+        return cast("int", value)

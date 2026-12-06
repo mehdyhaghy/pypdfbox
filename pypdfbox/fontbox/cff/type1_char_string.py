@@ -136,7 +136,7 @@ def _extended_extractor_class() -> Any:
 
     from ._subr_limits import LimitedT1OutlineExtractor
 
-    class _Type1ExtendedExtractor(LimitedT1OutlineExtractor):  # type: ignore[misc]
+    class _Type1ExtendedExtractor(LimitedT1OutlineExtractor):
         def op_dup(self, index: int) -> None:
             # PostScript ``dup``: duplicate the top of the operand stack.
             top = self.pop()
@@ -376,7 +376,7 @@ class Type1CharString:
         # the caller passes one, for ``__str__``-style introspection.
         self._type1_sequence: list[Any] = []
 
-        from fontTools.misc import psCharStrings
+        from fontTools.misc import psCharStrings  # type: ignore[import-untyped]
 
         if isinstance(sequence, psCharStrings.T1CharString):
             self._t1 = sequence

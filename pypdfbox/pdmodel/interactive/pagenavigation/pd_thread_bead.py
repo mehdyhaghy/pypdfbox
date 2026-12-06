@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSInteger, COSName
 
@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
     from .pd_thread import PDThread
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _BEAD: COSName = COSName.get_pdf_name("Bead")
 _T: COSName = COSName.get_pdf_name("T")
 _N: COSName = COSName.get_pdf_name("N")
@@ -241,7 +241,7 @@ class PDThreadBead:
                 if isinstance(value, (COSFloat, COSInteger)):
                     normalized.add(value)
                 else:
-                    normalized.add(COSInteger.ZERO)
+                    normalized.add(cast("Any", COSInteger).ZERO)
             return PDRectangle.from_cos_array(normalized)
         return None
 

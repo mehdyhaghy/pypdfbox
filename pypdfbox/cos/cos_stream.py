@@ -14,9 +14,9 @@ from .i_cos_visitor import ICOSVisitor
 
 _LOG = logging.getLogger(__name__)
 
-_FILTER: COSName = COSName.FILTER  # type: ignore[attr-defined]
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_LENGTH: COSName = COSName.LENGTH  # type: ignore[attr-defined]
+_FILTER: COSName = COSName.FILTER
+_TYPE: COSName = COSName.TYPE
+_LENGTH: COSName = COSName.LENGTH
 _DECODE_PARMS = COSName.get_pdf_name("DecodeParms")
 _DP = COSName.get_pdf_name("DP")
 _FILTER_NAME_ALIASES: dict[str, str] = {

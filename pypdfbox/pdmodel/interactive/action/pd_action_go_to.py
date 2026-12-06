@@ -6,7 +6,7 @@ from pypdfbox.pdmodel.interactive.documentnavigation.destination.pd_page_destina
 
 from .pd_action import PDAction
 
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 
 
 class PDActionGoTo(PDAction):

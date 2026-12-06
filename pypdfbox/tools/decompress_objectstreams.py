@@ -9,7 +9,9 @@ for hand-debugging files in a text editor.
 """
 import argparse
 import contextlib
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from pypdfbox.cos import COSDocument
 from pypdfbox.loader import Loader
@@ -17,7 +19,7 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 
 
 @contextlib.contextmanager
-def _open_doc(infile, password=None):
+def _open_doc(infile: Any, password: str | None = None) -> Iterator[PDDocument]:
     """Open ``infile`` and yield a :class:`PDDocument`. See
     :func:`pypdfbox.tools.extract_text._open_doc`."""
     result = Loader.load_pdf(infile, password)

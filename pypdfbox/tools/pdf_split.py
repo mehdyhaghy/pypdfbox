@@ -9,7 +9,9 @@ output files with the configured prefix.
 """
 import argparse
 import contextlib
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from pypdfbox.cos import COSDocument
 from pypdfbox.loader import Loader
@@ -18,7 +20,7 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 
 
 @contextlib.contextmanager
-def _open_doc(infile, password):
+def _open_doc(infile: Any, password: str | None) -> Iterator[PDDocument]:
     """Open ``infile`` and yield a :class:`PDDocument`. See
     :func:`pypdfbox.tools.extract_text._open_doc`."""
     result = Loader.load_pdf(infile, password)
@@ -57,7 +59,7 @@ class PDFSplit:
         splitter = Splitter()
         if self.output_prefix is None:
             self.output_prefix = str(Path(self.infile).resolve().with_suffix(""))
-        documents: list = []
+        documents: list[Any] = []
         try:
             with _open_doc(self.infile, self.password) as document:
                 start_end_page_set = False

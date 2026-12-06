@@ -73,5 +73,5 @@ def _build_photo_image(image: Any, width: int, height: int) -> Any:
             "Pillow (PIL) is required for HighResolutionImageIcon.get_photo_image()"
         ) from exc
 
-    resized = image.resize((width, height), Image.LANCZOS)
+    resized = image.resize((width, height), Image.Resampling.LANCZOS)
     return ImageTk.PhotoImage(resized)

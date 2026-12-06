@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -80,7 +80,7 @@ class PDNonTerminalField(PDField):
         """
         return self._field.get_dictionary_object(_V)
 
-    def set_value(self, value: COSBase | str | None) -> None:
+    def set_value(self, value: COSBase | str | None) -> None:  # type: ignore[override]
         """Set the value of this non-terminal node.
 
         Mirrors upstream's two ``setValue`` overloads: ``setValue(COSBase)``
@@ -117,7 +117,8 @@ class PDNonTerminalField(PDField):
         item = self.get_value()
         if item is None:
             return ""
-        return item.to_string()
+        text: str = cast("Any", item).to_string()
+        return text
 
     # ---------- /DV (raw COSBase per upstream) ----------
 

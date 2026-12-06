@@ -24,7 +24,7 @@ class TextStripperMenu(MenuBase):
 
     _instance: ClassVar[TextStripperMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -39,7 +39,7 @@ class TextStripperMenu(MenuBase):
     # --- singleton --------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> TextStripperMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> TextStripperMenu:
         if cls._instance is None:
             cls._instance = cls(master=master)
         return cls._instance

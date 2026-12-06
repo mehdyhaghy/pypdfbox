@@ -11,7 +11,7 @@ lazily so importers can register the class without requiring a Tk root.
 
 import contextlib
 import tkinter as tk
-from typing import Any
+from typing import Any, cast
 
 #: Default font scale factor matching upstream's ``size * 1.5``.
 _FONT_SCALE = 1.5
@@ -103,7 +103,7 @@ class TextDialog:
         if parent is not None:
             # ``transient`` is a no-op on some window managers.
             with contextlib.suppress(tk.TclError):  # pragma: no cover - platform
-                toplevel.transient(parent)
+                toplevel.transient(cast("tk.Wm", parent))
         text = tk.Text(toplevel, wrap="none")
         scroll = tk.Scrollbar(toplevel, orient="vertical", command=text.yview)
         text.configure(yscrollcommand=scroll.set)

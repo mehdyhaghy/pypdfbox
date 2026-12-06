@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from .afm_loader import AfmMetrics
     from .pd_font_descriptor import PDFontDescriptor
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_SUBTYPE: COSName = COSName.SUBTYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_SUBTYPE: COSName = COSName.SUBTYPE
 _FONT: COSName = COSName.get_pdf_name("Font")
 _BASE_FONT: COSName = COSName.get_pdf_name("BaseFont")
 _FONT_DESCRIPTOR: COSName = COSName.get_pdf_name("FontDescriptor")

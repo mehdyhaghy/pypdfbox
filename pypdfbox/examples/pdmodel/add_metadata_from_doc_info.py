@@ -19,12 +19,18 @@ template that walks the same field set the upstream serializer would emit.
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from xml.dom.minidom import Document, Element
 
 from pypdfbox.loader import Loader
 from pypdfbox.pdmodel.common.pd_metadata import PDMetadata
 from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.xmpbox import XMPMetadata
+
+if TYPE_CHECKING:
+    from pypdfbox.xmpbox.adobe_pdf_schema import AdobePDFSchema
+    from pypdfbox.xmpbox.dublin_core_schema import DublinCoreSchema
+    from pypdfbox.xmpbox.xmp_basic_schema import XMPBasicSchema
 
 _RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
 _X_NS = "adobe:ns:meta/"
@@ -56,13 +62,13 @@ class AddMetadataFromDocInfo:
 
             metadata = XMPMetadata.create_xmp_metadata()
 
-            pdf_schema = metadata.create_and_add_adobe_pdf_schema()
+            pdf_schema = cast("AdobePDFSchema", metadata.create_and_add_adobe_pdf_schema())
             if info.get_keywords() is not None:
                 pdf_schema.set_keywords(info.get_keywords())
             if info.get_producer() is not None:
                 pdf_schema.set_producer(info.get_producer())
 
-            basic_schema = metadata.create_and_add_xmp_basic_schema()
+            basic_schema = cast("XMPBasicSchema", metadata.create_and_add_xmp_basic_schema())
             mod_date = info.get_modification_date()
             if mod_date is not None:
                 basic_schema.set_modify_date(mod_date)
@@ -70,15 +76,15 @@ class AddMetadataFromDocInfo:
             if create_date is not None:
                 basic_schema.set_create_date(create_date)
             if info.get_creator() is not None:
-                basic_schema.set_creator_tool(info.get_creator())
+                basic_schema.set_creator_tool(cast("str", info.get_creator()))
             basic_schema.set_metadata_date(datetime.now().astimezone())
 
-            dc_schema = metadata.create_and_add_dublin_core_schema()
+            dc_schema = cast("DublinCoreSchema", metadata.create_and_add_dublin_core_schema())
             if info.get_title() is not None:
-                dc_schema.set_title(info.get_title())
+                dc_schema.set_title(cast("str", info.get_title()))
             dc_schema.add_creator("PDFBox")
             if info.get_subject() is not None:
-                dc_schema.set_description(info.get_subject())
+                dc_schema.set_description(cast("str", info.get_subject()))
 
             metadata_stream = PDMetadata(document)
             catalog.set_metadata(metadata_stream)

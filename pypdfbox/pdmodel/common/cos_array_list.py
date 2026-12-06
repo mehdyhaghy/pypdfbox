@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -77,7 +77,7 @@ class COSArrayList[E]:
             # directly; growing the list upgrades it to an array.
             self._array = COSArray()
             self._array.add(cos_array)
-            self._actual = [actual_list]  # type: ignore[list-item]
+            self._actual = [actual_list]
             self._parent_dict = dictionary
             self._dict_key = dictionary_key
         else:
@@ -136,7 +136,7 @@ class COSArrayList[E]:
 
     def _promote_parent_dict(self) -> None:
         if self._parent_dict is not None:
-            self._parent_dict.set_item(self._dict_key, self._array)
+            self._parent_dict.set_item(cast("COSName", self._dict_key), self._array)
             self._parent_dict = None
 
     def add(self, item: E, index: int | None = None) -> bool:
@@ -185,7 +185,7 @@ class COSArrayList[E]:
             )
         cos = _to_cos(element)
         if self._parent_dict is not None and index == 0:
-            self._parent_dict.set_item(self._dict_key, cos)
+            self._parent_dict.set_item(cast("COSName", self._dict_key), cos)
         self._array.set(index, cos)
         previous = self._actual[index]
         self._actual[index] = element
@@ -227,25 +227,25 @@ class COSArrayList[E]:
                 if self._array.get_object(i) == cos_item:
                     self._array.remove_at(i)
             for i in range(len(self._actual) - 1, -1, -1):
-                if self._actual[i] == item:  # type: ignore[comparison-overlap]
+                if self._actual[i] == item:
                     self._actual.pop(i)
                     changed = True
         return changed
 
     def retain_all(self, c: Iterable[object]) -> bool:
         retain = list(c)
-        retain_cos = {id(_to_cos(item)) for item in retain}
+        retain_cos: set[object] = {id(_to_cos(item)) for item in retain}
         for i in range(self._array.size() - 1, -1, -1):
             obj = self._array.get_object(i)
             if id(obj) not in retain_cos and obj not in retain_cos:
                 self._array.remove_at(i)
         before = len(self._actual)
-        self._actual[:] = [item for item in self._actual if item in retain]  # type: ignore[operator]
+        self._actual[:] = [item for item in self._actual if item in retain]
         return before != len(self._actual)
 
     def clear(self) -> None:
         if self._parent_dict is not None:
-            self._parent_dict.set_item(self._dict_key, None)
+            self._parent_dict.set_item(cast("COSName", self._dict_key), None)
         self._actual.clear()
         self._array.clear()
 
@@ -295,7 +295,7 @@ class COSArrayList[E]:
             return self._actual == other
         return NotImplemented
 
-    def __hash__(self) -> int:  # type: ignore[override]
+    def __hash__(self) -> int:
         return id(self)
 
     def __repr__(self) -> str:
@@ -347,7 +347,8 @@ def _to_cos(value: Any) -> COSBase:
         return COSNull.NULL
     get_cos = getattr(value, "get_cos_object", None)
     if callable(get_cos):
-        return get_cos()
+        cos: COSBase = get_cos()
+        return cos
     raise TypeError(
         f"COSArrayList: cannot convert {type(value).__name__} to COSBase"
     )

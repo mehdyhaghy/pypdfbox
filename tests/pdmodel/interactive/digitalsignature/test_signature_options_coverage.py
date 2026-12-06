@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
 from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
     DEFAULT_SIGNATURE_SIZE,
     SignatureOptions,
@@ -25,7 +26,8 @@ from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
 
 
 class _FakeParser:
-    """Stub mirroring ``PDFParser(source).parse().get_document()``."""
+    """Stub mirroring ``PDFParser(source).parse()``, which returns the
+    ``COSDocument`` directly."""
 
     last_source: object | None = None
 
@@ -33,10 +35,7 @@ class _FakeParser:
         type(self).last_source = source
 
     def parse(self) -> MagicMock:
-        wrapper = MagicMock()
-        cos_doc = MagicMock()
-        wrapper.get_document.return_value = cos_doc
-        return wrapper
+        return MagicMock()
 
 
 def _patch_parser():
@@ -135,8 +134,8 @@ def test_set_visual_signature_from_binary_io() -> None:
             handle = io.BytesIO(b"%PDF-1.4\n%%EOF\n")
             opts.set_visual_signature(handle)
             assert opts.get_visual_signature() is not None
-            # The handle is what we passed in.
-            assert _FakeParser.last_source is handle
+            # The parser gets the handle wrapped in a RandomAccessReadBuffer.
+            assert isinstance(_FakeParser.last_source, RandomAccessReadBuffer)
         finally:
             opts.close()
 
@@ -158,7 +157,7 @@ def test_set_visual_signature_from_visible_sig_properties() -> None:
         try:
             opts.set_visual_signature(FakeProps(stream))
             assert opts.get_visual_signature() is not None
-            assert _FakeParser.last_source is stream
+            assert isinstance(_FakeParser.last_source, RandomAccessReadBuffer)
         finally:
             opts.close()
 
@@ -187,8 +186,8 @@ def test_init_from_random_access_read_with_length_and_read() -> None:
         try:
             opts.init_from_random_access_read(_StubRAR(b"%PDF-1.4\n%%EOF\n"))
             assert opts.get_visual_signature() is not None
-            # The parser saw a BytesIO wrapping the read bytes.
-            assert isinstance(_FakeParser.last_source, io.BytesIO)
+            # The parser saw a RandomAccessReadBuffer over the read bytes.
+            assert isinstance(_FakeParser.last_source, RandomAccessReadBuffer)
         finally:
             opts.close()
 
@@ -200,7 +199,7 @@ def test_init_from_random_access_read_with_plain_stream() -> None:
         try:
             opts.init_from_random_access_read(stream)
             assert opts.get_visual_signature() is not None
-            assert _FakeParser.last_source is stream
+            assert isinstance(_FakeParser.last_source, RandomAccessReadBuffer)
         finally:
             opts.close()
 

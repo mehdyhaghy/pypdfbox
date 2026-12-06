@@ -5,6 +5,7 @@ Mirrors ``org.apache.pdfbox.pdfwriter.compress.COSObjectPool`` (PDFBox 3.0,
 """
 
 import contextlib
+from typing import cast
 
 from pypdfbox.cos.cos_base import COSBase
 from pypdfbox.cos.cos_object import COSObject
@@ -44,7 +45,7 @@ class COSObjectPool:
                 obj.set_key(actual_key)
         else:
             self._highest_xref_object_number = max(
-                key.get_number(), self._highest_xref_object_number
+                cast("COSObjectKey", key).get_number(), self._highest_xref_object_number
             )
 
         self._key_pool[actual_key] = obj

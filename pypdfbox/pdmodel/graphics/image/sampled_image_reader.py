@@ -201,7 +201,7 @@ class SampledImageReader:
         # Output: RGBA when colour-key mask present, else RGB.
         mode_out = "RGBA" if color_key_ranges is not None else "RGB"
         out_image = Image.new(mode_out, (out_w, out_h))
-        out_pixels = out_image.load()
+        out_pixels: Any = out_image.load()
 
         for src_y in range(height):
             row_samples: list[tuple[list[int], bool]] = []
@@ -241,6 +241,7 @@ class SampledImageReader:
                     continue
                 comps, is_masked = row_samples[src_x]
                 # Expand grayscale -> RGB; clip CMYK / multi-channel to first 3.
+                pixel: tuple[int, ...]
                 if len(comps) == 1:
                     pixel = (comps[0], comps[0], comps[0])
                 elif len(comps) >= 3:
@@ -304,7 +305,7 @@ class SampledImageReader:
             mode = "L"
 
         out = Image.new(mode, (width, height))
-        pixels = out.load()
+        pixels: Any = out.load()
         reader = _BitReader(data)
         for py in range(height):
             for px in range(width):

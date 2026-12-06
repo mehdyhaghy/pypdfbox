@@ -18,6 +18,7 @@ so a caller bringing their own TTF gets faithful upstream behaviour.
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.pdmodel.font.pd_type0_font import PDType0Font
@@ -26,6 +27,9 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.pdmodel.pd_page import PDPage
 from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.font.pd_font import PDFont
 
 # Default output filename matches upstream ``document.save("example.pdf")``.
 _DEFAULT_OUTPUT = "example.pdf"
@@ -72,9 +76,10 @@ class EmbeddedFonts:
         deviation documented in the module docstring.
         """
         with PDDocument() as doc:
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
 
+            font: PDFont
             if ttf_path is not None:
                 font = PDType0Font.load(doc, ttf_path)
             else:

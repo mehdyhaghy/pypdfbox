@@ -11,6 +11,7 @@ The Java upstream is G4-only (Group 4 / T.6), and so is this wrapper.
 
 import contextlib
 import io
+from collections.abc import Buffer
 from typing import BinaryIO
 
 from pypdfbox.cos import COSDictionary
@@ -58,7 +59,7 @@ class CCITTFaxEncoderStream(io.RawIOBase):
     def writable(self) -> bool:
         return True
 
-    def write(self, b) -> int:  # type: ignore[override]
+    def write(self, b: int | Buffer) -> int:
         if isinstance(b, int):
             self._raw.append(b)
             self._flushed = False

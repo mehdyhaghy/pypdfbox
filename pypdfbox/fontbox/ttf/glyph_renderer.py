@@ -22,7 +22,9 @@ from .glyf_descript import GlyfDescript
 from .point import Point
 
 if TYPE_CHECKING:
-    from fontTools.pens.recordingPen import RecordingPen
+    from fontTools.pens.recordingPen import (  # type: ignore[import-untyped]
+        RecordingPen,
+    )
 
 
 _LOG = logging.getLogger(__name__)

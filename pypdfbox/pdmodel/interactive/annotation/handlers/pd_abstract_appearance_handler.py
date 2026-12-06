@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import COSName, COSStream
 
@@ -12,6 +12,8 @@ from .pd_appearance_handler import PDAppearanceHandler
 
 if TYPE_CHECKING:
     from pypdfbox.cos import COSArray
+    from pypdfbox.pdmodel.font.pd_font import PDFont
+    from pypdfbox.pdmodel.graphics.color.pd_color_space import PDColorSpace
 
     from ....pd_document import PDDocument
     from ....pd_rectangle import PDRectangle
@@ -136,7 +138,7 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
     ) -> None:
         self._annotation = annotation
         self._document = document
-        self._default_font: object | None = None  # PDFont, lazily built
+        self._default_font: PDFont | None = None  # PDFont, lazily built
 
     # ---------- accessors ----------
 
@@ -163,7 +165,7 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
     def get_rectangle(self) -> PDRectangle | None:
         return self._annotation.get_rectangle()
 
-    def get_default_font(self) -> object:
+    def get_default_font(self) -> PDFont:
         """Return a lazily-constructed Helvetica :class:`PDType1Font` for
         appearance text. Mirrors upstream ``getDefaultFont()`` — used by
         text-bearing handlers (free-text, widget) that need *some* usable
@@ -414,12 +416,13 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
         rect_differences = annotation.get_rect_differences()
         if not rect_differences:
             border_box = self.get_padded_rectangle(
-                self.get_rectangle(), line_width / 2
+                cast("PDRectangle", self.get_rectangle()), line_width / 2
             )
             annotation.set_rect_differences(line_width / 2)
             annotation.set_rectangle(
                 self.add_rect_differences(
-                    self.get_rectangle(), annotation.get_rect_differences()
+                    cast("PDRectangle", self.get_rectangle()),
+                    annotation.get_rect_differences(),
                 )
             )
             # When the normal appearance stream was generated, BBox/Matrix
@@ -441,7 +444,7 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
                 )
             return border_box
         border_box = self.apply_rect_differences(
-            self.get_rectangle(), rect_differences
+            cast("PDRectangle", self.get_rectangle()), rect_differences
         )
         return self.get_padded_rectangle(border_box, line_width / 2)
 
@@ -643,6 +646,7 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
         from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
         from pypdfbox.pdmodel.graphics.color.pd_device_rgb import PDDeviceRGB
 
+        color_space: PDColorSpace
         if len(components) == 1:
             color_space = PDDeviceGray.INSTANCE
         elif len(components) == 4:

@@ -42,7 +42,7 @@ class PDComboBox(PDChoice):
 
     # ---------- /V + appearance ----------
 
-    def set_value(
+    def set_value(  # type: ignore[override]
         self,
         value: list[str] | str | None,
         regenerate_appearance: bool | None = None,

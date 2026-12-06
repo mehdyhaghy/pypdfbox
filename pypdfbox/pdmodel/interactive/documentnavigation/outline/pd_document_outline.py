@@ -2,9 +2,9 @@ from pypdfbox.cos import COSDictionary, COSName
 
 from .pd_outline_node import PDOutlineNode
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _OUTLINES: COSName = COSName.get_pdf_name("Outlines")
-_COUNT: COSName = COSName.COUNT  # type: ignore[attr-defined]
+_COUNT: COSName = COSName.COUNT
 
 
 class PDDocumentOutline(PDOutlineNode):

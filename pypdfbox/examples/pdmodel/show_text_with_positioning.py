@@ -18,6 +18,8 @@ identically against any simple font. The trailing Type0/word-spacing-no-effect
 demonstration is therefore dropped.
 """
 
+from typing import Any, cast
+
 from pypdfbox.examples.pdmodel._font_helpers import make_standard14_type1_font
 from pypdfbox.pdmodel.font.standard14_fonts import FontName
 from pypdfbox.pdmodel.pd_document import PDDocument
@@ -50,7 +52,7 @@ class ShowTextWithPositioning:
         with PDDocument() as doc:
             # Helvetica stands in for LiberationSans (see module docstring).
             font = make_standard14_type1_font(FontName.HELVETICA)
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             doc.add_page(page)
 
             # String width in text-space units (per upstream, 1/1000 em
@@ -74,17 +76,17 @@ class ShowTextWithPositioning:
 
                 # Line 1 — non-justified at top of page.
                 content_stream.set_text_matrix(
-                    Matrix.get_translate_instance(
+                    cast("Any", Matrix.get_translate_instance(
                         0, page_size.get_height() - string_height / 1000.0,
-                    ),
+                    )),
                 )
                 content_stream.show_text(message)
 
                 # Line 2 — word-justified.
                 content_stream.set_text_matrix(
-                    Matrix.get_translate_instance(
+                    cast("Any", Matrix.get_translate_instance(
                         0, page_size.get_height() - string_height / 1000.0 * 2,
-                    ),
+                    )),
                 )
                 justify_width = page_size.get_width() * 1000.0 - string_width
                 parts = message.split(" ")
@@ -92,7 +94,7 @@ class ShowTextWithPositioning:
                     (justify_width / (len(parts) - 1))
                     / ShowTextWithPositioning.FONT_SIZE
                 )
-                text: list[str | float] = []
+                text: list[str | bytes | float | int] = []
                 for index, part in enumerate(parts):
                     if index != 0:
                         text.append(" ")
@@ -102,9 +104,9 @@ class ShowTextWithPositioning:
 
                 # Line 3 — letter-justified.
                 content_stream.set_text_matrix(
-                    Matrix.get_translate_instance(
+                    cast("Any", Matrix.get_translate_instance(
                         0, page_size.get_height() - string_height / 1000.0 * 3,
-                    ),
+                    )),
                 )
                 text = []
                 extra_letter_width = (
@@ -119,9 +121,9 @@ class ShowTextWithPositioning:
 
                 # Line 4 — show_text with word-spacing applied.
                 content_stream.set_text_matrix(
-                    Matrix.get_translate_instance(
+                    cast("Any", Matrix.get_translate_instance(
                         0, page_size.get_height() - string_height / 1000.0 * 4,
-                    ),
+                    )),
                 )
                 word_spacing = (
                     (page_size.get_width() * 1000.0 - string_width)

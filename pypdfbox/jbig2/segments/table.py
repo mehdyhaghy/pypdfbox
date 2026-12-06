@@ -37,6 +37,8 @@ class Table(SegmentData):
         self.ht_high = 0
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 7
         bit = self.sub_input_stream.read_bit()
         if bit == 1:
@@ -78,4 +80,6 @@ class Table(SegmentData):
         return self.ht_high
 
     def get_sub_input_stream(self) -> SubInputStream:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         return self.sub_input_stream

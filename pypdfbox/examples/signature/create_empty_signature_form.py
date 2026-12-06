@@ -30,7 +30,7 @@ class CreateEmptySignatureForm:
         from pypdfbox.pdmodel.pd_resources import PDResources
 
         with PDDocument() as document:
-            page = PDPage(PDRectangle.A4)
+            page = PDPage(PDRectangle.A4)  # type: ignore[attr-defined]
             document.add_page(page)
 
             font = PDFontFactory.create_default_font(

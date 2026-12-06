@@ -187,6 +187,9 @@ class Tokenizer:
         self._handler.token("".join(self._buffer))
 
 
+_SyntaxHandlerType = SyntaxHandler
+
+
 class Parser:
     """Parser for PDF Type 4 functions.
 
@@ -207,7 +210,7 @@ class Parser:
         pass
 
     @staticmethod
-    def parse(input: str, handler: SyntaxHandler) -> None:  # upstream parameter name
+    def parse(input: str, handler: _SyntaxHandlerType) -> None:  # upstream parameter name
         """Parse a Type 4 function, dispatching syntactic elements to
         ``handler``.
 

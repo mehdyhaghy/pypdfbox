@@ -13,6 +13,7 @@ Every kernel's ``f(x)`` is ported verbatim; the polynomial coefficient tables in
 
 import math
 from enum import Enum, unique
+from typing import cast
 
 
 @unique
@@ -38,6 +39,8 @@ class FilterType(Enum):
     # The upstream enum holds a mutable static default initialised to Triangle.
     # Exposed via the get/set classmethods below so the static-default surface
     # matches upstream.
+    _default_filter: FilterType
+
     @classmethod
     def set_default_filter_type(cls, default_filter: FilterType) -> None:
         """Mirror ``FilterType.setDefaultFilterType``."""
@@ -49,7 +52,7 @@ class FilterType(Enum):
         return cls._default_filter
 
 
-FilterType._default_filter = FilterType.TRIANGLE  # type: ignore[attr-defined]
+FilterType._default_filter = FilterType.TRIANGLE
 
 
 class Filter:
@@ -74,7 +77,7 @@ class Filter:
         """Mirror ``Filter.nameByType``."""
         if type_ is None:
             raise ValueError("type must not be null")
-        return type_.value
+        return cast("str", type_.value)
 
     @staticmethod
     def type_by_name(name: str) -> FilterType:
@@ -415,4 +418,4 @@ def _to_float32(value: float) -> float:
     """Truncate a double to single precision, mirroring Java's ``(float)`` cast."""
     import struct
 
-    return struct.unpack("f", struct.pack("f", value))[0]
+    return cast("float", struct.unpack("f", struct.pack("f", value))[0])

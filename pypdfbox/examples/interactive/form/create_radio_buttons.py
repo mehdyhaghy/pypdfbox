@@ -11,6 +11,7 @@ hand-painting — that lands with the rendering / appearance cluster.
 
 import contextlib
 import sys
+from typing import Any
 
 from pypdfbox.cos import COSDictionary
 from pypdfbox.pdmodel.graphics.color.pd_color import PDColor
@@ -105,7 +106,7 @@ class CreateRadioButtons:
             document.save(filename)
 
     @staticmethod
-    def get_line_width(widget) -> float:  # type: ignore[no-untyped-def]
+    def get_line_width(widget: PDAnnotationWidget) -> float:
         """Return the widget's border width — promoted from the upstream
         static helper (line 158)."""
         bs = widget.get_border_style()
@@ -115,8 +116,8 @@ class CreateRadioButtons:
 
     @staticmethod
     def create_appearance_stream(
-        document, widget, on: bool  # type: ignore[no-untyped-def]
-    ):
+        document: PDDocument, widget: PDAnnotationWidget, on: bool
+    ) -> None:
         """Build the on/off radio-circle appearance stream — promoted
         from upstream's private static ``createAppearanceStream``
         (line 128).
@@ -130,8 +131,8 @@ class CreateRadioButtons:
 
     @staticmethod
     def draw_circle(
-        cs, x: float, y: float, r: float
-    ) -> None:  # type: ignore[no-untyped-def]
+        cs: Any, x: float, y: float, r: float
+    ) -> None:
         """Paint a circle with the four-Bezier approximation onto an
         appearance content stream — promoted from upstream's private
         static ``drawCircle`` (line 168).

@@ -4586,6 +4586,7 @@ class GlyphList:
         """
         del number_of_entries  # accepted for parity, unused (dicts auto-grow)
 
+        lines: Iterable[str]
         if isinstance(source, str):
             with open(source, "rb") as fh:
                 data = fh.read()
@@ -4618,6 +4619,7 @@ class GlyphList:
         classmethod that returns the parsed mapping rather than mutating an
         instance, since pypdfbox builds :class:`GlyphList` from a dict.
         """
+        lines: Iterable[str]
         if isinstance(source, str):
             with open(source, "rb") as fh:
                 data = fh.read()

@@ -1,6 +1,8 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSArray
+
     from .pd_function_type0 import PDFunctionType0
 
 
@@ -97,7 +99,7 @@ class Rinterpol:
 
         Mirrors upstream ``calcSampleIndex(int[])`` (Java line 351).
         """
-        size_values = self._function.get_size().to_float_array()
+        size_values = cast("COSArray", self._function.get_size()).to_float_array()
         index = 0
         size_product = 1
         dimension = len(vector)

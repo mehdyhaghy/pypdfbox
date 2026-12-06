@@ -108,7 +108,7 @@ class PDAppearanceContentStream(PDPageContentStream):
             return
         if self._compress:
             with self._target_stream.create_output_stream(
-                COSName.FLATE_DECODE  # type: ignore[attr-defined]
+                COSName.FLATE_DECODE
             ) as out:
                 out.write(data)
         else:
@@ -263,7 +263,7 @@ class PDAppearanceContentStream(PDPageContentStream):
     # form XObject painting
     # ------------------------------------------------------------------
 
-    def draw_form(self, form_xobject: object) -> None:
+    def draw_form(self, form_xobject: object) -> None:  # type: ignore[override]
         """Emit ``/<key> Do`` — paint a form XObject, registering it under
         ``/Resources/XObject`` if needed.
 

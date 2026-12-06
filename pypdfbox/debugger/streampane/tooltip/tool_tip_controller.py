@@ -161,7 +161,8 @@ class ToolTipController:
         getter = getattr(text_component, "get", None)
         if callable(getter):
             try:
-                return getter("1.0", "end")
+                full_text: str = getter("1.0", "end")
+                return full_text
             except Exception as exc:  # pragma: no cover - tk error guard
                 _LOG.error("%s", exc)
                 return None
@@ -234,7 +235,8 @@ class ToolTipController:
         if not callable(getter):
             return None
         try:
-            return getter(f"{line_number}.0", f"{line_number}.end")
+            line_text: str = getter(f"{line_number}.0", f"{line_number}.end")
+            return line_text
         except Exception as exc:  # pragma: no cover - tk error guard
             _LOG.error("%s", exc)
             return None

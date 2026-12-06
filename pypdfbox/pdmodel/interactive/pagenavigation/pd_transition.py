@@ -12,15 +12,15 @@ from .pd_transition_direction import PDTransitionDirection
 from .pd_transition_motion import PDTransitionMotion
 from .pd_transition_style import PDTransitionStyle
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _TRANS: COSName = COSName.get_pdf_name("Trans")
 _S: COSName = COSName.get_pdf_name("S")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _M: COSName = COSName.get_pdf_name("M")
 _DM: COSName = COSName.get_pdf_name("Dm")
 _DI: COSName = COSName.get_pdf_name("Di")
 _SS: COSName = COSName.get_pdf_name("SS")
-_B: COSName = COSName.B  # type: ignore[attr-defined]
+_B: COSName = COSName.B
 _NONE: COSName = COSName.get_pdf_name("None")
 
 

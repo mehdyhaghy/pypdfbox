@@ -22,6 +22,7 @@ import contextlib
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
+from typing import Any, cast
 
 from pypdfbox.cos import COSArray
 from pypdfbox.debugger.colorpane.color_bar_cell_renderer import (
@@ -189,7 +190,7 @@ class CSSeparation:
         if raw_value is None and self._slider is not None:
             raw_value = str(self._slider.get())
         try:
-            value = int(float(raw_value))
+            value = int(float(cast("str", raw_value)))
         except (TypeError, ValueError):
             return
         self._tint_value = self.get_float_representation(value)
@@ -295,7 +296,7 @@ class CSSeparation:
             else (0.0, 0.0, 0.0)
         )
         darkest_hex = self._renderer.to_hex(color)
-        relief = border if isinstance(border, str) else "sunken"
+        relief: Any = border if isinstance(border, str) else "sunken"
         # ``BevelBorder.LOWERED`` has no direct Tkinter equivalent;
         # ``relief="sunken"`` is the closest analogue. The darkest
         # color drives the border color via ``highlightbackground``.

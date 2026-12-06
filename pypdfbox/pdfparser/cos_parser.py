@@ -2,7 +2,7 @@ import contextlib
 import operator
 import re
 from collections.abc import Callable
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -31,7 +31,7 @@ from pypdfbox.io import (
     RandomAccessReadMemoryMappedFile,
 )
 
-from .base_parser import _FAST_MAX_DIGITS, BaseParser
+from .base_parser import _FAST_MAX_DIGITS, BaseParser, _MatchAt
 from .base_parser import _FAST_WS as _FAST_WS_MATCH
 from .parse_error import PDFParseError
 
@@ -68,18 +68,18 @@ _FAST_OBJSTM_PAIR = re.compile(
 # give bytes back, so a backtracking match (``120 R`` read as ``1`` ``20 R``,
 # or a comment cut short) would not be the reference tokenization.
 _FP_WS_PATTERN = rb"(?:[\x00\t\n\x0c\r ]++|%[^\r\n]*+(?:\r\n?+|\n)?+)*+"
-_FP_WS = re.compile(_FP_WS_PATTERN).match
+_FP_WS = cast("_MatchAt", re.compile(_FP_WS_PATTERN).match)
 # ``BaseParser.read_name_bytes`` without ``#`` escapes: everything up to an
 # ``is_end_of_name`` byte. A following ``#`` sends the name to the slow reader.
 _FP_NAME_PATTERN = rb"/([^\x00\t\n\x0c\r ()<>\[\]/%#]*+)"
-_FP_NAME = re.compile(_FP_NAME_PATTERN).match
+_FP_NAME = cast("_MatchAt", re.compile(_FP_NAME_PATTERN).match)
 # The same with well-formed ``#XX`` hex escapes, decoded by
 # ``_fp_escaped_name``. A ``#`` left after the match (a malformed escape, or
 # one cut by the window end) still goes to the slow reader.
 _FP_ESCAPED_NAME_PATTERN = (
     rb"/((?:[^\x00\t\n\x0c\r ()<>\[\]/%#]++|#[0-9A-Fa-f]{2})*+)"
 )
-_FP_ESCAPED_NAME = re.compile(_FP_ESCAPED_NAME_PATTERN).match
+_FP_ESCAPED_NAME = cast("_MatchAt", re.compile(_FP_ESCAPED_NAME_PATTERN).match)
 # A flat array of numbers and ``<int> <int> R`` references only, separated by
 # PDF whitespace other than NUL (no comments), captured without its brackets
 # (group 1 of ``_FP_FLAT_ARRAY``). Such an array reads, item by item, exactly
@@ -152,7 +152,7 @@ _FP_ARRAY_ITEM = re.compile(_FP_SIMPLE_WS + _FP_SIMPLE_VALUE_PATTERN).match
 # checked separately: ``.``, ``e`` or ``E`` there means a shape the regex does
 # not model, so the token goes to the slow reader.
 _FP_NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)").match
-_FP_DIGITS = re.compile(rb"[0-9]+").match
+_FP_DIGITS = cast("_MatchAt", re.compile(rb"[0-9]+").match)
 _FP_KEYWORD = re.compile(rb"true|false|null").match
 # ``BaseParser.read_literal_string`` for a string with no parentheses or
 # backslashes: the first ``)`` closes it (``check_for_end_of_string(0)`` is a
@@ -601,6 +601,7 @@ class COSParser(BaseParser):
         allow_ref: bool,
     ) -> tuple[COSBase, int]:
         """Mirror of the :meth:`parse_direct_object` dispatch."""
+        m: re.Match[bytes] | None
         i = _FP_WS(data, i).end()
         if i >= n:
             if eof:
@@ -656,7 +657,7 @@ class COSParser(BaseParser):
         groups start after ``off`` leading groups. Returns ``None`` for the
         rare shapes left to the general path (an out-of-range digit run, a
         negative first reference number)."""
-        kind = m.lastindex - off
+        kind = m.lastindex - off  # type: ignore[operator]  # never None: hot path
         if kind == 3:
             return COSName.get_pdf_name(m.group(3 + off))
         if kind == 2:
@@ -773,7 +774,10 @@ class COSParser(BaseParser):
             if not eof:
                 raise _FastNeedMore
         elif data[k] == 0x23:  # '#' not followed by two hex digits
-            return self._fp_slow(self._fp_name_slow, i, n, eof, base)
+            return cast(
+                "tuple[COSName, int]",
+                self._fp_slow(self._fp_name_slow, i, n, eof, base),
+            )
         return COSName.get_pdf_name(_fp_unescape_name(m.group(1))), k
 
     def _fp_number_slow(self) -> COSBase:
@@ -867,7 +871,8 @@ class COSParser(BaseParser):
         append = items.append
         value = self._fp_value
         simple = self._fp_simple_value
-        pool_get: Callable[[int], COSObject | None] | None | bool = False
+        pool_get: Callable[[int], COSObject | None] | None | Literal[False] = False
+        obj: COSBase | None
         item = _FP_ARRAY_ITEM
         i += 1
         while True:
@@ -948,7 +953,8 @@ class COSParser(BaseParser):
         if states is not None:
             states.append(d._update_state)
         items = d._items
-        pool_get: Callable[[int], COSObject | None] | None | bool = False
+        pool_get: Callable[[int], COSObject | None] | None | Literal[False] = False
+        obj: COSBase | None
         entry = _FP_DICT_ENTRY
         i += 2
         while True:
@@ -1173,7 +1179,7 @@ class COSParser(BaseParser):
         b = self.peek_byte()
         return b != RandomAccessRead.EOF and self.is_digit(b)
 
-    def _wrap_number(self, value: int | float, start: int) -> COSBase:
+    def _wrap_number(self, value: int | float, start: int) -> COSNumber:
         # Re-read the original token text. Upstream ``BaseParser.parseCOSNumber``
         # accumulates the literal bytes into a StringBuilder and hands the
         # string to ``COSNumber.get`` — so an integer beyond Java ``Long`` range
@@ -1231,7 +1237,11 @@ class COSParser(BaseParser):
             and cos_obj._loader is None
         ):
             key = COSObjectKey(object_number, generation_number)
-            cos_obj.set_loader(lambda _obj, _k=key: resolver(_k))
+
+            def _load(_obj: COSObject, _k: COSObjectKey = key) -> COSBase | None:
+                return resolver(_k)
+
+            cos_obj.set_loader(_load)
         return cos_obj
 
     # ---------- keyword-valued primitives ----------
@@ -1470,7 +1480,7 @@ class COSParser(BaseParser):
         self.skip_whitespace()
         return COSName.get_pdf_name(self.read_name_bytes())
 
-    def parse_cos_number(self) -> COSBase:
+    def parse_cos_number(self) -> COSNumber:
         """Parse a numeric literal at the current position and return
         either a ``COSInteger`` or a ``COSFloat``. Whitespace is consumed
         first. Mirrors upstream ``COSParser.parseCOSNumber``."""
@@ -1546,7 +1556,11 @@ class COSParser(BaseParser):
             and not cos_obj.has_loader()
         ):
             resolver = self._missing_object_resolver
-            cos_obj.set_loader(lambda _obj, _k=key: resolver(_k))
+
+            def _load(_obj: COSObject, _k: COSObjectKey = key) -> COSBase | None:
+                return resolver(_k)
+
+            cos_obj.set_loader(_load)
         # Trigger lazy resolution if a loader is attached; otherwise return
         # whatever the placeholder currently wraps (may be ``None``).
         return cos_obj.get_object()
@@ -2710,7 +2724,7 @@ class COSParser(BaseParser):
             raise PDFParseError("Page tree root must be a dictionary")
 
     def check_pages_dictionary(
-        self, pages_dict: COSDictionary, seen: set
+        self, pages_dict: COSDictionary, seen: set[COSObject]
     ) -> int:
         """Recursive worker for :meth:`check_pages`. Mirrors private
         upstream ``checkPagesDictionary`` (Java line 1420) — exposed
@@ -2835,7 +2849,7 @@ class COSParser(BaseParser):
         # (which has access to the password). Subclasses (PDFParser) call
         # super().prepare_decryption() then perform the heavy work.
 
-    def get_security_handler(self):
+    def get_security_handler(self) -> Any:
         """Return the security handler bound to this parser.
 
         Mirrors upstream ``COSParser.getSecurityHandler()`` (Java line
@@ -3835,8 +3849,10 @@ def _java_hash_map_bucket(key: COSObjectKey, capacity: int) -> int:
     return (h ^ (h >> 16)) & (capacity - 1)
 
 
-def _apply_xref_key_corrections(
-    xref_offset: dict, corrected: dict, valid: set
+def _apply_xref_key_corrections[V](
+    xref_offset: dict[COSObjectKey, V],
+    corrected: dict[COSObjectKey, COSObjectKey],
+    valid: set[COSObjectKey],
 ) -> None:
     """Second half of upstream ``validateXrefOffsets``: re-key corrected
     entries unless the corrected key is already valid, then drop the old
@@ -3854,7 +3870,7 @@ def _apply_xref_key_corrections(
             k.generation_number,
         ),
     )
-    pointers: dict = {}
+    pointers: dict[COSObjectKey, V] = {}
     for original in ordered:
         replacement = corrected[original]
         if replacement not in valid:

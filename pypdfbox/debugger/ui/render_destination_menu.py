@@ -27,7 +27,7 @@ class RenderDestinationMenu(MenuBase):
 
     _instance: ClassVar[RenderDestinationMenu | None] = None
 
-    def __init__(self, master: tk.Misc | None = None) -> None:  # type: ignore[name-defined]
+    def __init__(self, master: tk.Misc | None = None) -> None:
         super().__init__()
         if tk is None:  # pragma: no cover - defensive
             msg = "tkinter is not available"
@@ -36,7 +36,7 @@ class RenderDestinationMenu(MenuBase):
         self._master = master
         self.set_menu(self.create_menu())
 
-    def create_menu(self) -> tk.Menu:  # type: ignore[name-defined]
+    def create_menu(self) -> tk.Menu:
         """Build and return the radio-group menu used by this singleton.
 
         Mirrors upstream ``RenderDestinationMenu.createMenu``. The three
@@ -64,7 +64,7 @@ class RenderDestinationMenu(MenuBase):
     # ------------------------------------------------------------------
 
     @classmethod
-    def get_instance(cls, master: tk.Misc | None = None) -> RenderDestinationMenu:  # type: ignore[name-defined]
+    def get_instance(cls, master: tk.Misc | None = None) -> RenderDestinationMenu:
         if cls._instance is None:
             cls._instance = cls(master=master)
         return cls._instance

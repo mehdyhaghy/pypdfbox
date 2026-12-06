@@ -74,7 +74,7 @@ class Bitmaps:
     def as_raster(
         bitmap: Bitmap,
         param: JBIG2ReadParam | None = None,
-        filter_type: object | None = None,
+        filter_type: FilterType | None = None,
     ) -> bytes:
         """Return the bitmap as a packed, JBIG2-polarity-inverted 1-bit raster.
 
@@ -147,7 +147,7 @@ class Bitmaps:
     def as_buffered_image(
         bitmap: Bitmap,
         param: JBIG2ReadParam | None = None,
-        filter_type: object | None = None,
+        filter_type: FilterType | None = None,
     ) -> object:
         """Return the bitmap as a PIL ``Image`` (the ``BufferedImage`` analogue).
 

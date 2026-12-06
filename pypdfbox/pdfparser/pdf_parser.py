@@ -5,9 +5,10 @@ import re
 import sys
 from array import array
 from collections import OrderedDict
+from collections.abc import Iterable
 from itertools import chain, islice, repeat
 from operator import itemgetter
-from typing import Any
+from typing import Any, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -30,7 +31,13 @@ from pypdfbox.io import (
     RandomAccessReadBufferedFile,
 )
 
-from .base_parser import _FAST_ENABLED, _FAST_MAX_DIGITS, BaseParser, _fast_paths_apply
+from .base_parser import (
+    _FAST_ENABLED,
+    _FAST_MAX_DIGITS,
+    BaseParser,
+    _fast_paths_apply,
+    _MatchAt,
+)
 from .base_parser import _FAST_WS as _BASE_FAST_WS
 from .cos_parser import (
     _FP_MAX_WINDOW,
@@ -133,7 +140,9 @@ _FAST_FILE_OBJ_HEADER = re.compile(
     + rb"([A-Za-z][^\x00\t\n\x0c\r ()<>\[\]{}/%]*+)"
 ).match
 # ``skip_whitespace`` + ``read_string`` after an indirect object's body.
-_FAST_END_TOKEN = re.compile(_FAST_WS_PATTERN + rb"([^\x00\t\n\x0c\r ]*+)").match
+_FAST_END_TOKEN = cast(
+    "_MatchAt", re.compile(_FAST_WS_PATTERN + rb"([^\x00\t\n\x0c\r ]*+)").match
+)
 # First window scanned for a whole indirect object (header, body, ``endobj``).
 _FAST_OBJECT_WINDOW = 4096
 # ``COSObjectKey(num, gen)`` for the numbers of an existing ``COSObject``.
@@ -675,7 +684,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             raise PDFParseError("Missing trailer; cannot run initial_parse")
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             raise PDFParseError("Missing root object specification in trailer.")
         # In some pdfs the type value "Catalog" is missing in the root
@@ -760,7 +769,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return None
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         return root if isinstance(root, COSDictionary) else None
 
     def get_xref_trailer_resolver(self) -> XrefTrailerResolver:
@@ -1130,7 +1139,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return None
-        enc = trailer.get_dictionary_object(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        enc = trailer.get_dictionary_object(COSName.ENCRYPT)
         return enc if isinstance(enc, COSDictionary) else None
 
     def get_document_id(self) -> bytes | None:
@@ -1204,13 +1213,13 @@ class PDFParser:
         # ``populate_document`` runs after the xref chain is fully walked.
         # Resolve it manually here so the handler can stand up before any
         # downstream xref-stream body is touched.
-        encrypt_ref = trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+        encrypt_ref = trailer.get_item(COSName.ENCRYPT)
         if isinstance(encrypt_ref, COSObject) and encrypt_ref.has_loader():
             # Pool populated: resolve like upstream's
             # ``document.getEncryptionDictionary()``.
             enc_dict = encrypt_ref.get_object()
         else:
-            enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)  # type: ignore[attr-defined]
+            enc_dict = self._resolve_dict_entry(trailer, COSName.ENCRYPT)
             # Pin the dictionary just read into the pooled reference so the
             # document's /Encrypt is this very instance; the handler and its
             # ``PDEncryption`` are handed to the ``PDDocument``.
@@ -1539,7 +1548,7 @@ class PDFParser:
             if self._base.peek_byte() != 0x3C:  # '<'
                 return False
             body = self._cos_parser.parse_cos_dictionary()
-            type_obj = body.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+            type_obj = body.get_dictionary_object(COSName.TYPE)
             return isinstance(type_obj, COSName) and type_obj.name == "XRef"
         except PDFParseError:
             return False
@@ -1629,7 +1638,7 @@ class PDFParser:
                 "xref-stream object body is not a dictionary",
                 position=self._base.position,
             )
-        type_obj = body.get_dictionary_object(COSName.TYPE)  # type: ignore[attr-defined]
+        type_obj = body.get_dictionary_object(COSName.TYPE)
         if not (isinstance(type_obj, COSName) and type_obj.name == "XRef"):
             raise PDFParseError(
                 "xref-stream dict missing /Type /XRef",
@@ -1677,7 +1686,7 @@ class PDFParser:
             # still win — the resolver merges newest-first.
             self._resolver.set_trailer(stream)
             # Diagnostic flag for callers / tests.
-            if stream.contains_key(COSName.ENCRYPT):  # type: ignore[attr-defined]
+            if stream.contains_key(COSName.ENCRYPT):
                 self._has_encrypted_xref_streams = True
         # Decode the body and walk the packed entries — this populates
         # the resolver with byte offsets for every object, including the
@@ -1721,7 +1730,7 @@ class PDFParser:
                 _validate_xref_index_pair(first, count)
                 index_pairs.append((first, count))
         else:
-            size_obj = stream.get_dictionary_object(COSName.SIZE)  # type: ignore[attr-defined]
+            size_obj = stream.get_dictionary_object(COSName.SIZE)
             if not isinstance(size_obj, COSInteger):
                 raise PDFParseError("xref stream missing /Size and /Index")
             _validate_xref_index_pair(0, size_obj.value)
@@ -1768,6 +1777,7 @@ class PDFParser:
                 if w3 == 0
                 else _xref_stream_column(body, span, record_size, w1 + w2, w3)
             )
+            obj_nums: Iterable[int]
             if len(index_pairs) == 1:
                 first = index_pairs[0][0]
                 obj_nums = range(first, first + n)
@@ -2139,7 +2149,9 @@ class PDFParser:
         # Same as ``get_object_from_pool(key).set_loader(...)`` per entry.
         self._document._pool_with_loaders(pooled_keys, loaders)
         if offset_table:
-            self._document.add_xref_table(offset_table)
+            self._document.add_xref_table(
+                cast("dict[COSObjectKey | None, int]", offset_table)
+            )
         # Remember the highest xref object number so it is not reused when
         # saving. Mirrors upstream ``COSParser.parseXref`` and
         # ``BruteForceParser.rebuildTrailer``, which both take the max object
@@ -2182,8 +2194,9 @@ class PDFParser:
             return None
         # Upstream getObjectOffset records the recovered value in the
         # document's xref table before parsing the object.
-        self._document.get_xref_table()[key] = offset
-        cos_obj = self._document.get_object_from_pool(key)
+        document = cast("COSDocument", self._document)
+        document.get_xref_table()[key] = offset
+        cos_obj = document.get_object_from_pool(key)
         if offset <= 0:
             # Object-stream member found by bfSearchForObjStreams
             # (upstream parseObjectStreamObject).
@@ -2618,7 +2631,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         root: COSBase | None = None
         if trailer is not None:
-            root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+            root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             raise PDFParseError("Missing root object specification in trailer.")
 
@@ -2637,7 +2650,7 @@ class PDFParser:
         trailer = self._resolver.get_trailer()
         if trailer is None:
             return
-        root = trailer.get_dictionary_object(COSName.ROOT)  # type: ignore[attr-defined]
+        root = trailer.get_dictionary_object(COSName.ROOT)
         if not isinstance(root, COSDictionary):
             return
         if self._lenient and not root.contains_key(COSName.TYPE):
@@ -2929,7 +2942,7 @@ class PDFParser:
         # loaded would see the in-flight (still unresolved) placeholder.
         trailer = document.get_trailer()  # type: ignore[union-attr]
         encrypt_ref = (
-            trailer.get_item(COSName.ENCRYPT)  # type: ignore[attr-defined]
+            trailer.get_item(COSName.ENCRYPT)
             if trailer is not None
             else None
         )
@@ -3102,7 +3115,7 @@ class PDFParser:
             ):
                 body_parser._fp_origin = obj._update_state._origin_document_state
             try:
-                obj_body = body_parser._parse_direct_object_at(
+                obj_body: Any = body_parser._parse_direct_object_at(
                     first + target_byte_offset
                 )
                 # A compressed object's body is the indirect object itself —
@@ -3122,7 +3135,7 @@ class PDFParser:
                     obj_body.set_key(
                         COSObjectKey(obj.object_number, obj.generation_number)
                     )
-                return obj_body
+                return cast("COSBase | None", obj_body)
             finally:
                 body_parser._fp_origin = None
                 member[3] = False
@@ -3334,7 +3347,8 @@ class PDFParser:
             if (tail.end() < len(data) or complete) and tail.group(1).startswith(
                 b"endobj"
             ):
-                self._src._buf.seek(chunk_base + tail.end())  # type: ignore[attr-defined]
+                src: Any = self._src
+                src._buf.seek(chunk_base + tail.end())
                 return body
         return self._read_indirect_object_tail(body, on, gn, offset)
 
@@ -3594,7 +3608,7 @@ class PDFParser:
         returned as-is so ``validate_stream_length`` can reject it and the
         caller falls back to the endstream scan, matching upstream where a
         negative ``longValue()`` simply fails ``validateStreamLength``."""
-        length_base = stream.get_item(COSName.LENGTH)  # type: ignore[attr-defined]
+        length_base = stream.get_item(COSName.LENGTH)
         if length_base is None:
             return None
         # Indirect reference: resolve through the COSObject loader.

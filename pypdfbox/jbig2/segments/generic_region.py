@@ -17,7 +17,8 @@ signed value (-128..127) just like Java's ``short``-promoted ``readByte()``, so
 the AT coordinates stay signed.
 """
 
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.jbig2.bitmap import Bitmap
 from pypdfbox.jbig2.decoder.arithmetic.arithmetic_decoder import (
@@ -33,6 +34,10 @@ from pypdfbox.jbig2.segments.region_segment_information import RegionSegmentInfo
 
 if TYPE_CHECKING:
     from pypdfbox.jbig2.segment_header import SegmentHeader
+
+# Per-template constants of the 6.2.5.7 3d line loop (see _template_params).
+_OverrideAt = Callable[[int, int, int, int, int, int], int]
+_TemplateParams = tuple[int, int, int, int, int, int, int, int, _OverrideAt | None]
 
 _MASK16 = 0xFFFF
 _MASK32 = 0xFFFFFFFF
@@ -98,6 +103,9 @@ class GenericRegion(Region):
         self.h_skip: Bitmap | None = None
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         self.region_info.parse_header()
 
         # Bit 5-7
@@ -130,6 +138,8 @@ class GenericRegion(Region):
         self._compute_segment_data_structure()
 
     def _read_gb_at_pixels(self, amount_of_gb_at: int) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.gb_at_x = [0] * amount_of_gb_at
         self.gb_at_y = [0] * amount_of_gb_at
 
@@ -138,12 +148,17 @@ class GenericRegion(Region):
             self.gb_at_y[i] = self.sub_input_stream.read_byte()
 
     def _compute_segment_data_structure(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.data_offset = self.sub_input_stream.get_stream_position()
         self.data_header_length = self.data_offset - self.data_header_offset
         self.data_length = self.sub_input_stream.length() - self.data_header_length
 
     def get_region_bitmap(self) -> Bitmap:
         """Decode the region. The procedure is described in 6.2.5.7, page 17."""
+        if TYPE_CHECKING:
+            assert self.region_info is not None
+            assert self.sub_input_stream is not None
         if self.region_bitmap is None:
             if self.is_mmr_encoded:
                 # MMR DECODER CALL
@@ -208,6 +223,9 @@ class GenericRegion(Region):
         return self.region_bitmap
 
     def _decode_sltp(self) -> int:
+        if TYPE_CHECKING:
+            assert self.cx is not None
+            assert self.arith_decoder is not None
         if self.gb_template == 0:
             self.cx.set_index(0x9B25)
         elif self.gb_template == 1:
@@ -221,6 +239,8 @@ class GenericRegion(Region):
     def _decode_line(
         self, line_number: int, width: int, row_stride: int, padded_width: int
     ) -> None:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         byte_index = self.region_bitmap.get_byte_index(0, line_number)
         idx = byte_index - row_stride
 
@@ -251,6 +271,8 @@ class GenericRegion(Region):
 
         Line 0 cannot get copied values (source would not exist).
         """
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         row_stride = self.region_bitmap.get_row_stride()
         target_byte_index = line_number * row_stride
         source_byte_index = target_byte_index - row_stride
@@ -269,7 +291,10 @@ class GenericRegion(Region):
         idx: int,
     ) -> None:
         self._decode_lines_arith(
-            line_number, line_number + 1, False, self._template_params(0, False)
+            line_number,
+            line_number + 1,
+            False,
+            cast("_TemplateParams", self._template_params(0, False)),
         )
 
     def _decode_template0b(
@@ -282,7 +307,10 @@ class GenericRegion(Region):
         idx: int,
     ) -> None:
         self._decode_lines_arith(
-            line_number, line_number + 1, False, self._template_params(0, True)
+            line_number,
+            line_number + 1,
+            False,
+            cast("_TemplateParams", self._template_params(0, True)),
         )
 
     def _decode_template1(
@@ -295,7 +323,7 @@ class GenericRegion(Region):
         idx: int,
     ) -> None:
         self._decode_lines_arith(
-            line_number, line_number + 1, False, self._template_params(1)
+            line_number, line_number + 1, False, cast("_TemplateParams", self._template_params(1))
         )
 
     def _decode_template2(
@@ -308,7 +336,7 @@ class GenericRegion(Region):
         idx: int,
     ) -> None:
         self._decode_lines_arith(
-            line_number, line_number + 1, False, self._template_params(2)
+            line_number, line_number + 1, False, cast("_TemplateParams", self._template_params(2))
         )
 
     def _decode_template3(
@@ -321,12 +349,12 @@ class GenericRegion(Region):
         idx: int,
     ) -> None:
         self._decode_lines_arith(
-            line_number, line_number + 1, False, self._template_params(3)
+            line_number, line_number + 1, False, cast("_TemplateParams", self._template_params(3))
         )
 
     def _template_params(
         self, gb_template: int | None = None, use_ext_templates: bool | None = None
-    ) -> tuple | None:
+    ) -> _TemplateParams | None:
         """Return the per-template constants of the 6.2.5.7 3d line loop.
 
         ``(line2_shift, init_shift, init_mask1, init_mask2, context_mask,
@@ -346,6 +374,7 @@ class GenericRegion(Region):
         if use_ext_templates is None:
             use_ext_templates = self.use_ext_templates
         override = self.override
+        override_at: _OverrideAt | None
         if gb_template == 0:
             if not use_ext_templates:
                 override_at = self._override_at_template0a if override else None
@@ -358,30 +387,42 @@ class GenericRegion(Region):
             if override:
                 override_t1 = self._override_at_template1
 
-                def override_at(context, x, y, result, minor_x, _to_shift):
+                def override_t1_at(
+                    context: int, x: int, y: int, result: int, minor_x: int, _to_shift: int
+                ) -> int:
                     return override_t1(context, x, y, result, minor_x)
+
+                override_at = override_t1_at
 
             return (5, 1, 0x1F8, 0x1E00, 0xEFB, 8, 0x8, 0x200, override_at)
         if gb_template == 2:
             if override:
                 override_t2 = self._override_at_template2
 
-                def override_at(context, x, y, result, minor_x, _to_shift):
+                def override_t2_at(
+                    context: int, x: int, y: int, result: int, minor_x: int, _to_shift: int
+                ) -> int:
                     return override_t2(context, x, y, result, minor_x)
+
+                override_at = override_t2_at
 
             return (4, 3, 0x7C, 0x380, 0x1BD, 10, 0x4, 0x80, override_at)
         if gb_template == 3:
             if override:
                 override_t3 = self._override_at_template3
 
-                def override_at(context, x, y, result, minor_x, _to_shift):
+                def override_t3_at(
+                    context: int, x: int, y: int, result: int, minor_x: int, _to_shift: int
+                ) -> int:
                     return override_t3(context, x, y, result, minor_x)
+
+                override_at = override_t3_at
 
             return (-1, 1, 0x70, 0, 0x1F7, 8, 0x010, 0, override_at)
         return None
 
     def _decode_lines_arith(
-        self, first_line: int, end_line: int, is_tpgdon: bool, params: tuple
+        self, first_line: int, end_line: int, is_tpgdon: bool, params: _TemplateParams
     ) -> None:
         """Decode lines ``first_line`` .. ``end_line - 1`` (6.2.5.7 3b-3d).
 
@@ -397,6 +438,10 @@ class GenericRegion(Region):
         ``line1`` / ``line2`` registers are truncated to 32 bits like the
         upstream Java ``int`` registers; only their low 19 bits are read.
         """
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
+            assert self.arith_decoder is not None
+            assert self.cx is not None
         (
             line2_shift,
             init_shift,
@@ -420,9 +465,13 @@ class GenericRegion(Region):
         renorm_shifts = RENORM_SHIFTS
 
         use_skip = self.use_skip
-        skip_bytes = None
+        # Only read when ``use_skip`` is set, which also sets ``h_skip``.
+        skip_bytes = cast("bytearray", None)
         skip_stride = 0
         if use_skip:
+            if TYPE_CHECKING:
+                assert self.h_skip is not None
+
             skip_bytes = self.h_skip.bitmap_bytes
             skip_stride = self.h_skip.row_stride
         # The inlined DECODE needs the concrete decoder / context classes and
@@ -434,8 +483,10 @@ class GenericRegion(Region):
             and type(dec) is ArithmeticDecoder
             and type(cx) is CX
         )
-        cx_arr = cx._cx if fast else None
-        mps_arr = cx._mps if fast else None
+        # Only read on the ``fast`` path, where both are set.
+        cx_arr = cast("bytearray", cx._cx if fast else None)
+        mps_arr = cast("bytearray", cx._mps if fast else None)
+
         a = c = ct = 0
         index = 0
 
@@ -676,6 +727,8 @@ class GenericRegion(Region):
                 self._set_override_flag(0)
 
     def _set_override_flag(self, index: int) -> None:
+        if TYPE_CHECKING:
+            assert self.gb_at_override is not None
         self.gb_at_override[index] = True
         self.override = True
 
@@ -688,6 +741,10 @@ class GenericRegion(Region):
         minor_x: int,
         to_shift: int,
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gb_at_override is not None
+            assert self.gb_at_x is not None
+            assert self.gb_at_y is not None
         if self.gb_at_override[0]:
             context &= 0xFFEF
             if self.gb_at_y[0] == 0 and self.gb_at_x[0] >= -minor_x:
@@ -726,6 +783,10 @@ class GenericRegion(Region):
         minor_x: int,
         to_shift: int,
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gb_at_override is not None
+            assert self.gb_at_x is not None
+            assert self.gb_at_y is not None
         if self.gb_at_override[0]:
             context &= 0xFFFD
             if self.gb_at_y[0] == 0 and self.gb_at_x[0] >= -minor_x:
@@ -805,6 +866,9 @@ class GenericRegion(Region):
     def _override_at_template1(
         self, context: int, x: int, y: int, result: int, minor_x: int
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gb_at_x is not None
+            assert self.gb_at_y is not None
         context &= 0x1FF7
         if self.gb_at_y[0] == 0 and self.gb_at_x[0] >= -minor_x:
             return (
@@ -818,6 +882,9 @@ class GenericRegion(Region):
     def _override_at_template2(
         self, context: int, x: int, y: int, result: int, minor_x: int
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gb_at_x is not None
+            assert self.gb_at_y is not None
         context &= 0x3FB
         if self.gb_at_y[0] == 0 and self.gb_at_x[0] >= -minor_x:
             return (
@@ -831,6 +898,9 @@ class GenericRegion(Region):
     def _override_at_template3(
         self, context: int, x: int, y: int, result: int, minor_x: int
     ) -> int:
+        if TYPE_CHECKING:
+            assert self.gb_at_x is not None
+            assert self.gb_at_y is not None
         context &= 0x3EF
         if self.gb_at_y[0] == 0 and self.gb_at_x[0] >= -minor_x:
             return (
@@ -842,6 +912,8 @@ class GenericRegion(Region):
             ) & _MASK16
 
     def _get_pixel_safe(self, x: int, y: int) -> int:
+        if TYPE_CHECKING:
+            assert self.region_bitmap is not None
         if x < 0 or x >= self.region_bitmap.get_width():
             return 0
 
@@ -884,46 +956,50 @@ class GenericRegion(Region):
         The ``variant`` keyword disambiguates the simple-dictionary overload
         (which shares its positional signature prefix with the pattern one).
         """
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         if sd_template is not None or arithmetic_decoder is not None or cx is not None:
             # SymbolDictionary full overload.
             self.is_mmr_encoded = is_mmr_encoded
-            self.gb_template = sd_template if sd_template is not None else gb_template
-            self.is_tpgdon = is_tpgdon
+            self.gb_template = cast(
+                "int", sd_template if sd_template is not None else gb_template
+            )
+            self.is_tpgdon = cast("bool", is_tpgdon)
             self.gb_at_x = gb_at_x
             self.gb_at_y = gb_at_y
-            self.region_info.set_bitmap_width(sym_width)
-            self.region_info.set_bitmap_height(hc_height)
+            self.region_info.set_bitmap_width(cast("int", sym_width))
+            self.region_info.set_bitmap_height(cast("int", hc_height))
             if cx is not None:
                 self.cx = cx
             if arithmetic_decoder is not None:
                 self.arith_decoder = arithmetic_decoder
             self.mmr_decompressor = None
-            self.use_skip = use_skip
+            self.use_skip = cast("bool", use_skip)
             self.reset_bitmap()
         elif variant == "dict_simple" or (
             gb_template is None and is_tpgdon is None and use_skip is None
         ):
             # SymbolDictionary simple overload (height/width only).
             self.is_mmr_encoded = is_mmr_encoded
-            self.data_offset = data_offset
-            self.data_length = data_length
-            self.region_info.set_bitmap_height(gbh)
-            self.region_info.set_bitmap_width(gbw)
+            self.data_offset = cast("int", data_offset)
+            self.data_length = cast("int", data_length)
+            self.region_info.set_bitmap_height(cast("int", gbh))
+            self.region_info.set_bitmap_width(cast("int", gbw))
             self.mmr_decompressor = None
             self.reset_bitmap()
         else:
             # PatternDictionary / HalftoneRegion overload.
-            self.data_offset = data_offset
-            self.data_length = data_length
+            self.data_offset = cast("int", data_offset)
+            self.data_length = cast("int", data_length)
             self.region_info = RegionSegmentInformation()
-            self.region_info.set_bitmap_height(gbh)
-            self.region_info.set_bitmap_width(gbw)
-            self.gb_template = gb_template
+            self.region_info.set_bitmap_height(cast("int", gbh))
+            self.region_info.set_bitmap_width(cast("int", gbw))
+            self.gb_template = cast("int", gb_template)
             self.is_mmr_encoded = is_mmr_encoded
-            self.is_tpgdon = is_tpgdon
+            self.is_tpgdon = cast("bool", is_tpgdon)
             self.gb_at_x = gb_at_x
             self.gb_at_y = gb_at_y
-            self.use_skip = use_skip
+            self.use_skip = cast("bool", use_skip)
             self.h_skip = h_skip
 
     def reset_bitmap(self) -> None:
@@ -936,6 +1012,8 @@ class GenericRegion(Region):
         self._parse_header()
 
     def get_region_info(self) -> RegionSegmentInformation:
+        if TYPE_CHECKING:
+            assert self.region_info is not None
         return self.region_info
 
     def use_ext_templates_flag(self) -> bool:

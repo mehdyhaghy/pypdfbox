@@ -1,7 +1,7 @@
 import contextlib
 import logging
 import zlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSNumber
 from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
@@ -18,7 +18,6 @@ from .operator_processor import MissingOperandException, OperatorProcessor
 from .pd_content_stream import PDContentStream
 
 if TYPE_CHECKING:
-    from pypdfbox.pdmodel.common.pd_rectangle import PDRectangle
     from pypdfbox.pdmodel.graphics.color import PDColor
     from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
     from pypdfbox.pdmodel.graphics.form.pd_transparency_group import (
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
         PDAppearanceStream,
     )
     from pypdfbox.pdmodel.pd_page import PDPage
+    from pypdfbox.pdmodel.pd_rectangle import PDRectangle
     from pypdfbox.pdmodel.pd_resources import PDResources
 
 _log = logging.getLogger(__name__)
@@ -787,7 +787,7 @@ class PDFStreamEngine:
         :meth:`process_stream`. Mirrors upstream's ``processForm`` which
         wraps the same dispatch with a graphics-state save/restore that
         the rendering subclass overlays."""
-        self.process_stream(form_xobject)
+        self.process_stream(cast("PDContentStream", form_xobject))
 
     def show_form(self, form: PDFormXObject) -> None:
         """Public ``Do``-XObject form entry point.
@@ -818,7 +818,7 @@ class PDFStreamEngine:
                 length = 0
             if length <= 0:
                 return
-        self.process_stream(form)
+        self.process_stream(cast("PDContentStream", form))
 
     def show_transparency_group(self, form: PDTransparencyGroup) -> None:
         """Public transparency-group entry point.
@@ -845,7 +845,7 @@ class PDFStreamEngine:
                 "No current page, call "
                 "process_child_stream(content_stream, page) instead"
             )
-        parent = self.push_resources(group)
+        parent = self.push_resources(cast("PDContentStream", group))
         saved_stack = self.save_graphics_stack()
         parent_matrix = self._initial_matrix
         # Upstream snapshots the CTM into ``initialMatrix`` so nested
@@ -860,7 +860,7 @@ class PDFStreamEngine:
             # group.get_bbox() may legitimately not be defined in cluster #2
             self.clip_to_rect(group.get_bbox())
         try:
-            self.process_stream_operators(group)
+            self.process_stream_operators(cast("PDContentStream", group))
         finally:
             self._initial_matrix = parent_matrix
             self.restore_graphics_stack(saved_stack)
@@ -937,7 +937,7 @@ class PDFStreamEngine:
         getter = getattr(annotation, "get_normal_appearance_stream", None)
         if getter is None:
             return None
-        return getter()
+        return cast("PDAppearanceStream | None", getter())
 
     def process_annotation(
         self,
@@ -969,12 +969,12 @@ class PDFStreamEngine:
         except (AttributeError, TypeError):
             return
 
-        parent = self.push_resources(appearance)
+        parent = self.push_resources(cast("PDContentStream", appearance))
         saved_stack = self.save_graphics_stack()
         parent_matrix = self._initial_matrix
         try:
             self.clip_to_rect(bbox)
-            self.process_stream_operators(appearance)
+            self.process_stream_operators(cast("PDContentStream", appearance))
         finally:
             self._initial_matrix = parent_matrix
             self.restore_graphics_stack(saved_stack)
@@ -1057,6 +1057,7 @@ class PDFStreamEngine:
         # PDRectangle), feed it the current CTM so the clip path is in
         # device space; else hand the raw rectangle through.
         ctm = getattr(gs, "current_transformation_matrix", None)
+        clip_path: object
         if ctm is not None and hasattr(rectangle, "transform"):
             try:
                 clip_path = rectangle.transform(ctm)

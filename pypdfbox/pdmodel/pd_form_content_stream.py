@@ -36,7 +36,7 @@ class PDFormContentStream(PDPageContentStream):
         # sets ``_target_stream`` to the form's COSStream and ``_resources``
         # to the form's /Resources (creating one when absent). ``document``
         # is ``None`` — upstream's ctor passes null too.
-        super().__init__(None, form)  # type: ignore[arg-type]
+        super().__init__(None, form)
         # Upstream's PDFormContentStream extends PDAbstractContentStream, so
         # numeric operands emit at most 4 fractional digits (not the page
         # writer's 5).

@@ -7,6 +7,7 @@ coordinates and styling to stdout.
 
 import io
 import sys
+from typing import Any
 
 from pypdfbox.pdmodel.pd_document import PDDocument
 from pypdfbox.text.pdf_text_stripper import PDFTextStripper
@@ -43,7 +44,7 @@ class PrintTextLocations(PDFTextStripper):
             dummy = io.StringIO()
             stripper.write_text(document, dummy)
 
-    def write_string(self, string: str, text_positions: list) -> None:
+    def write_string(self, string: str, text_positions: list[Any]) -> None:  # type: ignore[override]
         """Override called per-line of extracted text — mirrors the Java
         ``writeString(String, List<TextPosition>)`` (line 80)."""
         for text in text_positions:

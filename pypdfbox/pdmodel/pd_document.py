@@ -29,14 +29,14 @@ if TYPE_CHECKING:
     from .pd_document_information import PDDocumentInformation
 
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
-_CATALOG: COSName = COSName.CATALOG  # type: ignore[attr-defined]
-_PAGES: COSName = COSName.PAGES  # type: ignore[attr-defined]
-_KIDS: COSName = COSName.KIDS  # type: ignore[attr-defined]
-_COUNT: COSName = COSName.COUNT  # type: ignore[attr-defined]
-_INFO: COSName = COSName.INFO  # type: ignore[attr-defined]
-_ROOT: COSName = COSName.ROOT  # type: ignore[attr-defined]
-_ENCRYPT: COSName = COSName.ENCRYPT  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
+_CATALOG: COSName = COSName.CATALOG
+_PAGES: COSName = COSName.PAGES
+_KIDS: COSName = COSName.KIDS
+_COUNT: COSName = COSName.COUNT
+_INFO: COSName = COSName.INFO
+_ROOT: COSName = COSName.ROOT
+_ENCRYPT: COSName = COSName.ENCRYPT
 _RESOURCE_CACHE_UNSET = object()
 # PDF 32000-1 §7.6.3 — the /Filter value naming the Standard security handler
 # (mirrors ``StandardSecurityHandler.FILTER``; kept as a literal here to avoid a

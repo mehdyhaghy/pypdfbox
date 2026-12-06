@@ -1,6 +1,6 @@
 from pypdfbox.cos import COSBase, COSDictionary, COSName, COSNull, COSObject
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _RENDITION: COSName = COSName.get_pdf_name("Rendition")
 _S: COSName = COSName.get_pdf_name("S")
 _N: COSName = COSName.get_pdf_name("N")

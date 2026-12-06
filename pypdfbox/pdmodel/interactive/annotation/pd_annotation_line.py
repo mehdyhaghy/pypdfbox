@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -12,6 +12,7 @@ from pypdfbox.cos import (
 from .pd_annotation_markup import PDAnnotationMarkup
 
 if TYPE_CHECKING:
+    from pypdfbox.cos import COSBase
     from pypdfbox.pdmodel.interactive.measurement.pd_measure_dictionary import (
         PDMeasureDictionary,
     )
@@ -309,7 +310,10 @@ class PDAnnotationLine(PDAnnotationMarkup):
             return
         self._dict.set_item(
             _MEASURE,
-            measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            cast(
+                "COSBase | None",
+                measure.get_cos_object() if hasattr(measure, "get_cos_object") else measure,
+            ),
         )
 
     # ---------- /IT (intent) predicates ----------

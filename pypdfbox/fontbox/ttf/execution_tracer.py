@@ -14,7 +14,7 @@ control flow or an operand value diverges.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TextIO
+from typing import IO, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pypdfbox.fontbox.ttf.execution_context import ExecutionContext
@@ -182,7 +182,7 @@ class ExecutionTracer:
 
     __slots__ = ("_out", "_trace_point")
 
-    def __init__(self, out: TextIO, trace_point: int = -1) -> None:
+    def __init__(self, out: IO[str], trace_point: int = -1) -> None:
         """``trace_point`` is a glyph-zone point whose current coordinate is appended to each line.
 
         That localizes silent point-position divergence; -1 omits it.

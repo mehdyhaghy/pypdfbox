@@ -146,11 +146,11 @@ class TreeStatus:
             except ValueError:
                 return None
             if 0 <= index <= obj.size() - 1:
-                entry = ArrayEntry()
-                entry.set_index(index)
-                entry.set_value(obj.get_object(index))
-                entry.set_item(obj.get(index))
-                return entry
+                array_entry = ArrayEntry()
+                array_entry.set_index(index)
+                array_entry.set_value(obj.get_object(index))
+                array_entry.set_item(obj.get(index))
+                return array_entry
         return None
 
     # ---- backward-compat private aliases -------------------------------

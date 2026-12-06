@@ -13,7 +13,8 @@ import io as _io
 import logging
 import os as _os
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterator
+from typing import TYPE_CHECKING, Any, cast
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -616,14 +617,14 @@ class SecurityHandler(ABC):
         try:
             from pypdfbox.cos.cos_name import COSName
         except ImportError:
-            COSName = None  # type: ignore[assignment]  # noqa: N806 (import fallback)
+            COSName = None  # type: ignore[assignment,misc]  # noqa: N806 (import fallback)
         if COSName is not None:
             stream_type = None
             get_item = getattr(stream, "get_item", None)
             get_cos_name = getattr(stream, "get_cos_name", None)
             try:
                 if callable(get_cos_name):
-                    stream_type = get_cos_name(COSName.TYPE)
+                    stream_type = get_cos_name(cast("Any", COSName).TYPE)
                 elif callable(get_item):
                     stream_type = get_item("Type")
             except Exception:  # defensive, parity with upstream's broad catch
@@ -771,6 +772,7 @@ class SecurityHandler(ABC):
         call with side effects, so strings are still deciphered in visiting
         order relative to everything else.
         """
+        stack: list[Iterator[Any]]
         if type(root) is _COSArray:
             stack = [iter(root._items)]
         else:
@@ -1013,7 +1015,7 @@ class SecurityHandler(ABC):
                 write(bytes(iv))
         return True
 
-    def create_cipher(self, key: bytes, iv: bytes, decrypt: bool) -> Cipher:
+    def create_cipher(self, key: bytes, iv: bytes, decrypt: bool) -> Cipher[modes.CBC]:
         """Mirror ``SecurityHandler#createCipher`` (line 393).
 
         Builds an ``AES/CBC/PKCS5Padding`` :class:`cryptography.Cipher`. The
@@ -1246,7 +1248,7 @@ class _AesCbcStringDecryptor:
 
     def __init__(self, key: bytes) -> None:
         self.key = key
-        self._update: Any = None
+        self._update: Callable[[bytes | bytearray | memoryview], bytes] | None = None
 
     def decrypt(self, data: bytes, tolerant_padding: bool) -> bytes:
         n = len(data)

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import weakref
-from typing import Any
+from typing import Any, cast
 
 from .cmap_table import CmapTable
 
@@ -79,7 +79,7 @@ def _cache_entry(tt: Any) -> list[Any]:
 
 
 def _read_limited(tt: Any) -> CmapTable | None:
-    reader = getattr(tt, "reader", None)
+    reader: Any = getattr(tt, "reader", None)
     tables = getattr(reader, "tables", None) if reader is not None else None
     if tables is None or tables.get("cmap") is None:
         return None
@@ -105,7 +105,7 @@ def _read_limited(tt: Any) -> CmapTable | None:
     table.set_offset(0)
     table.set_length(len(raw))
     try:
-        table.read(_GlyphCount(num_glyphs), RandomAccessReadDataStream(raw))
+        table.read(cast("Any", _GlyphCount(num_glyphs)), RandomAccessReadDataStream(raw))
     except (OSError, EOFError) as exc:
         # upstream fails reading the font, here the cmap is left out
         LOG.warning("cmap table could not be read: %s", exc)
@@ -118,7 +118,7 @@ def limited_cmap_table(tt: Any) -> CmapTable | None:
     readers, which stop at the mapping limit, when one of its subtables has
     more mappings than there are codes (PDFBOX-6370); ``None`` otherwise,
     then fontTools can read the table. The result is cached per font."""
-    return _cache_entry(tt)[0]
+    return cast("CmapTable | None", _cache_entry(tt)[0])
 
 
 def cmap_subtables(tt: Any) -> list[Any]:
@@ -146,7 +146,7 @@ def cmap_subtables(tt: Any) -> list[Any]:
                 )
             )
         entry[1] = views
-    return entry[1]
+    return cast("list[Any]", entry[1])
 
 
 def _is_unicode(platform_id: int, encoding_id: int) -> bool:
@@ -192,10 +192,10 @@ def _glyph_names_from_limited_cmap(tt: Any, table: CmapTable) -> None:
                     first_code[gid] = code
     use_count: dict[str, int] = {}
     for gid in range(num_glyphs):
-        code = first_code.get(gid)
-        if code is None:
+        first = first_code.get(gid)
+        if first is None:
             continue
-        name = tt._makeGlyphName(code)
+        name = tt._makeGlyphName(first)
         uses = use_count[name] = use_count.get(name, 0) + 1
         if uses > 1:
             name = f"{name}.alt{uses - 1}"
@@ -236,12 +236,12 @@ def best_cmap(tt: Any) -> dict[int, str] | None:
     when there is none. Raises ``KeyError`` when ``tt`` has no ``cmap``
     table."""
     if limited_cmap_table(tt) is None:
-        return tt["cmap"].getBestCmap()
+        return cast("dict[int, str] | None", tt["cmap"].getBestCmap())
     subtables = cmap_subtables(tt)
     for platform_id, encoding_id in _BEST_CMAP_PREFERENCES:
         for sub in subtables:
             if sub.platformID == platform_id and sub.platEncID == encoding_id:
-                return sub.cmap
+                return cast("dict[int, str]", sub.cmap)
     return None
 
 
@@ -256,8 +256,10 @@ def install_limited_cmap(tt: Any) -> bool:
     ``cmap`` is left alone."""
     if limited_cmap_table(tt) is None:
         return False
-    from fontTools.ttLib import newTable
-    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable as FontToolsSubtable
+    from fontTools.ttLib import newTable  # type: ignore[import-untyped]
+    from fontTools.ttLib.tables._c_m_a_p import (  # type: ignore[import-untyped]
+        CmapSubtable as FontToolsSubtable,
+    )
 
     table = newTable("cmap")
     table.tableVersion = 0

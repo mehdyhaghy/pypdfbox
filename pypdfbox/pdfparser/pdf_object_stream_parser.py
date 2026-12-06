@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos.cos_name import COSName
 from pypdfbox.cos.cos_object_key import COSObjectKey
@@ -62,7 +62,7 @@ class PDFObjectStreamParser(BaseParser):
                     stream_object.set_direct(False)
         finally:
             self._src.close()
-            self._document = None  # type: ignore[assignment]
+            self._document = None
         return stream_object
 
     # ------------------------------------------------------------------
@@ -105,7 +105,7 @@ class PDFObjectStreamParser(BaseParser):
                 index += 1
         finally:
             self._src.close()
-            self._document = None  # type: ignore[assignment]
+            self._document = None
         return all_objects
 
     # ------------------------------------------------------------------
@@ -122,7 +122,7 @@ class PDFObjectStreamParser(BaseParser):
             return self._private_read_object_numbers()
         finally:
             self._src.close()
-            self._document = None  # type: ignore[assignment]
+            self._document = None
 
     # ------------------------------------------------------------------
     # Helpers — match upstream private method names
@@ -175,5 +175,5 @@ class PDFObjectStreamParser(BaseParser):
     def get_object_key(self, number: int, generation: int) -> COSObjectKey:
         helper = getattr(super(), "get_object_key", None)
         if callable(helper):
-            return helper(number, generation)
+            return cast("COSObjectKey", helper(number, generation))
         return COSObjectKey(number, generation)

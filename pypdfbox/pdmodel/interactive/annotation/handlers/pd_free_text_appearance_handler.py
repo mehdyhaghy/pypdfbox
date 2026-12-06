@@ -1,6 +1,6 @@
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.contentstream.operator_name import OperatorName
 from pypdfbox.cos import COSArray, COSBase, COSName
@@ -12,6 +12,7 @@ from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
 
 if TYPE_CHECKING:
     from ....pd_document import PDDocument
+    from ....pd_rectangle import PDRectangle
     from ..pd_annotation import PDAnnotation
     from ..pd_annotation_free_text import PDAnnotationFreeText
 
@@ -94,7 +95,7 @@ class PDFreeTextAppearanceHandler(PDAbstractAppearanceHandler):
 
         with self.get_normal_appearance_as_content_stream(compress=True) as cs:
             has_background = fill_components is not None
-            if has_background:
+            if fill_components is not None:
                 cs.set_non_stroking_color(fill_components)
             self.set_opacity(cs, annotation.get_constant_opacity())
             # Adobe uses the last non-stroking color from /DA as the
@@ -195,7 +196,8 @@ class PDFreeTextAppearanceHandler(PDAbstractAppearanceHandler):
                 # here because /RD is overwritten a few lines down
                 # (PDFreeTextAppearanceHandler.java:190-193).
                 border_box = self.apply_rect_differences(
-                    self.get_rectangle(), annotation.get_rect_differences()
+                    cast("PDRectangle", self.get_rectangle()),
+                    annotation.get_rect_differences(),
                 )
                 cloudy_border = CloudyBorder(
                     cs, border_effect.get_intensity(), ab.width, self.get_rectangle()
@@ -209,7 +211,8 @@ class PDFreeTextAppearanceHandler(PDAbstractAppearanceHandler):
                     normal_stream.set_matrix(cloudy_border.get_matrix())
             else:
                 border_box = self.apply_rect_differences(
-                    self.get_rectangle(), annotation.get_rect_differences()
+                    cast("PDRectangle", self.get_rectangle()),
+                    annotation.get_rect_differences(),
                 )
                 normal_stream = annotation.get_normal_appearance_stream()
                 if normal_stream is not None:
@@ -313,7 +316,7 @@ class PDFreeTextAppearanceHandler(PDAbstractAppearanceHandler):
                 formatter = (
                     PlainTextFormatter.Builder(cs)
                     .style(appearance_style)
-                    .text(PlainText(contents))
+                    .text(cast("Any", PlainText(contents)))
                     .width(clip_width)
                     .wrap_lines(True)
                     .initial_offset(x_offset, y_offset)

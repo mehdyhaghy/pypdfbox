@@ -13,12 +13,14 @@ class FunctionDef:
 
     __slots__ = ("_end", "_entry_point", "_program")
 
-    def __init__(self, program: bytes, entry_point: int, end: int) -> None:
+    def __init__(
+        self, program: bytes | bytearray, entry_point: int, end: int
+    ) -> None:
         self._program = program
         self._entry_point = entry_point
         self._end = end
 
-    def get_program(self) -> bytes:
+    def get_program(self) -> bytes | bytearray:
         """Returns the bytecode the function body lives in."""
         return self._program
 

@@ -72,11 +72,11 @@ class PDFTreeModel:
             keys = sorted(parent.key_set(), key=lambda k: k.get_name())
             key = keys[index]
             value = parent.get_dictionary_object(key)
-            entry = MapEntry()
-            entry.set_key(key)
-            entry.set_value(value)
-            entry.set_item(parent.get_item(key))
-            return entry
+            map_entry = MapEntry()
+            map_entry.set_key(key)
+            map_entry.set_value(value)
+            map_entry.set_item(parent.get_item(key))
+            return map_entry
         if isinstance(parent, MapEntry):
             return self.get_child(parent.get_value(), index)
         if isinstance(parent, ArrayEntry):
@@ -142,7 +142,8 @@ class PDFTreeModel:
         if isinstance(parent, DocumentEntry):
             return parent.index_of(child)
         if isinstance(parent, XrefEntries):
-            return child.get_index()
+            child_index: int = child.get_index()
+            return child_index
         if isinstance(parent, XrefEntry):
             return 0
         if isinstance(parent, PageEntry):

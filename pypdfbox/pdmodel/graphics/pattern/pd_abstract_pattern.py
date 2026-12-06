@@ -11,7 +11,7 @@ from pypdfbox.cos import (
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_resource_cache import PDResourceCache
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _PATTERN: COSName = COSName.get_pdf_name("Pattern")
 _PATTERN_TYPE: COSName = COSName.get_pdf_name("PatternType")
 _MATRIX: COSName = COSName.get_pdf_name("Matrix")

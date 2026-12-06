@@ -1,10 +1,20 @@
 import logging
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 from pypdfbox.cos import COSBase, COSName
 from pypdfbox.pdmodel.missing_resource_exception import MissingResourceException
 
 from .. import MissingOperandException, Operator
 from ..operator_processor import OperatorProcessor
+
+if TYPE_CHECKING:
+    from pypdfbox.contentstream.pdf_graphics_stream_engine import (
+        PDFGraphicsStreamEngine,
+    )
+    from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
+    from pypdfbox.pdmodel.graphics.form.pd_transparency_group import (
+        PDTransparencyGroup,
+    )
 
 _log = logging.getLogger(__name__)
 
@@ -77,7 +87,7 @@ class InvokeNamedXObject(OperatorProcessor):
             process_colors = bool(should()) if callable(should) else True
             if not stencil and not process_colors:
                 return
-            context.draw_image(xobject)
+            cast("PDFGraphicsStreamEngine", context).draw_image(xobject)
         elif _is_form_xobject(xobject):
             # Upstream guards the form/group dispatch with the recursion
             # level counter (graphics ``DrawObject.process``): bump the
@@ -101,11 +111,11 @@ def _is_image_xobject(obj: object) -> bool:
     return type(obj).__name__ == "PDImageXObject"
 
 
-def _is_transparency_group(obj: object) -> bool:
+def _is_transparency_group(obj: object) -> TypeGuard[PDTransparencyGroup]:
     return type(obj).__name__ == "PDTransparencyGroup"
 
 
-def _is_form_xobject(obj: object) -> bool:
+def _is_form_xobject(obj: object) -> TypeGuard[PDFormXObject]:
     # Upstream nests the transparency-group branch *inside* the
     # ``instanceof PDFormXObject`` arm because Java's ``PDTransparencyGroup``
     # extends ``PDFormXObject`` (so a group IS a form). Mirror that: a

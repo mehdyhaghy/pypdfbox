@@ -3,7 +3,7 @@ import io
 import logging
 import math
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
@@ -478,7 +478,7 @@ _F32 = struct.Struct("<f")
 
 def _f32(value: float) -> float:
     """Round a double to the nearest IEEE-754 single (Java ``(float)``)."""
-    return _F32.unpack(_F32.pack(value))[0]
+    return cast("float", _F32.unpack(_F32.pack(value))[0])
 
 
 def _clamp_byte(v: float) -> int:
@@ -623,9 +623,9 @@ def _decode_first_pair(decode: Any) -> tuple[float, float] | None:
     first = decode[0]
     second = decode[1]
     if isinstance(first, COSNumber):
-        first = first.value
+        first = cast("Any", first).value
     if isinstance(second, COSNumber):
-        second = second.value
+        second = cast("Any", second).value
     try:
         return float(first), float(second)
     except (TypeError, ValueError):
@@ -1017,7 +1017,8 @@ def _patch_colour_subdivision_floor(
     # step below the differential-render tolerance; clamp to the geometry
     # ceiling so this never out-subdivides _calc_patch_level's hard cap.
     floor = int(round(max_spread * (2 ** _PATCH_MAX_LEVEL)))
-    return max(1, min(floor, 2 ** _PATCH_MAX_LEVEL))
+    level: int = max(1, min(floor, 2 ** _PATCH_MAX_LEVEL))
+    return level
 
 
 def _is_on_same_side(
@@ -1114,6 +1115,8 @@ class PDFRenderer(PDFStreamEngine):
     # renderer's own Do / Type 3 paths don't bump (PDFBOX-6361).
     _type3_glyph_depth: int = 0
     _form_x_object_depth: int = 0
+    # Tr=7 glyph-clip buffer, created on demand by ``PageDrawer``.
+    _text_clippings: list[Any]
 
     def __init__(self, document: PDDocument) -> None:
         super().__init__()
@@ -1908,7 +1911,8 @@ class PDFRenderer(PDFStreamEngine):
         state = group.get_render_state(destination)
         if state is None:
             return not self.is_group_enabled(group)
-        return state == "OFF"
+        hidden: bool = state == "OFF"
+        return hidden
 
     def _is_hidden_ocmd(self, ocmd: Any) -> bool:
         """Mirrors upstream ``PageDrawer.isHiddenOCMD``.
@@ -2024,7 +2028,7 @@ class PDFRenderer(PDFStreamEngine):
             return None
 
     def _push_marked_content(
-        self, tag: Any, properties: COSDictionary | None
+        self, tag: Any, properties: COSDictionary | COSName | None
     ) -> None:
         """``BMC`` / ``BDC`` hook — open a marked-content frame.
 
@@ -2186,7 +2190,7 @@ class PDFRenderer(PDFStreamEngine):
         drawer.set_annotation_filter(self._annotation_filter)
         return drawer
 
-    def transform(
+    def transform(  # type: ignore[override]
         self,
         graphics: Any,
         rotation_angle: int,
@@ -2286,7 +2290,7 @@ class PDFRenderer(PDFStreamEngine):
             crop_box = page.get_crop_box()
             target_w = max(1, int(round(crop_box.get_width() * scale_x)))
             target_h = max(1, int(round(crop_box.get_height() * scale_y)))
-            rendered = rendered.resize((target_w, target_h), Image.BICUBIC)
+            rendered = rendered.resize((target_w, target_h), Image.Resampling.BICUBIC)
         if isinstance(graphics, Image.Image):
             graphics.paste(rendered, (0, 0))
             return
@@ -4251,7 +4255,7 @@ class PDFRenderer(PDFStreamEngine):
         # dash (``d``) plumbed from the GS. Dash intervals scale by the same
         # device-space scalar as the width (PDFBox transforms them the same
         # way), keeping the on/off rhythm proportional to the stroke.
-        dash = self._gs.dash_pattern
+        dash: tuple[Sequence[float], float] | None = self._gs.dash_pattern
         if dash is not None:
             intervals, phase = dash
             # All-zero dash array → PDFBox paints nothing (isAllZeroDash).
@@ -4424,7 +4428,7 @@ class PDFRenderer(PDFStreamEngine):
         if self._image is None:
             return None
         # Defer the skia import to keep the renderer module load light.
-        import skia
+        import skia  # type: ignore[import-not-found]
 
         width_px, height_px = self._image.size
         sk_path = skia.Path()
@@ -4629,7 +4633,7 @@ class PDFRenderer(PDFStreamEngine):
             return _IDENTITY
         if len(matrix) != 6:
             return _IDENTITY
-        return matrix  # type: ignore[return-value]
+        return matrix
 
     def _paint_pattern_fill(self, *, even_odd: bool) -> None:
         """Dispatch a pattern fill to the right helper. Tiling vs. shading
@@ -4809,7 +4813,7 @@ class PDFRenderer(PDFStreamEngine):
         except Exception:
             pattern_matrix = _IDENTITY
         pattern_device_ctm = _matmul(
-            _matmul(pattern_matrix, self._pattern_base_ctm),  # type: ignore[arg-type]
+            _matmul(pattern_matrix, self._pattern_base_ctm),
             self._device_ctm,
         )
         # Tile bounding-box dimensions in pattern space.
@@ -5980,7 +5984,7 @@ class PDFRenderer(PDFStreamEngine):
                 except Exception:
                     pass
             r, g, bl = self._function_output_to_rgb(interp, cs_name)
-            argb = skia.ColorSetARGB(255, r, g, bl)
+            argb: int = skia.ColorSetARGB(255, r, g, bl)
             color_cache[key] = argb
             return argb
 
@@ -6195,8 +6199,8 @@ class PDFRenderer(PDFStreamEngine):
             self._draw.flush()
         # Multiply the patch image's alpha by the region mask so anything
         # outside the clip / path interior stays transparent.
-        r, g, b_, a = patch_img.split()
-        masked_a = ImageChops.multiply(a, region_mask)
+        r, g, b_, alpha = patch_img.split()
+        masked_a = ImageChops.multiply(alpha, region_mask)
         patch_img = Image.merge("RGBA", (r, g, b_, masked_a))
         if self._image.mode == "RGBA":
             self._image.alpha_composite(patch_img)
@@ -9230,6 +9234,7 @@ class PDFRenderer(PDFStreamEngine):
         # ``PDIndexed.to_rgb_image`` (library-first Pillow palette path).
         to_rgb_image = getattr(colour_space, "to_rgb_image", None)
         if callable(to_rgb_image):
+            rgb_image: Image.Image | None
             try:
                 rgb_image = to_rgb_image(
                     data[: width * height], width, height
@@ -9468,7 +9473,7 @@ class PDFRenderer(PDFStreamEngine):
         if self._image is None or not self._text_clip_paths:
             return
         try:
-            import skia  # type: ignore[import-not-found]
+            import skia
         except Exception as exc:  # pragma: no cover - skia is a required runtime dep
             _log.debug("rendering: skia unavailable for text clip commit: %s", exc)
             return
@@ -10656,7 +10661,7 @@ class PDFRenderer(PDFStreamEngine):
             scratch = aggdraw.Draw(Image.new("RGBA", size, (0, 0, 0, 0)))
             scratch.setantialias(True)
             cache[size] = scratch
-        return scratch
+        return cast("aggdraw.Draw", scratch)
 
     def _build_stroke_pen(self, ctm: _Matrix) -> aggdraw.Pen:
         """Return an :class:`aggdraw.Pen` configured from the current GS
@@ -10754,7 +10759,7 @@ class PDFRenderer(PDFStreamEngine):
         commit the union in :meth:`_op_end_text`.
         """
         try:
-            import skia  # type: ignore[import-not-found]
+            import skia
         except Exception as exc:  # pragma: no cover - skia is a required runtime dep
             _log.debug("rendering: skia unavailable for text clip: %s", exc)
             return

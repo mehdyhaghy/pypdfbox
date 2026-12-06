@@ -23,7 +23,9 @@ class CFFISOAdobeCharset(CFFCharsetType1):
     _instance: CFFISOAdobeCharset | None = None
 
     def __init__(self) -> None:
-        from fontTools.cffLib import cffISOAdobeStrings
+        from fontTools.cffLib import (  # type: ignore[import-untyped]
+            cffISOAdobeStrings,
+        )
 
         super().__init__()
         # Upstream lines 264-268: gid increments while sid is read from the

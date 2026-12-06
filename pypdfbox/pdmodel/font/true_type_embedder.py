@@ -212,7 +212,7 @@ class TrueTypeEmbedder(Subsetter):
         if not self._embed_subset:
             raise RuntimeError("Subsetting is disabled")
         try:
-            from fontTools.subset import Options
+            from fontTools.subset import Options  # type: ignore[import-untyped]
             from fontTools.subset import Subsetter as FTSubsetter
         except ImportError as ex:
             raise OSError("fontTools is required for subsetting") from ex

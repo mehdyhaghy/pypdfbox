@@ -1,7 +1,7 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from pypdfbox.cos import COSDictionary, COSName
+from pypdfbox.cos import COSBase, COSDictionary, COSName
 
 from ..digitalsignature import PDSeedValue, PDSignature, PDSignatureLock
 from .pd_terminal_field import PDTerminalField
@@ -110,7 +110,7 @@ class PDSignatureField(PDTerminalField):
         """Remove this signature field's local ``/V`` signature dictionary."""
         self._field.remove_item(_V)
 
-    def set_value(
+    def set_value(  # type: ignore[override]
         self,
         value: PDSignature | COSDictionary | str | None,
         regenerate_appearance: bool = False,
@@ -136,7 +136,10 @@ class PDSignatureField(PDTerminalField):
         else:
             self._field.set_item(
                 _V,
-                value.get_cos_object() if hasattr(value, "get_cos_object") else value,
+                cast(
+                    "COSBase | None",
+                    value.get_cos_object() if hasattr(value, "get_cos_object") else value,
+                ),
             )
         # Mirror upstream PDSignatureField.setValue(PDSignature): notify the
         # field tree that the value changed so any visibility-driven cache
@@ -175,7 +178,10 @@ class PDSignatureField(PDTerminalField):
         else:
             self._field.set_item(
                 _DV,
-                value.get_cos_object() if hasattr(value, "get_cos_object") else value,
+                cast(
+                    "COSBase | None",
+                    value.get_cos_object() if hasattr(value, "get_cos_object") else value,
+                ),
             )
 
     def has_default_value(self) -> bool:
@@ -289,7 +295,10 @@ class PDSignatureField(PDTerminalField):
         else:
             self._field.set_item(
                 _SV,
-                seed.get_cos_object() if hasattr(seed, "get_cos_object") else seed,
+                cast(
+                    "COSBase | None",
+                    seed.get_cos_object() if hasattr(seed, "get_cos_object") else seed,
+                ),
             )
 
     def has_seed_value(self) -> bool:
@@ -319,7 +328,10 @@ class PDSignatureField(PDTerminalField):
         else:
             self._field.set_item(
                 _LOCK,
-                lock.get_cos_object() if hasattr(lock, "get_cos_object") else lock,
+                cast(
+                    "COSBase | None",
+                    lock.get_cos_object() if hasattr(lock, "get_cos_object") else lock,
+                ),
             )
 
     def has_lock(self) -> bool:

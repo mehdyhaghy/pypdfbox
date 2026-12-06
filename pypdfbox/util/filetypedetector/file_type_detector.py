@@ -68,7 +68,7 @@ class FileTypeDetector:
         max_byte_count = cls._root.get_max_depth()
         # Try peek first (BufferedReader-style); fall back to read+seek.
         if hasattr(source, "peek"):
-            data = source.peek(max_byte_count)[:max_byte_count]  # type: ignore[union-attr]
+            data = source.peek(max_byte_count)[:max_byte_count]
             if not data:
                 raise OSError(
                     "Stream ended before file's magic number could be determined."

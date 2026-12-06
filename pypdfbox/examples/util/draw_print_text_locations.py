@@ -79,7 +79,7 @@ class DrawPrintTextLocations(PDFTextStripper):
         """Glyph-level callback — mirrors the Java
         ``showGlyph(Matrix, PDFont, int, Vector)`` (line 112)."""
         with contextlib.suppress(AttributeError):
-            super().show_glyph(text_rendering_matrix, font, code, displacement)
+            super().show_glyph(text_rendering_matrix, font, code, displacement)  # type: ignore[misc]
 
     def calculate_glyph_bounds(
         self,
@@ -92,7 +92,7 @@ class DrawPrintTextLocations(PDFTextStripper):
         ``None`` when the surrounding rendering substrate isn't available."""
         return None
 
-    def write_string(self, string: str, text_positions: list) -> None:
+    def write_string(self, string: str, text_positions: list[Any]) -> None:  # type: ignore[override]
         """Mirror of upstream's overridden ``writeString`` (line 271)."""
         for text in text_positions:
             try:

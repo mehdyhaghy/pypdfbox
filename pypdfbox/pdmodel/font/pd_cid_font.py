@@ -1,7 +1,7 @@
 import logging
 import math
 from abc import abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import COSArray, COSDictionary, COSName, COSNumber, COSStream
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
@@ -663,7 +663,9 @@ class PDCIDFont(PDFont):
 
     # ---------- glyph queries ----------
 
-    def get_hinted_normalized_path(self, code: int, ppem: int) -> list[tuple] | None:
+    def get_hinted_normalized_path(
+        self, code: int, ppem: int
+    ) -> list[tuple[Any, ...]] | None:
         """Hinted normalized outline for ``code`` at ``ppem``; always ``None``.
 
         Mirrors the upstream ``PDVectorFont.getHintedNormalizedPath(int, int)``
@@ -775,7 +777,7 @@ class PDCIDFont(PDFont):
         )
 
     @abstractmethod
-    def encode(self, unicode_codepoint: int) -> bytes:
+    def encode(self, unicode_codepoint: int) -> bytes:  # type: ignore[override]
         """Encode a Unicode codepoint as PDF content-stream bytes.
 
         Mirrors upstream ``PDCIDFont.encode(int unicode)`` (Java

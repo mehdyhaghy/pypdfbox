@@ -239,6 +239,8 @@ class PDShadingType4(PDShading):
 
         triangles: list[Any] = []
         # The three vertices of the triangle currently being assembled.
+        vb: Any
+        vc: Any
         va = vb = vc = None
         try:
             while True:

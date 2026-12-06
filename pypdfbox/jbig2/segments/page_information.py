@@ -39,6 +39,8 @@ class PageInformation(SegmentData):
         self.max_stripe_size = 0
 
     def _parse_header(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self._read_width_and_height()
         self._read_resolution()
 
@@ -70,49 +72,69 @@ class PageInformation(SegmentData):
         self._read_max_stripe_size()
 
     def _read_resolution(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.resolution_x = int(self.sub_input_stream.read_bits(32)) & 0xFFFFFFFF
         self.resolution_y = int(self.sub_input_stream.read_bits(32)) & 0xFFFFFFFF
 
     def _read_combination_operator_override_allowed(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 6
         if self.sub_input_stream.read_bit() == 1:
             self.combination_operator_override_allowed = True
 
     def _read_requires_auxiliary_buffer(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 5
         if self.sub_input_stream.read_bit() == 1:
             self.requires_auxiliary_buffer = True
 
     def _read_combination_operator(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 3-4
         self.combination_operator = CombinationOperator.translate_operator_code_to_enum(
             int(self.sub_input_stream.read_bits(2) & 0xF)
         )
 
     def _read_default_pixel_value(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 2
         self.default_pixel_value = self.sub_input_stream.read_bit()
 
     def _read_contains_refinement(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 1
         if self.sub_input_stream.read_bit() == 1:
             self.might_contain_refinements_value = True
 
     def _read_is_lossless(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 0
         if self.sub_input_stream.read_bit() == 1:
             self.is_lossless_value = True
 
     def _read_is_striped(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 15
         if self.sub_input_stream.read_bit() == 1:
             self.is_striped_value = True
 
     def _read_max_stripe_size(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         # Bit 0-14
         self.max_stripe_size = int(self.sub_input_stream.read_bits(15) & 0xFFFF)
 
     def _read_width_and_height(self) -> None:
+        if TYPE_CHECKING:
+            assert self.sub_input_stream is not None
         self.bitmap_width = int(self.sub_input_stream.read_bits(32))  # & 0xffffffff
         self.bitmap_height = int(self.sub_input_stream.read_bits(32))  # & 0xffffffff
 

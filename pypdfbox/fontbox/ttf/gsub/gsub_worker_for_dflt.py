@@ -13,6 +13,7 @@ from .gsub_worker import GsubWorker, _adapt_feature, _apply_gsub_feature
 
 if TYPE_CHECKING:
     from .gsub_data import GsubData
+    from .gsub_worker import _ScriptFeatureLike
 
 _LOG = logging.getLogger(__name__)
 
@@ -42,7 +43,9 @@ class GsubWorkerForDflt(GsubWorker):
             intermediate = self.apply_gsub_feature(script_feature, intermediate)
         return intermediate
 
-    def apply_gsub_feature(self, script_feature, original_glyphs: list[int]) -> list[int]:
+    def apply_gsub_feature(
+        self, script_feature: _ScriptFeatureLike, original_glyphs: list[int]
+    ) -> list[int]:
         """Apply ``script_feature`` to ``original_glyphs``.
 
         Mirrors upstream's per-worker ``applyGsubFeature`` private

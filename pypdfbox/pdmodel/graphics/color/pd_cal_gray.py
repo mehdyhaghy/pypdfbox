@@ -136,7 +136,7 @@ class PDCalGray(PDColorSpace):
 
     # ---------- conversion ----------
 
-    def to_rgb(self, values: list[float]) -> tuple[float, float, float]:
+    def to_rgb(self, values: list[float]) -> tuple[float, float, float]:  # type: ignore[override]
         """Convert a single-component CalGray sample to clamped sRGB.
 
         Mirrors upstream ``PDCalGray.toRGB`` on the 3.0 branch (PDFBOX-6260,

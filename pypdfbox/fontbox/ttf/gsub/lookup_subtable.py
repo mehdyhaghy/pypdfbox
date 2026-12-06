@@ -277,7 +277,7 @@ class LookupTypeSingleSubstFormat1(LookupSubTable):
     def get_delta_glyph_id(self) -> int:
         return self.delta_glyph_id
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def do_substitution(self, original_glyph_id: int, coverage_index: int) -> int:
@@ -364,7 +364,7 @@ class LookupTypeSingleSubstFormat2(LookupSubTable):
         """
         return self.substitute_glyph_ids
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def do_substitution(self, original_glyph_id: int, coverage_index: int) -> int:
@@ -491,7 +491,7 @@ class LookupTypeMultipleSubstitutionFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_sequence_tables(self) -> tuple[SequenceTable, ...]:
@@ -623,7 +623,7 @@ class LookupTypeAlternateSubstitutionFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_alternate_set_tables(self) -> tuple[AlternateSetTable, ...]:
@@ -720,7 +720,7 @@ class LookupTypeLigatureSubstitutionSubstFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_ligature_set_tables(self) -> tuple[LigatureSetTable, ...]:
@@ -1084,7 +1084,7 @@ class LookupTypeContextualSubstitutionFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_sequence_rule_sets(self) -> tuple[SequenceRuleSet | None, ...]:
@@ -1240,7 +1240,7 @@ class LookupTypeContextualSubstitutionFormat2(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_class_definition(self) -> ClassDefinitionTable:
@@ -1339,7 +1339,7 @@ class LookupTypeContextualSubstitutionFormat3(LookupSubTable):
     ) -> tuple[SubstitutionLookupRecord, ...]:
         return self.substitution_lookup_records
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         # Match the upstream contract: the base "coverage_table" is the
         # first input position's Coverage (used for the Coverage-eligible
         # short-circuit).
@@ -1490,7 +1490,7 @@ class LookupTypeChainedContextualSubstitutionFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_chained_sequence_rule_sets(
@@ -1621,7 +1621,7 @@ class LookupTypeChainedContextualSubstitutionFormat2(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_backtrack_class_definition(self) -> ClassDefinitionTable:
@@ -1763,7 +1763,7 @@ class LookupTypeChainedContextualSubstitutionFormat3(LookupSubTable):
     ) -> tuple[SubstitutionLookupRecord, ...]:
         return self.substitution_lookup_records
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.input_coverages[0] if self.input_coverages else ()
 
     def do_substitution(self, original_glyph_id: int, coverage_index: int) -> int:
@@ -1978,7 +1978,7 @@ class LookupTypeReverseChainedContextualSubstitutionFormat1(LookupSubTable):
             CoverageTable(glyph_array=tuple(self.coverage_table)),
         )
 
-    def get_coverage_table(self) -> tuple[int, ...]:
+    def get_coverage_table(self) -> tuple[int, ...]:  # type: ignore[override]
         return self.coverage_table
 
     def get_backtrack_coverage(self) -> tuple[tuple[int, ...], ...]:

@@ -25,7 +25,7 @@ import logging
 import sys
 import tkinter as tk
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 _LOG = logging.getLogger(__name__)
 
@@ -356,7 +356,7 @@ class OSXAdapter:
         if handler is None:
             return False
         try:
-            self._root.createcommand(name, handler)
+            cast("tk.Tk", self._root).createcommand(name, handler)
         except (tk.TclError, AttributeError):  # pragma: no cover - depends on platform
             return False
         return True

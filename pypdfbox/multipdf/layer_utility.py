@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 
 _LOG = logging.getLogger(__name__)
 
-_CONTENTS: COSName = COSName.CONTENTS  # type: ignore[attr-defined]
+_CONTENTS: COSName = COSName.CONTENTS
 _OC: COSName = COSName.get_pdf_name("OC")
-_FLATE_DECODE: COSName = COSName.FLATE_DECODE  # type: ignore[attr-defined]
+_FLATE_DECODE: COSName = COSName.FLATE_DECODE
 _RESOURCES: COSName = COSName.get_pdf_name("Resources")
 _XOBJECT: COSName = COSName.get_pdf_name("XObject")
 

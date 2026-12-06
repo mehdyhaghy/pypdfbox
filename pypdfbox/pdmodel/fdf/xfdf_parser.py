@@ -38,7 +38,7 @@ def _child_elements(parent: Element) -> list[Element]:
     out: list[Element] = []
     for child in parent.childNodes:
         if child.nodeType == Node.ELEMENT_NODE:
-            out.append(child)  # type: ignore[arg-type]
+            out.append(child)
     return out
 
 

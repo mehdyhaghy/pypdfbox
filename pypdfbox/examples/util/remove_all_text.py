@@ -99,7 +99,7 @@ class RemoveAllText:
         exposed."""
         try:
             from pypdfbox.cos import COSName
-            from pypdfbox.pdfwriter.content_stream_writer import (  # type: ignore[import-not-found]
+            from pypdfbox.pdfwriter.content_stream_writer import (
                 ContentStreamWriter,
             )
         except ImportError:

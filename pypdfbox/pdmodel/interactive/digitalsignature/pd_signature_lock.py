@@ -1,6 +1,6 @@
 from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
 
-_TYPE: COSName = COSName.TYPE  # type: ignore[attr-defined]
+_TYPE: COSName = COSName.TYPE
 _SIG_FIELD_LOCK: COSName = COSName.get_pdf_name("SigFieldLock")
 _ACTION: COSName = COSName.get_pdf_name("Action")
 _FIELDS: COSName = COSName.get_pdf_name("Fields")

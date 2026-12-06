@@ -84,9 +84,9 @@ class BlendCompositeContext:
 
     def compose(
         self,
-        src: Sequence[Sequence[float]],
-        dst_in: Sequence[Sequence[float]],
-        dst_out: list[list[float]],
+        src: Sequence[Sequence[Sequence[float]]],
+        dst_in: Sequence[Sequence[Sequence[float]]],
+        dst_out: list[list[list[float]]],
     ) -> None:
         """Blend ``src`` over ``dst_in``, writing into ``dst_out``.
 

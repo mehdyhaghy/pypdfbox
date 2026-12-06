@@ -12,12 +12,17 @@ from PDFBox Java sources can write::
 and resolve the symbol without re-deriving it.
 """
 
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 from pypdfbox.cos import COSDictionary
 
 from .decode_result import DecodeResult
 from .filter_factory import FilterFactory
+
+if TYPE_CHECKING:
+    from PIL.Image import Image as PILImage
+
+    from .decode_options import DecodeOptions
 from .jpx_decode import JPXDecode
 
 
@@ -27,9 +32,9 @@ class JPXFilter(JPXDecode):
     def read_jpx(
         self,
         input_stream: BinaryIO,
-        options=None,
+        options: DecodeOptions | None = None,
         result: DecodeResult | None = None,
-    ):
+    ) -> PILImage:
         """Read a JPEG-2000 (JPX) image into a decoded pixel buffer.
 
         Mirrors upstream's private ``readJPX()``: takes the encoded JPX

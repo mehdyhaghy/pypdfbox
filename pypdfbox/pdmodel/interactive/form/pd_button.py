@@ -87,7 +87,7 @@ class PDButton(PDTerminalField):
         # case — COSString, COSNumber, null — returns ``"Off"``.
         return "Off"
 
-    def set_value(self, value: str | None) -> None:
+    def set_value(self, value: str | None) -> None:  # type: ignore[override]
         """Set the selected option's name and update each widget's ``/AS``.
 
         Mirrors upstream ``PDButton.setValue(String)`` (PDButton.java 150):

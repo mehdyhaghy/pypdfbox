@@ -10,7 +10,7 @@ printers that handle flat artwork much faster than transparency.
 """
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.contentstream.operator.graphics.graphics_operator_processor import (
     GraphicsOperatorProcessor,
@@ -20,6 +20,10 @@ from pypdfbox.contentstream.operator_processor import MissingOperandException
 from pypdfbox.cos.cos_base import COSBase
 from pypdfbox.cos.cos_name import COSName
 from pypdfbox.pdmodel.missing_resource_exception import MissingResourceException
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.graphics.form.pd_form_x_object import PDFormXObject
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 _log = logging.getLogger(__name__)
 
@@ -46,7 +50,7 @@ class OpaqueDrawObject(GraphicsOperatorProcessor):
         context = self.get_graphics_context()
         if context is None:
             return
-        resources = context.get_resources()
+        resources = cast("PDResources", context.get_resources())
         xobject = resources.get_x_object(object_name)
         if xobject is None:
             raise MissingResourceException(
@@ -64,7 +68,7 @@ class OpaqueDrawObject(GraphicsOperatorProcessor):
                 if context.get_level() > _MAX_FORM_RECURSION_DEPTH:
                     _log.error("recursion is too deep, skipping form XObject")
                     return
-                context.show_form(xobject)
+                context.show_form(cast("PDFormXObject", xobject))
             finally:
                 context.decrease_level()
 

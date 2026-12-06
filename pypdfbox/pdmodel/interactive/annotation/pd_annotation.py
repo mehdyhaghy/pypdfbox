@@ -1,5 +1,5 @@
 import datetime as _dt
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ...graphics.pd_property_list import PDPropertyList
     from ...pd_document import PDDocument
     from .pd_appearance_dictionary import PDAppearanceDictionary
+    from .pd_appearance_stream import PDAppearanceStream
 
 
 # Names referenced by PDAnnotation. Several are only relevant to subclasses
@@ -549,7 +550,10 @@ class PDAnnotation:
             return
         self._dict.set_item(
             _AP,
-            ap.get_cos_object() if hasattr(ap, "get_cos_object") else ap,
+            cast(
+                "COSBase | None",
+                ap.get_cos_object() if hasattr(ap, "get_cos_object") else ap,
+            ),
         )
 
     def get_appearance(self) -> PDAppearanceDictionary | None:
@@ -578,7 +582,7 @@ class PDAnnotation:
         value = self._dict.get_dictionary_object(_AP)
         return isinstance(value, COSDictionary)
 
-    def get_normal_appearance_stream(self):  # type: ignore[no-untyped-def]
+    def get_normal_appearance_stream(self) -> PDAppearanceStream | None:
         """Return the active normal appearance stream, if any.
 
         Mirrors upstream :code:`PDAnnotation.getNormalAppearanceStream()`:

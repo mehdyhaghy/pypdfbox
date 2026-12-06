@@ -49,7 +49,7 @@ class BaseState(Enum):
 _BaseState = BaseState
 
 _OCGS: COSName = COSName.get_pdf_name("OCGs")
-_D: COSName = COSName.D  # type: ignore[attr-defined]
+_D: COSName = COSName.D
 _CONFIGS: COSName = COSName.get_pdf_name("Configs")
 _NAME: COSName = COSName.get_pdf_name("Name")
 _ORDER: COSName = COSName.get_pdf_name("Order")
@@ -185,8 +185,8 @@ class PDOptionalContentProperties:
     def add_group(self, group: PDOptionalContentGroup) -> None:
         cos = group.get_cos_object()
         # Ensure /Type /OCG is present.
-        if cos.get_dictionary_object(COSName.TYPE) is None:  # type: ignore[attr-defined]
-            cos.set_item(COSName.TYPE, COSName.get_pdf_name("OCG"))  # type: ignore[attr-defined]
+        if cos.get_dictionary_object(COSName.TYPE) is None:
+            cos.set_item(COSName.TYPE, COSName.get_pdf_name("OCG"))
         self._get_ocgs().add(cos)
         d = self._get_d()
         order = d.get_dictionary_object(_ORDER)

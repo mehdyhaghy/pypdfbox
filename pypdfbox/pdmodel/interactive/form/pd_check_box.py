@@ -64,7 +64,7 @@ class PDCheckBox(PDButton):
             return None
         return normal.get_sub_dictionary()
 
-    def get_on_value(self) -> str:
+    def get_on_value(self) -> str:  # type: ignore[override]
         sub = self._widget_normal_sub_dictionary()
         if sub is None:
             return ""
@@ -95,7 +95,7 @@ class PDCheckBox(PDButton):
 
     # ---------- /V + appearance ----------
 
-    def set_value(
+    def set_value(  # type: ignore[override]
         self, value: str | None, regenerate_appearance: bool = False
     ) -> None:
         """Set the field's ``/V`` value.
