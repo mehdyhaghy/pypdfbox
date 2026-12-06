@@ -147,6 +147,7 @@ porting history before 1.0.0 is in git history.
 - **Breaking, upstream parity:** optimized-mode `PDFMergerUtility` copies only pages (crop box, media box, rotation and resources set on each page, highest source version) and no longer merges document information, metadata or the AcroForm, nor rejects dynamic XFA sources.
 - **Breaking, upstream parity:** `Splitter.split()` raises when a chunk's structure-tree clone, destination fix-up or named-destination fix-up fails, after closing the documents it created; a malformed `/Names /Dests` tree aborts the split.
 - `/W2` CID ranges are stored compactly (trunk `bcf78963`).
+- **Breaking, upstream parity:** `FDFAnnotationFreeText.get_rotation()` returns the `/Rotate` value as an `int`, 0 when absent (PDFBOX-6321, trunk `07ff8273`); 2.x returns a string, which is always `None` for the integer `set_rotation` writes.
 - **Breaking, upstream parity:** `PDPageTree.remove` raises `ValueError` for an orphan page (no `/Parent`) or a parent without `/Kids` (PDFBOX-6318); 2.x only warns.
 - **Breaking, upstream parity:** `/Encrypt /Length 0` raises `OSError("Invalid encryption dictionary length: 0")` (PDFBOX-6316); 2.x falls back with a warning.
 - Fonts: `/W` ranges (`c1 c2 w`) are no longer expanded per CID (PDFBOX-6319). A malformed range up to 2^31 no longer exhausts memory. Single-CID widths now win over a covering range, and the first matching range wins. `get_widths()` keeps returning a CID-to-width map but leaves out ranges of more than 65,536 CIDs.

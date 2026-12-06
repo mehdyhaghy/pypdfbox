@@ -100,14 +100,16 @@ class FDFAnnotationFreeText(FDFAnnotation):
         """
         self._annot.set_int(_ROTATE, int(rotation))
 
-    def get_rotation(self) -> str | None:
-        """Return the clockwise rotation in degrees as a string.
+    def get_rotation(self) -> int:
+        """Return the clockwise rotation in degrees.
 
-        Mirrors upstream ``getRotation()`` (lines 197-200) which returns the
-        ``/Rotate`` value via ``getString``; that yields ``None`` when absent
-        and the integer's decimal representation when present.
+        Mirrors upstream trunk ``getRotation()``, which returns
+        ``annot.getInt(COSName.ROTATE, 0)`` since PDFBOX-6321 (07ff8273);
+        it returned the value through ``getString`` before, which was always
+        ``null`` for the integer ``setRotation`` writes. ``0`` when
+        ``/Rotate`` is absent or not a number.
         """
-        return self._annot.get_string(_ROTATE)
+        return self._annot.get_int(_ROTATE, 0)
 
     # ---------- /DA default appearance ----------
 

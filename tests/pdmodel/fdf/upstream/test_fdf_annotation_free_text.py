@@ -62,21 +62,19 @@ def test_get_justification_default_zero() -> None:
 
 
 def test_set_rotation_stores_int_under_rotate() -> None:
-    # Upstream lines 187-200: setRotation(int) writes COSInteger to /Rotate;
-    # getRotation() routes through COSDictionary.getString which returns null
-    # for non-string entries, so it yields None even after set_rotation. Match
-    # that quirk and assert the raw int landed under the right key.
+    # Upstream setRotation(int) writes a COSInteger to /Rotate; since
+    # PDFBOX-6321 (trunk 07ff8273) getRotation() reads it back with
+    # getInt(ROTATE, 0).
     a = FDFAnnotationFreeText()
     a.set_rotation(90)
-    assert a.get_rotation() is None
+    assert a.get_rotation() == 90
     assert a.get_cos_object().get_int(COSName.get_pdf_name("Rotate")) == 90
 
 
-def test_get_rotation_returns_none_when_absent() -> None:
-    # Upstream getRotation calls getString which yields null when /Rotate is
-    # absent; pypdfbox's COSDictionary.get_string returns None.
+def test_get_rotation_returns_zero_when_absent() -> None:
+    # getInt(ROTATE, 0) yields the default when /Rotate is absent.
     a = FDFAnnotationFreeText()
-    assert a.get_rotation() is None
+    assert a.get_rotation() == 0
 
 
 def test_default_appearance_round_trip() -> None:

@@ -63,15 +63,20 @@ def test_intent_round_trip() -> None:
 
 
 def test_rotation_round_trip() -> None:
-    # Upstream setRotation stores a COSInteger under /Rotate, and getRotation
-    # is implemented via COSDictionary.getString which returns null for any
-    # non-COSString entry. Mirror that quirk: get_rotation yields None even
-    # after set_rotation(...). Use the raw cos object to read the int value.
+    # PDFBOX-6321 (trunk 07ff8273): getRotation returns the /Rotate int,
+    # 0 when absent, so set_rotation round-trips.
     a = FDFAnnotationFreeText()
-    assert a.get_rotation() is None
+    assert a.get_rotation() == 0
     a.set_rotation(180)
-    assert a.get_rotation() is None
+    assert a.get_rotation() == 180
     assert a.get_cos_object().get_int(COSName.get_pdf_name("Rotate")) == 180
+
+
+def test_rotation_non_number_reads_as_zero() -> None:
+    # getInt(ROTATE, 0) falls back to the default for a non-number entry.
+    a = FDFAnnotationFreeText()
+    a.get_cos_object().set_string(COSName.get_pdf_name("Rotate"), "90")
+    assert a.get_rotation() == 0
 
 
 def test_line_ending_style_round_trip() -> None:
