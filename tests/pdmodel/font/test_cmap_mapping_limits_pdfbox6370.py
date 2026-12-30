@@ -203,7 +203,11 @@ def test_ttf_subsetter_of_crafted_font(crafted: bytes) -> None:
     assert tt.getBestCmap() == {0: "uni0000", 9: "uni0009"}
 
 
-def test_ttf_subsetter_output_unchanged_for_normal_font() -> None:
+def test_ttf_subsetter_output_unchanged_for_normal_font(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Both builds stamp the current second into the head table.
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "0")
     if not _LIB_SANS.exists():
         pytest.skip(f"Bundled font missing: {_LIB_SANS}")
     import fontTools.subset as ft_subset
