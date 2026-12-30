@@ -4,7 +4,6 @@ Mirrors ``org.apache.pdfbox.rendering.TilingPaintFactory`` plus its
 package-private inner ``TilingPaintParameter`` key.
 """
 
-import logging
 import weakref
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -20,8 +19,6 @@ if TYPE_CHECKING:
 
     from .page_drawer import PageDrawer
 
-_LOG = logging.getLogger(__name__)
-
 
 class TilingPaintFactory:
     """Cache of ``TilingPaint`` instances keyed by their parameters."""
@@ -31,6 +28,8 @@ class TilingPaintFactory:
         # Mirror upstream's WeakHashMap with weakref values.
         # Weak refs, or a strong-ref closure for non-weakly-referenceable paints.
         self._weak_cache: dict[TilingPaintParameter, Callable[[], Any]] = {}
+        self._hits = 0
+        self._misses = 0
 
     def create(
         self,
@@ -59,7 +58,16 @@ class TilingPaintFactory:
                     return paint
 
                 self._weak_cache[key] = strong
+            self._misses += 1
+        else:
+            self._hits += 1
         return paint
+
+    def get_statistic(self) -> str:
+        """Return the cache hits and misses, or an empty string if unused."""
+        if self._hits == 0 and self._misses == 0:
+            return ""
+        return f"hits: {self._hits}, misses: {self._misses}"
 
 
 class TilingPaintParameter:
@@ -107,11 +115,11 @@ class TilingPaintParameter:
         if self.color is not None and other.color is not None:
             if self.color.get_color_space() is not other.color.get_color_space():
                 return False
-            try:
-                if self.color is not other.color and self.color.to_rgb() != other.color.to_rgb():
-                    return False
-            except OSError as exc:
-                _LOG.debug("Couldn't convert color to RGB: %s", exc)
+            # both have the same color space, so comparing the components is ok
+            if (
+                self.color is not other.color
+                and self.color.get_components() != other.color.get_components()
+            ):
                 return False
         same_xform: bool = self.xform == other.xform
         return same_xform
@@ -119,7 +127,11 @@ class TilingPaintParameter:
     def hash_code(self) -> int:
         """Mirror upstream ``hashCode()``."""
         h = 7
-        for v in (self.matrix, self.pattern_dict, self.color_space, self.color, self.xform):
+        # consistent with equals(): equal colors are usually different objects
+        color = None
+        if self.color is not None:
+            color = (tuple(self.color.get_components()), self.color.get_pattern_name())
+        for v in (self.matrix, self.pattern_dict, self.color_space, color, self.xform):
             h = 23 * h + (hash(v) if v is not None else 0)
         return h
 

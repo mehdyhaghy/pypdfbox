@@ -6,7 +6,11 @@ import pytest
 
 import pypdfbox.examples.signature.create_signature as cs_mod
 from pypdfbox.examples.signature.create_signature import CreateSignature
+from pypdfbox.pdmodel import PDDocument, PDPage
 from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
+from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
+    SignatureOptions,
+)
 
 # ---------------------------------------------------------------------------
 # Constructor / inheritance
@@ -328,3 +332,25 @@ def test_sign_detached_document_mdp_two_skips_set_permission(
 
     signer.sign_detached_document(_FakeDocument(), io.BytesIO())
     assert called == []
+
+
+@pytest.mark.parametrize("external", [False, True], ids=["internal", "external"])
+def test_sign_detached_leaves_room_for_long_chain(
+    tmp_path, pkcs12_bytes, tsa_password, external
+):
+    """PDFBOX-6423: external signing reserved the default size only, which is
+    too small for a longer certificate chain."""
+    in_pdf = tmp_path / "in.pdf"
+    with PDDocument() as doc:
+        doc.add_page(PDPage())
+        doc.save(in_pdf)
+    signer = CreateSignature(pkcs12_bytes, tsa_password)
+    blob = b"\x30" * (SignatureOptions.DEFAULT_SIGNATURE_SIZE + 1)
+    signer.sign = lambda content: blob
+    signer.set_external_signing(external)
+    out_pdf = tmp_path / "out.pdf"
+    signer.sign_detached(in_pdf, out_pdf)
+    with PDDocument.load(out_pdf) as doc:
+        contents = doc.get_last_signature_dictionary().get_contents()
+    assert len(contents) == SignatureOptions.DEFAULT_SIGNATURE_SIZE * 2
+    assert contents.startswith(blob)

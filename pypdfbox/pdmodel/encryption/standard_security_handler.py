@@ -444,8 +444,8 @@ class StandardSecurityHandler(SecurityHandler):
           enc_revision, key_length_in_bytes, encrypt_metadata)``. Mirrors
           ``StandardSecurityHandler#isUserPassword`` byte-for-byte.
 
-        Charset selection mirrors upstream: UTF-8 for r5/r6 (PDFBOX-4155),
-        Latin-1 for r2-r4.
+        A ``str`` password is encoded the same way as when opening the
+        document: UTF-8 for r5/r6 (after SASLprep for r6), Latin-1 for r2-r4.
         """
         if len(args) == 2:
             encryption, document_id = args
@@ -535,11 +535,7 @@ class StandardSecurityHandler(SecurityHandler):
         document_id: bytes,
     ) -> bool:
         revision = int(encryption.get_revision())
-        if isinstance(password, str):
-            charset = "utf-8" if revision >= 5 else "latin-1"
-            pw = password.encode(charset, errors="replace")
-        else:
-            pw = bytes(password or b"")
+        pw = StandardDecryptionMaterial(password).get_password_bytes(revision) or b""
         key_length_bits = int(
             encryption.get_length() or (40 if revision < 3 else 128)
         )
@@ -562,11 +558,7 @@ class StandardSecurityHandler(SecurityHandler):
         document_id: bytes,
     ) -> bool:
         revision = int(encryption.get_revision())
-        if isinstance(password, str):
-            charset = "utf-8" if revision >= 5 else "latin-1"
-            pw = password.encode(charset, errors="replace")
-        else:
-            pw = bytes(password or b"")
+        pw = StandardDecryptionMaterial(password).get_password_bytes(revision) or b""
         key_length_bits = int(
             encryption.get_length() or (40 if revision < 3 else 128)
         )
@@ -602,11 +594,7 @@ class StandardSecurityHandler(SecurityHandler):
         key_length_in_bytes: int,
         encrypt_metadata: bool,
     ) -> bool:
-        if isinstance(password, str):
-            charset = "utf-8" if enc_revision >= 5 else "latin-1"
-            pw = password.encode(charset, errors="replace")
-        else:
-            pw = bytes(password or b"")
+        pw = StandardDecryptionMaterial(password).get_password_bytes(enc_revision) or b""
         if enc_revision in (2, 3, 4):
             return cls._is_user_password_2_3_4(
                 pw, user, owner, permissions, id_bytes, enc_revision,
@@ -628,11 +616,7 @@ class StandardSecurityHandler(SecurityHandler):
         key_length_in_bytes: int,
         encrypt_metadata: bool,
     ) -> bool:
-        if isinstance(password, str):
-            charset = "utf-8" if enc_revision >= 5 else "latin-1"
-            pw = password.encode(charset, errors="replace")
-        else:
-            pw = bytes(password or b"")
+        pw = StandardDecryptionMaterial(password).get_password_bytes(enc_revision) or b""
         if enc_revision in (2, 3, 4):
             return cls._is_owner_password_2_3_4(
                 pw, user, owner, permissions, id_bytes, enc_revision,
@@ -985,9 +969,7 @@ class StandardSecurityHandler(SecurityHandler):
         decryption_material: object,
     ) -> None:
         if not isinstance(decryption_material, StandardDecryptionMaterial):
-            raise TypeError(
-                "StandardSecurityHandler requires StandardDecryptionMaterial"
-            )
+            raise OSError("Decryption material is not compatible with the document")
 
         # Upstream takes a ``COSArray`` for ``documentIDArray`` and pulls
         # bytes from element 0; pypdfbox callers usually pass raw bytes
@@ -1068,7 +1050,7 @@ class StandardSecurityHandler(SecurityHandler):
             # ("/Encrypt/OE entry is missing" / "/Encrypt/UE entry is missing")
             # only when the *authenticating* role's key is absent. A document
             # missing the *other* role's key still opens. /Perms is a post-auth
-            # integrity check and is tolerated absent (warn-only).
+            # check: without it the user gets no permissions.
             key = self._compute_encryption_key_r5_r6(
                 password, o, u, oe, ue, perms or b"", revision
             )
@@ -1076,26 +1058,18 @@ class StandardSecurityHandler(SecurityHandler):
                 raise InvalidPasswordException()
             owner_password = self._is_owner_password_r5_r6(password, o, u, revision)
             self.set_encryption_key(key)
-            # Algorithm 13 — verify /Perms. Upstream merely warns on mismatch
-            # since some encoders mis-emit the field; we do the same so we
-            # stay tolerant of buggy producers (PDFBox parity). A /Perms that
-            # is not a whole number of AES blocks fails the ECB decrypt and
-            # raises, as upstream ``validatePerms`` does.
-            if perms is not None:
-                _check_block_length(perms)
-            if perms is not None and len(perms) >= 16 and not self._validate_perms_r5_r6(
-                key, perms[:16], self._permissions, self._encrypt_metadata
-            ):
-                _LOG.warning(
-                    "Verification of /Perms failed — using /P from "
-                    "the encryption dictionary"
-                )
+            # Algorithm 13 — verify /Perms. A document whose permissions can't
+            # be verified still opens, but the user only gets the permissions
+            # confirmed by the encrypted /Perms entry.
+            verified_permissions = self.validate_perms(
+                encryption, self._permissions, self._encrypt_metadata
+            )
             if owner_password:
                 self.set_current_access_permission(
                     AccessPermission.get_owner_access_permission()
                 )
             else:
-                ap = AccessPermission(self._permissions)
+                ap = AccessPermission(verified_permissions)
                 ap.set_read_only()
                 self.set_current_access_permission(ap)
             return
@@ -1328,6 +1302,7 @@ class StandardSecurityHandler(SecurityHandler):
         # Attach the encryption dictionary to the document if it exposes the
         # standard PDFBox setter.
         if hasattr(document, "set_encryption_dictionary"):
+            encryption.set_security_handler(self)
             document.set_encryption_dictionary(encryption)
 
     @staticmethod
@@ -1364,7 +1339,9 @@ class StandardSecurityHandler(SecurityHandler):
             return b""
         if isinstance(document_id, (bytes, bytearray, memoryview)):
             return bytes(document_id)
-        # Treat as COSArray-like — duck-type ``size`` + ``get``/``getObject``.
+        from pypdfbox.cos import COSString as _COSString
+
+        # Treat as COSArray-like — duck-type ``size`` + ``get_object``.
         size_attr = getattr(document_id, "size", None)
         if callable(size_attr):
             try:
@@ -1372,14 +1349,11 @@ class StandardSecurityHandler(SecurityHandler):
                     return b""
             except (TypeError, ValueError):
                 return b""
-            getter = getattr(document_id, "get", None) or getattr(
-                document_id, "get_object", None
-            )
+            getter = getattr(document_id, "get_object", None)
             if callable(getter):
                 first = getter(0)
-                get_bytes = getattr(first, "get_bytes", None)
-                if callable(get_bytes):
-                    return bytes(get_bytes())
+                if isinstance(first, _COSString):
+                    return first.get_bytes()
         return b""
 
     @staticmethod
@@ -1407,7 +1381,7 @@ class StandardSecurityHandler(SecurityHandler):
         ids = get_id()
         if ids is None or ids.size() < 1:
             return default
-        first = ids.get(0)
+        first = ids.get_object(0)
         if isinstance(first, _COSString):
             return first.get_bytes()
         return default
@@ -1723,48 +1697,41 @@ class StandardSecurityHandler(SecurityHandler):
         encryption: PDEncryption,
         dic_permissions: int,
         encrypt_metadata: bool,
-    ) -> None:
+    ) -> int:
         """Mirror upstream ``validatePerms`` — Algorithm 13 read-side check.
 
         Decrypts ``/Perms`` (AES-256 ECB under the file encryption key) and
-        warns on mismatched permissions / metadata flag without raising,
-        matching upstream's relaxed treatment of buggy producers. The file
-        encryption key must already be set on this handler — call after
-        :meth:`prepare_for_decryption` succeeds. Unknown perms are tolerated
-        to mirror Java L317 behaviour exactly.
+        returns the verified permissions: ``dic_permissions`` (``/P``) when it
+        matches the ``/Perms`` entry, the permissions contained in both when
+        they differ, and 0 when ``/Perms`` is missing or invalid. Problems are
+        logged, never raised, to accommodate buggy encoders. The file
+        encryption key must already be set on this handler.
         """
-        file_key = self.get_encryption_key() or b""
         perms = encryption.get_perms()
-        if perms is None:
-            return
-        # Upstream's ECB ``doFinal`` rejects a partial block (IOException).
-        _check_block_length(perms)
-        if len(perms) < 16:
-            return
-        perms = perms[:16]
-        plain = self._decrypt_perms_r5_r6(file_key, perms)
+        if perms is None or len(perms) < 16:
+            _LOG.warning(
+                "Verification of permissions failed (Perms missing or too short)"
+            )
+            return 0
+        plain = self._decrypt_perms_r5_r6(self.get_encryption_key() or b"", perms[:16])
         if len(plain) != 16:
             _LOG.warning("Verification of permissions failed (cannot decrypt)")
-            return
-        if plain[9] != ord("a") or plain[10] != ord("d") or plain[11] != ord("b"):
+            return 0
+        if plain[9:12] != b"adb":
             _LOG.warning("Verification of permissions failed (constant)")
-        perms_p = (
-            plain[0]
-            | (plain[1] << 8)
-            | (plain[2] << 16)
-            | (plain[3] << 24)
-        )
-        if perms_p & 0x80000000:
-            perms_p -= 0x100000000
-        if perms_p != _signed32(dic_permissions):
+            return 0
+        if plain[8] != (ord("T") if encrypt_metadata else ord("F")):
+            _LOG.warning("Verification of permissions failed (EncryptMetadata)")
+        perms_p = int.from_bytes(plain[:4], "little", signed=True)
+        dic_p = _signed32(dic_permissions)
+        if perms_p != dic_p:
             _LOG.warning(
                 "Verification of permissions failed (%08X != %08X)",
                 perms_p & 0xFFFFFFFF,
-                dic_permissions & 0xFFFFFFFF,
+                dic_p & 0xFFFFFFFF,
             )
-        expected = ord("T") if encrypt_metadata else ord("F")
-        if plain[8] != expected:
-            _LOG.warning("Verification of permissions failed (EncryptMetadata)")
+            return perms_p & dic_p
+        return dic_permissions
 
     @classmethod
     def _compute_encryption_key_rev_5_6(

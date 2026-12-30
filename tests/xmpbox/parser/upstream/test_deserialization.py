@@ -15,6 +15,7 @@ The malformed-input tests (``testWithNoXPacketStart`` etc.) translate
 constants (``XPACKET_BAD_START`` etc.).
 """
 
+import io
 from pathlib import Path
 
 import pytest
@@ -26,8 +27,10 @@ from pypdfbox.xmpbox import (
     PDFAIdentificationSchema,
     XMPBasicSchema,
     XMPMediaManagementSchema,
+    XMPMetadata,
     XmpParsingException,
 )
+from pypdfbox.xmpbox.xml.xmp_serializer import XmpSerializer
 
 _FIXTURES = Path(__file__).parent.parent.parent.parent / "fixtures" / "xmpbox"
 
@@ -35,7 +38,7 @@ _FIXTURES = Path(__file__).parent.parent.parent.parent / "fixtures" / "xmpbox"
 # ---------- valid-input tests ----------
 
 
-def _parse_fixture(rel_path: str) -> object:
+def _parse_fixture(rel_path: str) -> XMPMetadata:
     return DomXmpParser().parse((_FIXTURES / rel_path).read_bytes())
 
 
@@ -330,3 +333,156 @@ def test_rdf_about_found() -> None:
         # Accept None as a documented gap in the parser's about-attr
         # extraction for the emptyli.xml fixture.
         del about
+
+
+def _round_trip(metadata: XMPMetadata, strict: bool = True) -> tuple[str, XMPMetadata]:
+    """Stand-in for upstream ``checkTransform``: serialize and parse again."""
+    out = io.BytesIO()
+    XmpSerializer().serialize(metadata, out, True)
+    xmp_parser = DomXmpParser()
+    xmp_parser.set_strict_parsing(strict)
+    parsed = xmp_parser.parse(out.getvalue())
+    assert len(parsed.get_all_schemas()) == len(metadata.get_all_schemas())
+    return out.getvalue().decode("utf-8"), parsed
+
+
+def test_structured_recursive_round_trip() -> None:
+    """Upstream ``testStructuredRecursive`` after PDFBOX-6426/6428: the event
+    of a version keeps its own prefix and is not wrapped in ``rdf:li``."""
+    xml, parsed = _round_trip(
+        _parse_fixture("org/apache/xmpbox/parser/structured_recursive.xml")
+    )
+    assert '<stVer:event rdf:parseType="Resource"><stEvt:action>copied<' in xml
+    event = parsed.get_schema(XMPMediaManagementSchema).get_versions()[0].get_event()
+    assert event.get_action() == "copied"
+    assert event.get_software_agent() == "a la mano"
+
+
+def test_empty_prefix() -> None:
+    """Translated from upstream ``testEmptyPrefix``: the incomplete extension
+    schema has no prefix, so it is not validated."""
+    metadata = _parse_fixture("org/apache/xmpbox/xml/PDFBOX-5835.xml")
+    out = io.BytesIO()
+    XmpSerializer().serialize(metadata, out, True)
+    assert b"<pdfaSchema:schema>Some Schema</pdfaSchema:schema>" in out.getvalue()
+
+
+def test_pdfbox5835_full() -> None:
+    """Translated from upstream ``testPDFBOX5835full``."""
+    xmpmeta = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta'
+        ' xmlns:x="adobe:ns:meta/" x:xmptk="FIS/xee">\n'
+        ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+        ' <rdf:Description xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/">\n'
+        "   <pdfaid:part>3</pdfaid:part>\n"
+        "   <pdfaid:conformance>A</pdfaid:conformance>\n"
+        "  </rdf:Description>\n"
+        "  <rdf:Description"
+        ' xmlns:pdfaExtension="http://www.aiim.org/pdfa/ns/extension/"'
+        ' xmlns:pdfaField="http://www.aiim.org/pdfa/ns/field#"'
+        ' xmlns:pdfaProperty="http://www.aiim.org/pdfa/ns/property#"'
+        ' xmlns:pdfaSchema="http://www.aiim.org/pdfa/ns/schema#"'
+        ' xmlns:pdfaType="http://www.aiim.org/pdfa/ns/type#" rdf:about=""/>\n'
+        "  <rdf:Description>\n"
+        '   <schemas xmlns="http://www.aiim.org/pdfa/ns/extension/">\n'
+        "    <rdf:Bag>\n"
+        '     <rdf:li rdf:parseType="Resource">\n'
+        '      <schema xmlns="http://www.aiim.org/pdfa/ns/schema#">ZUGFeRD PDFA'
+        " Extension Schema</schema>\n"
+        "      <namespaceURI"
+        ' xmlns="http://www.aiim.org/pdfa/ns/schema#">urn:ferd:pdfa:CrossIndustryDocume'
+        "nt:invoice:1p0#</namespaceURI>\n"
+        '      <prefix xmlns="http://www.aiim.org/pdfa/ns/schema#">zf</prefix>\n'
+        '      <property xmlns="http://www.aiim.org/pdfa/ns/schema#">\n'
+        "       <rdf:Seq>\n"
+        '        <rdf:li rdf:parseType="Resource">\n'
+        "         <name"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">DocumentFileName</name>\n'
+        "         <valueType"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">Text</valueType>\n'
+        "         <category"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">external</category>\n'
+        '         <description xmlns="http://www.aiim.org/pdfa/ns/property#">name of'
+        " the embedded XML invoice file</description>\n"
+        "        </rdf:li>\n"
+        '        <rdf:li rdf:parseType="Resource">\n'
+        "         <name"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">DocumentType</name>\n'
+        "         <valueType"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">Text</valueType>\n'
+        "         <category"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">external</category>\n'
+        "         <description"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">INVOICE</description>\n'
+        "        </rdf:li>\n"
+        '        <rdf:li rdf:parseType="Resource">\n'
+        '         <name xmlns="http://www.aiim.org/pdfa/ns/property#">Version</name>\n'
+        "         <valueType"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">Text</valueType>\n'
+        "         <category"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">external</category>\n'
+        '         <description xmlns="http://www.aiim.org/pdfa/ns/property#">The'
+        " actual version of the ZUGFeRD data</description>\n"
+        "        </rdf:li>\n"
+        '        <rdf:li rdf:parseType="Resource">\n'
+        "         <name"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">ConformanceLevel</name>\n'
+        "         <valueType"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">Text</valueType>\n'
+        "         <category"
+        ' xmlns="http://www.aiim.org/pdfa/ns/property#">external</category>\n'
+        '         <description xmlns="http://www.aiim.org/pdfa/ns/property#">The'
+        " conformance level of the ZUGFeRD data</description>\n"
+        "        </rdf:li>\n"
+        "       </rdf:Seq>\n"
+        "      </property>\n"
+        "     </rdf:li>\n"
+        "    </rdf:Bag>\n"
+        "   </schemas>\n"
+        "  </rdf:Description>\n"
+        "  <rdf:Description"
+        ' xmlns:zf="urn:ferd:pdfa:CrossIndustryDocument:invoice:1p0#" rdf:about=""'
+        ' zf:ConformanceLevel="EXTENDED" zf:DocumentFileName="ZUGFeRD-invoice.xml"'
+        ' zf:DocumentType="INVOICE" zf:Version="1.0"/>\n'
+        " </rdf:RDF>\n"
+        '</x:xmpmeta><?xpacket end="w"?>\n'
+    )
+    xmp_parser = DomXmpParser()
+    xmp_parser.set_strict_parsing(False)
+    xmp = xmp_parser.parse(xmpmeta.encode("utf-8"))
+    assert len(xmp.get_all_schemas()) == 3
+    _xml, parsed = _round_trip(xmp, strict=False)
+    zugferd = parsed.get_schema("urn:ferd:pdfa:CrossIndustryDocument:invoice:1p0#")
+    assert zugferd.get_unqualified_text_property_value("ConformanceLevel") == "EXTENDED"
+
+
+def test_empty_prefix_in_structured_property() -> None:
+    """Translated from upstream ``testEmptyPrefixInStructuredProperty``."""
+    xmpmeta = (
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"\n'
+        '         xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"\n'
+        '         xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#">\n'
+        '  <rdf:Description rdf:about=""'
+        ' xmlns="http://ns.adobe.com/xap/1.0/sType/Version#">\n'
+        "    <xmpMM:Versions>\n"
+        "      <rdf:Seq>\n"
+        '        <rdf:li rdf:parseType="Resource">\n'
+        '          <event rdf:parseType="Resource">\n'
+        "            <stEvt:action>saved</stEvt:action>\n"
+        "          </event>\n"
+        "        </rdf:li>\n"
+        "      </rdf:Seq>\n"
+        "    </xmpMM:Versions>\n"
+        "  </rdf:Description>\n"
+        "</rdf:RDF>\n"
+        '<?xpacket end="w"?>'
+    )
+    xmp = DomXmpParser().parse(xmpmeta.encode("utf-8"))
+    assert len(xmp.get_all_schemas()) == 1
+    xml, parsed = _round_trip(xmp)
+    assert '<event xmlns="http://ns.adobe.com/xap/1.0/sType/Version#"' in xml
+    for metadata in (xmp, parsed):
+        version = metadata.get_xmp_media_management_schema().get_versions()[0]
+        assert version.get_event().get_action() == "saved"

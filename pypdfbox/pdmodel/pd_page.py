@@ -307,12 +307,21 @@ class PDPage:
             return b""
         chunks: list[bytes] = []
         if isinstance(contents, COSStream):
-            chunks.append(self._stream_bytes(contents))
+            try:
+                chunks.append(self._stream_bytes(contents))
+            except OSError as exc:
+                _LOG.warning("skipped malformed content stream: %s", exc)
+                return b"\n"
         elif isinstance(contents, COSArray):
             for i in range(contents.size()):
                 entry = contents.get_object(i)
                 if isinstance(entry, COSStream):
-                    chunks.append(self._stream_bytes(entry))
+                    try:
+                        chunks.append(self._stream_bytes(entry))
+                    except OSError as exc:
+                        _LOG.warning(
+                            "malformed substream of content stream skipped: %s", exc
+                        )
         else:
             return b""
         return b"\n".join(chunks)

@@ -139,13 +139,15 @@ def test_resources_default_device_color_space_uses_configured_default() -> None:
     assert color_space is PDDeviceRGB.INSTANCE
 
 
-def test_resources_color_space_reentry_guard_returns_none() -> None:
+def test_resources_color_space_reentry_guard_raises() -> None:
     res = PDResources()
     name = COSName.get_pdf_name("CS0")
     res.put(PDResources.COLOR_SPACE, name, COSName.get_pdf_name("DeviceRGB"))
 
-    res._resolving_color_spaces.add(name)
-    assert res.get_color_space(name) is None
+    res._pending_color_spaces.add(name)
+    assert res.is_creating_color_space(name)
+    with pytest.raises(OSError, match="Recursion in color space: CS0"):
+        res.get_color_space(name)
 
 
 def test_resources_add_optional_content_group_uses_oc_prefix() -> None:

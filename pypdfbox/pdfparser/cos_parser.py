@@ -1,4 +1,5 @@
 import contextlib
+import logging
 import operator
 import re
 from collections.abc import Callable
@@ -34,6 +35,8 @@ from pypdfbox.io import (
 from .base_parser import _FAST_MAX_DIGITS, BaseParser, _MatchAt
 from .base_parser import _FAST_WS as _FAST_WS_MATCH
 from .parse_error import PDFParseError
+
+_LOG = logging.getLogger(__name__)
 
 # One ``read_int`` + ``skip_whitespace`` + ``read_int`` of an object stream's
 # header pair, built from the reader's own fast-path patterns. Possessive
@@ -111,7 +114,7 @@ _FP_FLAT_ARRAY = re.compile(_FP_FLAT_ARRAY_PATTERN).match
 # * group 5: an integer the reference lookahead rejects: its next
 #   non-whitespace byte is not a digit (and it does not continue as a real),
 #   or the integer after it is not followed by an ``R``;
-# * group 6: a literal string without parentheses or backslashes;
+# * group 6: a literal string without parentheses, backslashes or CR;
 # * group 7: a hex string of hex digits and the whitespace bytes
 #   ``read_hex_string`` skips (``_FP_HEX``);
 # * group 8: the body of a flat array (``_FP_FLAT_ARRAY``);
@@ -134,7 +137,7 @@ _FP_SIMPLE_VALUE_PATTERN = (
     + rb"|([+-]?(?:[0-9]++\.[0-9]*+|\.[0-9]++))(?=[^.eE])"
     + rb"|([+-]?[0-9]++)(?=" + _FP_SIMPLE_WS + rb"(?:[^0-9.eE%]|[0-9]++"
     + _FP_SIMPLE_WS + rb"[^R%]))"
-    + rb"|\(([^()\\]*+)\)"
+    + rb"|\(([^()\\\r]*+)\)"
     + rb"|<([0-9A-Fa-f \n\t\r\x08\x0c]*+)>"
     + rb"|" + _FP_FLAT_ARRAY_PATTERN
     + rb"|(true|false|null)(?=[\x00\t\n\x0c\r ()<>\[\]{}/%])"
@@ -154,10 +157,10 @@ _FP_ARRAY_ITEM = re.compile(_FP_SIMPLE_WS + _FP_SIMPLE_VALUE_PATTERN).match
 _FP_NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)").match
 _FP_DIGITS = cast("_MatchAt", re.compile(rb"[0-9]+").match)
 _FP_KEYWORD = re.compile(rb"true|false|null").match
-# ``BaseParser.read_literal_string`` for a string with no parentheses or
-# backslashes: the first ``)`` closes it (``check_for_end_of_string(0)`` is a
+# ``BaseParser.read_literal_string`` for a string with no parentheses,
+# backslashes or CR (read as LF): the first ``)`` closes it (``check_for_end_of_string(0)`` is a
 # no-op at depth zero).
-_FP_LITERAL = re.compile(rb"\(([^()\\]*)\)").match
+_FP_LITERAL = re.compile(rb"\(([^()\\\r]*)\)").match
 # ``BaseParser.read_hex_string`` for a string holding only hex digits and the
 # whitespace bytes it skips (space, LF, HT, CR, BS, FF).
 _FP_HEX = re.compile(rb"<([0-9A-Fa-f \n\t\r\x08\x0c]*)>").match
@@ -2375,20 +2378,173 @@ class COSParser(BaseParser):
             stream_candidates.remove(nearest_stream)
         return nearest_stream
 
+    def _bf_dictionary_at(self, offset: int) -> COSDictionary | None:
+        """The dictionary (for a stream, its stream dictionary) of the object
+        whose ``n g obj`` header starts at ``offset``, or ``None``.
+
+        The object pool isn't touched: no loaders are attached while the
+        trailer is rebuilt, and the objects may still be encrypted."""
+        self.seek(offset)
+        try:
+            self.read_int()
+            self.skip_whitespace()
+            self.read_int()
+            self.skip_whitespace()
+            if self.read_keyword() != b"obj":
+                return None
+            self.skip_whitespace()
+            if self._peek_two_bytes() != (0x3C, 0x3C):
+                return None
+            d = self.parse_cos_dictionary()
+        except (PDFParseError, NotImplementedError, ValueError):
+            return None
+        return d if isinstance(d, COSDictionary) else None
+
+    def _bf_referenced_dictionary(self, reference: COSBase | None) -> COSDictionary | None:
+        """The dictionary an indirect ``reference`` points to, looked up in
+        the brute-force object map."""
+        if not isinstance(reference, COSObject):
+            return None
+        offset = self.bf_search_for_objects().get(
+            COSObjectKey(reference.object_number, reference.generation_number)
+        )
+        return None if offset is None else self._bf_dictionary_at(offset)
+
+    def bf_search_for_trailer(self, trailer: COSDictionary) -> bool:
+        """Search all ``trailer`` markers for a dictionary with a usable
+        /Root and fill ``trailer`` from it. Mirrors upstream
+        ``BruteForceParser.bfSearchForTrailer``.
+
+        The first one with a valid /Root and /Info is used, else the last one
+        with a valid /Root and no /Info, which is optional. A trailer with an
+        invalid /Info isn't used; the info dictionary may be found when
+        searching all objects."""
+        data = self._read_all_bytes()
+        info_name = COSName.get_pdf_name("Info")
+        # With incremental updates, the last trailer in the file belongs to
+        # the newest revision.
+        trailer_without_info: COSDictionary | None = None
+        position = data.find(b"trailer", self.MINIMUM_SEARCH_OFFSET)
+        while position != -1:
+            self.seek(position + len(b"trailer"))
+            position = data.find(b"trailer", position + len(b"trailer"))
+            try:
+                self.skip_whitespace()
+                if self._peek_two_bytes() != (0x3C, 0x3C):
+                    continue
+                trailer_dict = self.parse_cos_dictionary()
+            except (PDFParseError, NotImplementedError, ValueError):
+                _LOG.debug(
+                    "An exception occurred during brute force search for trailer - ignoring",
+                    exc_info=True,
+                )
+                continue
+            root = self._bf_referenced_dictionary(trailer_dict.get_item(COSName.ROOT))
+            if root is None or not self._bf_is_catalog(root):
+                continue
+            info_ref = trailer_dict.get_item(info_name)
+            if not isinstance(info_ref, COSObject):
+                trailer_without_info = trailer_dict
+                continue
+            info = self._bf_referenced_dictionary(info_ref)
+            if info is not None and self._bf_is_info(info):
+                trailer.set_item(info_name, info_ref)
+                self._copy_trailer_items(trailer_dict, trailer)
+                return True
+        if trailer_without_info is not None:
+            self._copy_trailer_items(trailer_without_info, trailer)
+            return True
+        return False
+
+    def bf_search_for_x_ref_stream_trailer(self, trailer: COSDictionary) -> bool:
+        """Use the dictionary of the newest cross-reference stream with a
+        root and an encryption dictionary as trailer. Mirrors upstream
+        ``BruteForceParser.bfSearchForXRefStreamTrailer``.
+
+        A document using cross-reference streams has no trailer; the streams
+        themselves aren't encrypted. The root and the info dictionary aren't
+        checked: they can't be decrypted before the decryption is prepared."""
+        info_name = COSName.get_pdf_name("Info")
+        for offset in sorted(self.bf_search_for_xref_streams(), reverse=True):
+            xref_stream = self._bf_dictionary_at(offset)
+            if (
+                xref_stream is None
+                or xref_stream.get_item(COSName.TYPE) != COSName.get_pdf_name("XRef")
+                or not isinstance(xref_stream.get_item(COSName.ROOT), COSObject)
+                or self._bf_referenced_dictionary(xref_stream.get_item(COSName.ENCRYPT))
+                is None
+            ):
+                continue
+            info_ref = xref_stream.get_item(info_name)
+            if isinstance(info_ref, COSObject):
+                trailer.set_item(info_name, info_ref)
+            self._copy_trailer_items(xref_stream, trailer)
+            return True
+        return False
+
+    def _copy_trailer_items(self, trailer_dict: COSDictionary, trailer: COSDictionary) -> None:
+        """Copy the root, the encryption dictionary and the ID of a found
+        trailer. Mirrors upstream ``BruteForceParser.copyTrailerItems``."""
+        trailer.set_item(COSName.ROOT, trailer_dict.get_item(COSName.ROOT))
+        encrypt = trailer_dict.get_item(COSName.ENCRYPT)
+        if self._bf_referenced_dictionary(encrypt) is not None:
+            trailer.set_item(COSName.ENCRYPT, encrypt)
+        document_id = trailer_dict.get_item(COSName.ID)
+        if isinstance(document_id, COSArray):
+            trailer.set_item(COSName.ID, document_id)
+
+    @staticmethod
+    def _bf_is_catalog(dictionary: COSDictionary) -> bool:
+        """Mirrors upstream ``BruteForceParser.isCatalog``: FDF root
+        dictionaries omit /Type (PDFBOX-3639)."""
+        return dictionary.get_item(COSName.TYPE) == COSName.get_pdf_name(
+            "Catalog"
+        ) or dictionary.contains_key("FDF")
+
+    @staticmethod
+    def _bf_is_info(dictionary: COSDictionary) -> bool:
+        """Mirrors upstream ``BruteForceParser.isInfo``."""
+        if any(dictionary.contains_key(key) for key in ("Parent", "A", "Dest")):
+            return False
+        return any(
+            dictionary.contains_key(key)
+            for key in (
+                "ModDate",
+                "Title",
+                "Author",
+                "Subject",
+                "Keywords",
+                "Creator",
+                "Producer",
+                "CreationDate",
+            )
+        )
+
     def rebuild_trailer(self) -> COSDictionary:
         """Reconstruct a trailer dictionary by scanning every recovered
         object for ``/Root``, ``/Info``, ``/Encrypt``, and ``/ID``
         candidates. Mirrors upstream ``COSParser.rebuildTrailer``.
 
-        The first object that owns a ``/Type /Catalog`` entry wins for
-        ``/Root``; the first object containing standard document-info
-        keys (``/CreationDate``, ``/Producer``, ``/Title``, ...) wins for
-        ``/Info``. ``/Encrypt`` and ``/ID`` are copied from any object
+        A ``trailer`` dictionary or, for a document using cross-reference
+        streams, the dictionary of the newest such stream is used when one
+        with a usable /Root exists (upstream PDFBOX-6396): only these carry
+        the encryption entries. Otherwise the first object that owns a
+        ``/Type /Catalog`` entry wins for ``/Root``; the first object
+        containing standard document-info keys (``/CreationDate``, ``/Producer``, ``/Title``, ...)
+        wins for ``/Info``. ``/Encrypt`` and ``/ID`` are copied from any object
         whose dictionary advertises them. The reconstructed trailer also
         receives a ``/Size`` equal to ``max(object_number) + 1``."""
         objects = self.bf_search_for_objects()
         trailer = COSDictionary()
         if not objects:
+            return trailer
+        if self.bf_search_for_trailer(trailer) or self.bf_search_for_x_ref_stream_trailer(
+            trailer
+        ):
+            trailer.set_int(
+                COSName.get_pdf_name("Size"),
+                max(key.object_number for key in objects) + 1,
+            )
             return trailer
         max_obj = 0
         info_keys = {
@@ -2412,25 +2568,8 @@ class COSParser(BaseParser):
         for key, offset in objects.items():
             if key.object_number > max_obj:
                 max_obj = key.object_number
-            self.seek(offset)
-            try:
-                self.read_int()
-                self.skip_whitespace()
-                self.read_int()
-                self.skip_whitespace()
-                kw = self.read_keyword()
-                if kw != b"obj":
-                    continue
-                self.skip_whitespace()
-                if self.peek_byte() != 0x3C:
-                    continue
-                second = self._peek_two_bytes()[1]
-                if second != 0x3C:
-                    continue
-                d = self.parse_cos_dictionary()
-            except (PDFParseError, NotImplementedError, ValueError):
-                continue
-            if not isinstance(d, COSDictionary):
+            d = self._bf_dictionary_at(offset)
+            if d is None:
                 continue
             # /Root candidate: dictionary advertises /Type /Catalog, or it
             # carries an /FDF entry (FDF root dictionaries omit /Type but are

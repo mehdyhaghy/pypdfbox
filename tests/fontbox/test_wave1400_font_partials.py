@@ -763,9 +763,7 @@ def test_call_other_subr_results_empty_skips_append() -> None:
 
 
 def test_process_call_subr_raises_on_empty_operand_stack() -> None:
-    """Wave 1525 aligned the Type2 interpreter with upstream: an empty operand
-    stack on callsubr raises (upstream ``charStringElements.remove(size-1)`` →
-    ``IndexOutOfBoundsException``), instead of the old silent return."""
+    """An empty operand stack on callsubr raises (PDFBOX-6415)."""
     import pytest
 
     from pypdfbox.fontbox.cff.type2_char_string_parser import (
@@ -775,8 +773,7 @@ def test_process_call_subr_raises_on_empty_operand_stack() -> None:
 
     parser = Type2CharStringParser("test_font")
     glyph = _GlyphData()
-    # No integer on the operand stack → get_subr_bytes pops from empty → raises.
-    with pytest.raises(IndexError):
+    with pytest.raises(OSError):
         parser.process_call_subr([], [b"\x8b"], glyph)
 
 

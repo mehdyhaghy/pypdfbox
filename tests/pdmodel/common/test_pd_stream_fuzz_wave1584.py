@@ -27,7 +27,7 @@ import zlib
 
 import pytest
 
-from pypdfbox.cos import COSArray, COSInteger, COSName, COSStream, COSString
+from pypdfbox.cos import COSArray, COSInteger, COSName, COSObject, COSStream, COSString
 from pypdfbox.pdmodel.common.pd_stream import PDStream
 from pypdfbox.pdmodel.pd_document import PDDocument
 
@@ -232,14 +232,14 @@ def test_get_filters_malformed_scalar_is_empty() -> None:
     assert s.get_filters() == []
 
 
-def test_get_filters_array_preserves_malformed_entry() -> None:
-    """``COSArray.to_list()`` returns raw entries verbatim (no validation),
-    mirroring upstream ``getFilters()`` leniency."""
+def test_get_filters_array_resolves_references_and_keeps_only_names() -> None:
+    """PDFBOX-6321: indirect names are resolved, other entries left out."""
     s = PDStream()
-    s.get_cos_object().set_item(_FILTER, COSArray([_FLATE, COSInteger.get(9)]))
-    filters = s.get_filters()
-    assert filters[0] == _FLATE
-    assert isinstance(filters[1], COSInteger)
+    indirect = COSObject(5, 0, resolved=COSName.get_pdf_name("ASCIIHexDecode"))
+    s.get_cos_object().set_item(
+        _FILTER, COSArray([_FLATE, COSInteger.get(9), indirect])
+    )
+    assert s.get_filters() == [_FLATE, COSName.get_pdf_name("ASCIIHexDecode")]
 
 
 # --- set_filters -----------------------------------------------------------

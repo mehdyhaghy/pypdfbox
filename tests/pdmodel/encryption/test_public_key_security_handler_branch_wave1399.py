@@ -122,7 +122,7 @@ def test_prepare_for_decryption_envelope_seed_only_rejected(
     )
 
     handler = PublicKeySecurityHandler()
-    with pytest.raises(ValueError, match="does not contain 24 bytes"):
+    with pytest.raises(OSError, match="does not contain 24 bytes"):
         handler.prepare_for_decryption(encryption, b"\x00" * 16, material)
 
 

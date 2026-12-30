@@ -215,7 +215,7 @@ class XmpSerializer:
         doc: Document,
         parent: Element,
         fields: list[AbstractField],
-        resource_ns: str,
+        resource_ns: str | None,
         prefix: str | None,
         wrap_with_property: bool,
     ) -> None:
@@ -223,9 +223,10 @@ class XmpSerializer:
 
         Mirror of upstream ``XmpSerializer.serializeFields`` — ``prefix`` is
         the forced element prefix (non-empty drives ``usePrefix``),
-        ``resource_ns`` is the schema prefix used to wrap structured
-        properties, and ``wrap_with_property`` controls whether a structured
-        field gets its own ``<resourceNS:name>`` wrapper element.
+        ``resource_ns`` is the schema prefix used to name structured
+        properties (``None`` inside a structure, where each field keeps its
+        own prefix), and ``wrap_with_property`` is false for array items,
+        which are written as ``rdf:li``.
         """
         for field in fields:
             self._append_field(
@@ -238,7 +239,7 @@ class XmpSerializer:
         doc: Document,
         parent: Element,
         field: AbstractField,
-        resource_ns: str,
+        resource_ns: str | None,
         prefix: str | None,
         wrap_with_property: bool = True,
     ) -> None:
@@ -255,12 +256,9 @@ class XmpSerializer:
         if isinstance(field, AbstractSimpleProperty):
             # Upstream: localPrefix = usePrefix ? prefix : simple.getPrefix().
             simple_prefix = prefix if use_prefix else field_prefix
-            tag = f"{simple_prefix}:{prop_name}" if simple_prefix else prop_name
-            elem = (
-                doc.createElementNS(ns_uri or "", tag)
-                if ns_uri
-                else doc.createElement(tag)
-            )
+            elem = self._create_element(doc, ns_uri, simple_prefix, prop_name)
+            if resource_ns is None:
+                self._declare_namespace(field, elem)
             if hasattr(field, "get_string_value"):
                 value = field.get_string_value()
             else:
@@ -271,24 +269,22 @@ class XmpSerializer:
             parent.appendChild(elem)
             return
         if isinstance(field, AbstractStructuredType):
-            # Upstream ``serializeFields`` structured branch: wrap in
-            # ``<resourceNS:propertyName>`` (when wrap_with_property), then an
-            # ``<rdf:li rdf:parseType="Resource">`` carrying the struct's
-            # typed fields (serialised with prefix=None → each field uses its
-            # own prefix). Note upstream does NOT declare the inner field
-            # namespace (e.g. xmlns:stRef) — faithful port keeps that shape.
-            list_parent = parent
-            if wrap_with_property:
-                wrap_tag = (
-                    f"{resource_ns}:{prop_name}" if resource_ns else prop_name
+            # The property of a schema has the prefix of the schema, a field
+            # of a structure (no resource_ns) its own (PDFBOX-6428). The
+            # property element itself carries rdf:parseType="Resource"; only
+            # array items are written as rdf:li (PDFBOX-6426).
+            if not wrap_with_property:
+                elem = doc.createElement(f"{DEFAULT_RDF_PREFIX}:li")
+            else:
+                elem = self._create_element(
+                    doc,
+                    ns_uri,
+                    field_prefix if resource_ns is None else resource_ns,
+                    prop_name,
                 )
-                wrapper = doc.createElement(wrap_tag)
-                parent.appendChild(wrapper)
-                list_parent = wrapper
-            self._append_structured_li(doc, list_parent, field, resource_ns)
+            self._append_structured(doc, parent, field, elem)
             return
-        tag = f"{field_prefix}:{prop_name}" if field_prefix else prop_name
-        elem = doc.createElementNS(ns_uri or "", tag) if ns_uri else doc.createElement(tag)
+        elem = self._create_element(doc, ns_uri, field_prefix, prop_name)
         if isinstance(field, ArrayProperty):
             if hasattr(field, "get_array_type"):
                 array_type = field.get_array_type()
@@ -315,7 +311,9 @@ class XmpSerializer:
                     # ``wrapWithProperty=false``: a structured array item
                     # becomes ``<rdf:li rdf:parseType="Resource">`` holding
                     # the struct's fields directly in the container.
-                    self._append_structured_li(doc, list_elem, child, resource_ns)
+                    self._append_field(
+                        doc, list_elem, child, resource_ns, DEFAULT_RDF_PREFIX, False
+                    )
                     continue
                 elif isinstance(child, AbstractComplexProperty):
                     sub_fields = (
@@ -335,44 +333,52 @@ class XmpSerializer:
             self.serialize_fields(doc, elem, sub_fields, resource_ns, None, True)
         parent.appendChild(elem)
 
-    def _append_structured_li(
+    @staticmethod
+    def _create_element(
+        doc: Document, ns_uri: str | None, prefix: str | None, name: str
+    ) -> Element:
+        """Create a property element. Without a prefix the element gets its
+        own default namespace declaration (PDFBOX-6381); ``minidom`` does not
+        write one by itself."""
+        tag = f"{prefix}:{name}" if prefix else name
+        if not ns_uri:
+            return doc.createElement(tag)
+        elem = doc.createElementNS(ns_uri, tag)
+        if not prefix:
+            elem.setAttributeNS(_XMLNS_NS, "xmlns", ns_uri)
+        return elem
+
+    def _append_structured(
         self,
         doc: Document,
         parent: Element,
         structured: AbstractStructuredType,
-        resource_ns: str,
+        elem: Element,
     ) -> None:
-        """Append ``<rdf:li rdf:parseType="Resource">`` carrying the fields
-        of ``structured`` (upstream ``serializeFields`` structured branch)."""
-        li = doc.createElement(f"{DEFAULT_RDF_PREFIX}:li")
-        li.setAttribute(f"{DEFAULT_RDF_PREFIX}:parseType", "Resource")
-        parent.appendChild(li)
-        self._declare_structured_namespace(li, structured)
+        """Append ``elem`` as ``rdf:parseType="Resource"`` with the fields of
+        ``structured`` (upstream ``serializeFields`` structured branch)."""
+        elem.setAttribute(f"{DEFAULT_RDF_PREFIX}:parseType", "Resource")
+        parent.appendChild(elem)
+        # Upstream leaves the field prefix (stRef, stEvt, ...) of a structure
+        # built through the API unbound, because such fields carry no
+        # namespace. The structure's own namespace is declared here so that
+        # the packet is well-formed and round-trips.
+        self._declare_namespace(structured, elem)
         inner_fields = (
             structured.get_all_properties()
             if hasattr(structured, "get_all_properties")
             else []
         )
-        self.serialize_fields(doc, li, inner_fields, resource_ns, None, True)
+        self.serialize_fields(doc, elem, inner_fields, None, None, True)
 
-    def _declare_structured_namespace(
-        self, li: Element, structured: AbstractStructuredType
-    ) -> None:
-        """Bind the structured type's field prefix (``stRef``, ``stEvt``,
-        ``stVer``, ``stJob``, ...) on the ``rdf:RDF`` root.
-
-        Upstream (PDFBOX-2378) declares a simple property's namespace on
-        ``rdf:RDF`` only when the field carries a namespace; fields of a
-        standalone structured type carry none there, so upstream emits an
-        unbound prefix and its own ``DomXmpParser`` rejects the packet. Here
-        the structured type's namespace is declared on the same root so the
-        packet is well-formed and round-trips.
-        """
-        prefix = structured.get_prefix() if hasattr(structured, "get_prefix") else None
-        ns = structured.get_namespace() if hasattr(structured, "get_namespace") else None
+    def _declare_namespace(self, field: AbstractField, elem: Element) -> None:
+        """PDFBOX-2378: declare the namespace of ``field`` on the ``rdf:RDF``
+        root (on ``elem`` when there is no root yet)."""
+        prefix = field.get_prefix() if hasattr(field, "get_prefix") else None
+        ns = field.get_namespace() if hasattr(field, "get_namespace") else None
         if not prefix or not ns:
             return
-        target = self._rdf if self._rdf is not None else li
+        target = self._rdf if self._rdf is not None else elem
         attr = f"xmlns:{prefix}"
         if not target.hasAttribute(attr):
             target.setAttributeNS(_XMLNS_NS, attr, ns)

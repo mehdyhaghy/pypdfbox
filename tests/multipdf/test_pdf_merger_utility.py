@@ -15,6 +15,8 @@ from pypdfbox.multipdf import (
     PDFMergerUtility,
 )
 from pypdfbox.pdmodel import PDDocument, PDPage
+from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
+from pypdfbox.pdmodel.encryption.standard_protection_policy import StandardProtectionPolicy
 
 # ---------- helpers ----------
 
@@ -653,3 +655,23 @@ def test_legacy_merge_documents_records_params(tmp_path: Path) -> None:
     assert out.exists()
     assert util.get_stream_cache_create_function() is sentinel_sc
     assert util.get_compress_parameters() is sentinel_cp
+
+
+@pytest.mark.parametrize("key_length", [40, 128, 256])
+def test_merge_keeps_page_content_of_encrypted_source(key_length: int) -> None:
+    body = b"q 1 2 3 4 re f Q\n"
+    policy = StandardProtectionPolicy("owner", "", AccessPermission())
+    policy.set_encryption_key_length(key_length)
+    encrypted = io.BytesIO()
+    with _build_doc(1, body) as doc:
+        doc.protect(policy)
+        doc.save(encrypted)
+
+    merged = io.BytesIO()
+    with PDDocument.load(encrypted.getvalue()) as source, PDDocument() as destination:
+        PDFMergerUtility().append_document(destination, source)
+        destination.save(merged)
+
+    with PDDocument.load(merged.getvalue()) as result:
+        assert not result.is_encrypted()
+        assert result.get_page(0).get_contents() == body

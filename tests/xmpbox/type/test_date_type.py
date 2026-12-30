@@ -87,17 +87,12 @@ def test_date_from_pdf_dictionary_form(metadata: XMPMetadata) -> None:
     assert (val.hour, val.minute, val.second) == (14, 33, 11)
 
 
-def test_date_type_rejects_pdf_apostrophe_offset(
+def test_date_type_accepts_pdf_apostrophe_offset(
     metadata: XMPMetadata,
 ) -> None:
-    # Wave 1495: the xmpbox DateType uses the STRICT
-    # org.apache.xmpbox.DateConverter, which rejects the PDF apostrophe
-    # time-zone form (Integer.parseInt chokes on the apostrophes -> IOException
-    # -> isGoodType returns false -> setValue throws). Verified against the
-    # live 3.0.7 xmpbox jar (DateType("D:...-05'30'") -> IllegalArgumentException).
-    # This is the pdfbox.util/xmpbox strictness split closed in wave 1495.
-    with pytest.raises(ValueError):
-        DateType(metadata, "ns", "p", "when", "D:20100322143311-05'30'")
+    # PDFBOX-6418: org.apache.xmpbox.DateConverter used to reject this form.
+    dt = DateType(metadata, "ns", "p", "when", "D:20100322143311-05'30'")
+    assert dt.get_string_value() == "2010-03-22T14:33:11-05:30"
 
 
 def test_date_rejects_garbage_string(metadata: XMPMetadata) -> None:

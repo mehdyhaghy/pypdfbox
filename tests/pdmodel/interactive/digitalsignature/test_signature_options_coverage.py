@@ -15,6 +15,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
+from pypdfbox.pdfparser import PDFParseError
+from pypdfbox.pdmodel import PDDocument, PDPage
 from pypdfbox.pdmodel.interactive.digitalsignature.signature_options import (
     DEFAULT_SIGNATURE_SIZE,
     SignatureOptions,
@@ -260,3 +262,40 @@ def test_context_manager_closes_on_exit() -> None:
             vs = opts.get_visual_signature()
         # After __exit__, close was called on the wrapped doc.
         vs.close.assert_called_once()
+
+
+def _pdf() -> bytes:
+    out = io.BytesIO()
+    with PDDocument() as doc:
+        doc.add_page(PDPage())
+        doc.save(out)
+    return out.getvalue()
+
+
+def test_second_visual_signature_closes_the_first(tmp_path) -> None:
+    first = tmp_path / "first.pdf"
+    first.write_bytes(_pdf())
+    with SignatureOptions() as opts:
+        opts.set_visual_signature(first)
+        document, source = opts.get_visual_signature(), opts._pdf_source
+        opts.set_visual_signature(io.BytesIO(_pdf()))
+        assert document.is_closed()
+        assert source.closed
+        assert not opts.get_visual_signature().is_closed()
+
+
+def test_failed_parse_closes_the_source() -> None:
+    source = io.BytesIO(b"not a PDF")
+    with SignatureOptions() as opts:
+        opts.set_visual_signature(io.BytesIO(_pdf()))
+        with pytest.raises(PDFParseError):
+            opts.set_visual_signature(source)
+        assert source.closed
+        assert opts.get_visual_signature() is None
+
+
+def test_close_drops_visual_signature() -> None:
+    opts = SignatureOptions()
+    opts.set_visual_signature(io.BytesIO(_pdf()))
+    opts.close()
+    assert opts.get_visual_signature() is None

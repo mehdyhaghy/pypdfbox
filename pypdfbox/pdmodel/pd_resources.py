@@ -33,15 +33,10 @@ _PREFIX_PATTERN: str = "p"
 _PREFIX_PROPERTY_LIST: str = "Prop"
 _PREFIX_OPTIONAL_CONTENT_GROUP: str = "oc"
 
-# Device color-space name -> its Default* override key (PDF 32000-1 §8.6.5.6).
-# Only the long Device* forms reach ``getColorSpace`` — inline-image short
-# forms (G / RGB / CMYK) are expanded by ``PDInlineImage#toLongName`` before
-# any resource-dictionary lookup, so they never participate in this override.
-_DEFAULT_COLOR_SPACE_BY_DEVICE: dict[str, COSName] = {
-    "DeviceGray": COSName.get_pdf_name("DefaultGray"),
-    "DeviceRGB": COSName.get_pdf_name("DefaultRGB"),
-    "DeviceCMYK": COSName.get_pdf_name("DefaultCMYK"),
-}
+# Color space names that need no resource entry.
+_BUILTIN_COLOR_SPACES: frozenset[str] = frozenset(
+    {"DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern"}
+)
 
 
 class PDResources:
@@ -100,7 +95,9 @@ class PDResources:
         self._direct_font_cache = (
             direct_font_cache if direct_font_cache is not None else {}
         )
-        self._resolving_color_spaces: set[COSName] = set()
+        # Names of the color spaces being created right now, used to detect
+        # names that refer to each other (PDFBOX-6421).
+        self._pending_color_spaces: set[COSName] = set()
 
     # ---------- COS surface ----------
 
@@ -379,7 +376,8 @@ class PDResources:
                 return cached
         elif not is_indirect:
             cached = self._direct_font_cache.get(name)
-            if cached is not None:
+            # The entry may have been replaced since it was cached.
+            if cached is not None and cached.get_cos_object() is base:
                 return cached
         font = PDFontFactory.create_font(base, cache)
         if cache is not None and is_indirect and font is not None:
@@ -432,95 +430,58 @@ class PDResources:
     def get_color_space(
         self, name: COSName, was_default: bool = False
     ) -> PDColorSpace | None:
-        """Return the typed ``PDColorSpace`` for ``name``, or ``None`` when
-        the entry is absent. Mirrors upstream
+        """Return the typed ``PDColorSpace`` for ``name``. Mirrors upstream
         ``PDResources.getColorSpace(COSName)`` — dispatch lives in
-        ``PDColorSpace.create``."""
-        if name in self._resolving_color_spaces:
-            return None
+        ``PDColorSpace.create``.
 
-        self._resolving_color_spaces.add(name)
-        try:
-            return self._get_color_space(name, was_default)
-        finally:
-            self._resolving_color_spaces.remove(name)
+        A name without an entry is resolved as a built-in color space
+        (``Device*``, ``Pattern``), else :class:`MissingResourceException` is
+        raised. A malformed entry gives ``None``. Color spaces that refer to
+        each other raise :class:`OSError` (PDFBOX-6421).
 
-    def _get_color_space(
-        self, name: COSName, was_default: bool = False
-    ) -> PDColorSpace | None:
+        ``was_default`` is ignored and deprecated, as in upstream's
+        ``getColorSpace(COSName, boolean)`` overload."""
         from pypdfbox.pdmodel.graphics.color import PDColorSpace
 
         raw, base = self._lookup_raw_and_resolved(_COLOR_SPACE, name)
-        cache = self._cache()
-        if cache is not None and isinstance(raw, COSObject):
-            cached = cache.get_color_space(raw)
+        cache = self._cache() if isinstance(raw, COSObject) else None
+        if cache is not None:
+            cached = cache.get_color_space(cast("COSObject", raw))
             if cached is not None:
                 return cached
 
-        if base is None:
-            return self._color_space_for_bare_name(name, was_default)
+        if name in self._pending_color_spaces:
+            raise OSError(f"Recursion in color space: {name.get_name()}")
+        self._pending_color_spaces.add(name)
+        try:
+            if base is not None:
+                color_space = PDColorSpace.create(base, self)
+            elif name.get_name() in _BUILTIN_COLOR_SPACES:
+                color_space = PDColorSpace.create(name, self)
+            else:
+                from pypdfbox.pdmodel.missing_resource_exception import (
+                    MissingResourceException,
+                )
 
-        color_space = PDColorSpace.create(base, self, was_default)
+                raise MissingResourceException(
+                    f"Missing color space: {name.get_name()}"
+                )
+        finally:
+            self._pending_color_spaces.discard(name)
+
+        # PDPattern can't be cached because it holds page resources
         if (
             cache is not None
-            and isinstance(raw, COSObject)
             and color_space is not None
             and color_space.get_name() != "Pattern"
         ):
-            cache.put_color_space(raw, color_space)
+            cache.put_color_space(cast("COSObject", raw), color_space)
         return color_space
 
-    def _color_space_for_bare_name(
-        self, name: COSName, was_default: bool
-    ) -> PDColorSpace | None:
-        """Resolve a ``/ColorSpace`` name with no resource-dictionary entry.
-
-        Mirrors the ``COSName`` branch of upstream
-        ``PDColorSpace.create(COSBase, PDResources, boolean)`` (which is the
-        path PDFBox's ``getColorSpace`` takes when ``get(COLORSPACE, name)``
-        is null): apply the ``Default*`` override for ``Device*`` references,
-        return the device singleton for ``Device*`` / ``Pattern`` names, and
-        raise :class:`MissingResourceException` for any other unresolved name.
-        pypdfbox keeps this branch here (rather than in ``PDColorSpace.create``)
-        so the bare ``PDColorSpace.create(name)`` factory stays permissive for
-        callers outside the resource-dictionary lookup."""
-        from pypdfbox.pdmodel.graphics.color.pd_device_cmyk import (
-            PDDeviceCMYK,
-        )
-        from pypdfbox.pdmodel.graphics.color.pd_device_gray import (
-            PDDeviceGray,
-        )
-        from pypdfbox.pdmodel.graphics.color.pd_device_rgb import (
-            PDDeviceRGB,
-        )
-        from pypdfbox.pdmodel.graphics.color.pd_pattern import (
-            PDPattern,
-        )
-        from pypdfbox.pdmodel.missing_resource_exception import (
-            MissingResourceException,
-        )
-
-        cs_name = name.get_name()
-        # Default* override (PDF 32000-1 §8.6.5.6): a Device* reference picks
-        # up the page's DefaultGray/DefaultRGB/DefaultCMYK when present, unless
-        # we are already resolving a default (``was_default``), which loops.
-        default_name = _DEFAULT_COLOR_SPACE_BY_DEVICE.get(cs_name)
-        if (
-            not was_default
-            and default_name is not None
-            and self.has_color_space(default_name)
-        ):
-            return self.get_color_space(default_name, was_default=True)
-
-        if cs_name == "DeviceCMYK":
-            return PDDeviceCMYK.INSTANCE
-        if cs_name == "DeviceRGB":
-            return PDDeviceRGB.INSTANCE
-        if cs_name == "DeviceGray":
-            return PDDeviceGray.INSTANCE
-        if cs_name == "Pattern":
-            return PDPattern(resources=self)
-        raise MissingResourceException(f"Missing color space: {cs_name}")
+    def is_creating_color_space(self, name: COSName) -> bool:
+        """Return ``True`` if the given color space is being created right
+        now. For PDFBox internal use only."""
+        return name in self._pending_color_spaces
 
     def has_color_space(self, name: COSName) -> bool:
         """Return ``True`` if a ``/ColorSpace`` entry exists for ``name``."""

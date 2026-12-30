@@ -85,9 +85,9 @@ def test_typed_font_setter_stores_underlying_cos_dictionary() -> None:
 @pytest.mark.parametrize(
     ("arr", "font_size"),
     [
-        (COSArray(), 0.0),
-        (COSArray([COSName.get_pdf_name("F1")]), 0.0),
-        (COSArray([COSNull.NULL, COSString("large")]), 0.0),
+        (COSArray(), 1.0),
+        (COSArray([COSName.get_pdf_name("F1")]), 1.0),
+        (COSArray([COSNull.NULL, COSString("large")]), 1.0),
         (COSArray([COSString("not a font"), COSFloat(6.5)]), 6.5),
     ],
 )

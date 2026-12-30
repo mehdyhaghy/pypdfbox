@@ -4,6 +4,12 @@ Helper utilities shared across the signature examples: DocMDP permission
 get/set, certificate-usage sanity checks, last-relevant-signature lookup,
 xref gap detection. Library-first: certificate usage parsing comes from
 ``cryptography`` extensions (``KeyUsage`` + ``ExtendedKeyUsage``).
+
+This is example code, not production code. It shows how signing, timestamping
+and validation can be done, but it isn't hardened for production use. Review it
+and adjust it to your needs and to your security requirements before using it,
+e.g. the URL access control in ``check_access``, the certificate checks and the
+timeouts.
 """
 
 import logging

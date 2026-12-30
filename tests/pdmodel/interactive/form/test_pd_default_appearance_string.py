@@ -338,6 +338,9 @@ def test_copy_needed_resources_carries_color_space() -> None:
     cs_array.add(COSName.get_pdf_name("DeviceN"))
     cs_array.add(COSArray())
     cs_array.add(COSName.get_pdf_name("DeviceCMYK"))
+    tint_transform = COSDictionary()
+    tint_transform.set_int(COSName.get_pdf_name("FunctionType"), 2)
+    cs_array.add(tint_transform)
     res.put(
         COSName.get_pdf_name("ColorSpace"),
         COSName.get_pdf_name("MyCs"),

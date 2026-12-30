@@ -1,5 +1,4 @@
-"""``Decrypt`` class port — wraps the existing ``pypdfbox.tools.decrypt``
-functional CLI in the upstream ``Callable`` shape.
+"""``Decrypt`` class port, the ``pdfbox decrypt`` command.
 
 Upstream Java reference:
     pdfbox/tools/src/main/java/org/apache/pdfbox/tools/Decrypt.java
@@ -11,7 +10,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from pypdfbox.tools.decrypt import decrypt_pdf
+from pypdfbox.pdmodel.pd_document import PDDocument
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 
 class Decrypt:
@@ -27,7 +27,23 @@ class Decrypt:
             raise OSError("infile is required")
         out = self.outfile if self.outfile is not None else self.infile
         try:
-            decrypt_pdf(self.infile, out, password=self.password or "")
+            with PDDocument.load(
+                self.infile,
+                self.password or "",
+                key_store=self.key_store,
+                alias=self.alias,
+            ) as document:
+                if not document.is_encrypted():
+                    sys.stderr.write("Error: Document is not encrypted.\n")
+                    return 1
+                if not OutputEncryption.is_owner(document):
+                    sys.stderr.write(
+                        "Error: You are only allowed to decrypt a document with "
+                        "the owner password.\n"
+                    )
+                    return 1
+                document.set_all_security_to_be_removed(True)
+                document.save(out)
         except OSError as ioe:
             sys.stderr.write(
                 f"Error decrypting document [{type(ioe).__name__}]: {ioe}\n"

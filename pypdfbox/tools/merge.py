@@ -25,9 +25,10 @@ duplicates ride in the flat ``/Names`` array. We follow upstream now so
 same output.
 """
 import argparse
+import sys
 from pathlib import Path
 
-from pypdfbox.multipdf.pdf_merger_utility import PDFMergerUtility
+from pypdfbox.tools.pdf_merger import _merge_files
 
 
 def build_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -49,6 +50,16 @@ def build_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         "-o", "--output", required=True, metavar="OUTFILE",
         help="output PDF path",
     )
+    p.add_argument(
+        "-password", "--password", dest="password", default=None,
+        metavar="PASSWORD", help="password to decrypt the documents",
+    )
+    p.add_argument(
+        "-ownerPassword", "--ownerPassword", dest="owner_password", default=None,
+        metavar="PASSWORD",
+        help="owner password of the documents, which the output keeps as owner "
+        "password",
+    )
     p.set_defaults(func=run)
 
 
@@ -66,19 +77,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"merge: {raw}: not a file", flush=True)
             return 4
 
-    merger = PDFMergerUtility()
-    for raw in inputs:
-        merger.add_source(raw)
-    merger.set_destination_file_name(str(output))
-    try:
-        merger.merge_documents()
-    except OSError as exc:
-        # Mirror upstream PDFMerger's user-visible error format:
-        #   "Error merging documents [<ExcClass>]: <message>"
-        # and its exit code (4).
-        print(
-            f"Error merging documents [{type(exc).__name__}]: {exc}",
-            flush=True,
-        )
-        return 4
-    return 0
+    # Upstream PDFMerger's error messages and exit codes.
+    return _merge_files(
+        inputs, output, args.password, args.owner_password, sys.stdout
+    )

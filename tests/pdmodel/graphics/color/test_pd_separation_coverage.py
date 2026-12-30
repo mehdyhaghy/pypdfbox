@@ -23,7 +23,7 @@ Targets the previously-uncovered branches:
 
 import pytest
 
-from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
+from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSNull
 from pypdfbox.pdmodel.common.function import PDFunction
 from pypdfbox.pdmodel.graphics.color.pd_color_space import PDColorSpace
 from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
@@ -448,24 +448,23 @@ def test_get_initial_color_is_full_tint() -> None:
 
 
 def test_get_alternate_color_space_returns_none_for_missing_slot() -> None:
-    # Build a Separation array missing the alternate-CS slot entirely
-    # so ``_get_array_object`` returns ``None`` and the early-return
-    # branch fires (line 92).
+    # A null alternate-CS slot resolves to no color space.
     arr = COSArray()
     arr.add(COSName.get_pdf_name("Separation"))
     arr.add(COSName.get_pdf_name("Spot1"))
-    # Stop short — no alternate-CS, no tint transform slot.
+    arr.add(COSNull.NULL)
+    arr.add(COSNull.NULL)
     cs = PDSeparation(arr)
     assert cs.get_alternate_color_space() is None
 
 
 def test_get_tint_transform_returns_none_when_cos_is_none() -> None:
-    # Mirror the line-121 branch via a Separation array missing the
-    # tint-transform slot.
+    # A null tint-transform slot resolves to no function.
     arr = COSArray()
     arr.add(COSName.get_pdf_name("Separation"))
     arr.add(COSName.get_pdf_name("Spot1"))
     arr.add(COSName.get_pdf_name("DeviceGray"))
+    arr.add(COSNull.NULL)
     cs = PDSeparation(arr)
     assert cs.get_tint_transform() is None
 

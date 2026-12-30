@@ -197,7 +197,7 @@ def test_access_permission_get_permission_bytes_round_trip() -> None:
 
 def test_protection_policy_defaults() -> None:
     pp = ProtectionPolicy()
-    assert pp.get_encryption_key_length() == DEFAULT_KEY_LENGTH == 40
+    assert pp.get_encryption_key_length() == DEFAULT_KEY_LENGTH == 256
     assert pp.is_prefer_aes() is False
 
 
@@ -224,10 +224,10 @@ def test_protection_policy_default_key_length_class_constant() -> None:
     # — exposed as a class attribute for parity. Subclasses inherit it.
     from pypdfbox.pdmodel.encryption import StandardProtectionPolicy
 
-    assert ProtectionPolicy.DEFAULT_KEY_LENGTH == 40
+    assert ProtectionPolicy.DEFAULT_KEY_LENGTH == 256
     assert ProtectionPolicy.DEFAULT_KEY_LENGTH == DEFAULT_KEY_LENGTH
     # Inherited by subclasses (Java sees the same value through the base).
-    assert StandardProtectionPolicy.DEFAULT_KEY_LENGTH == 40
+    assert StandardProtectionPolicy.DEFAULT_KEY_LENGTH == 256
     # Default-constructed instance picks up the class constant as its
     # initial key length.
     assert ProtectionPolicy().get_encryption_key_length() == ProtectionPolicy.DEFAULT_KEY_LENGTH
@@ -249,7 +249,7 @@ def test_standard_protection_policy_round_trip() -> None:
     assert spp.get_permissions() is perms
     assert spp.get_permissions().can_print() is False
     # Inherits ProtectionPolicy defaults.
-    assert spp.get_encryption_key_length() == 40
+    assert spp.get_encryption_key_length() == 256
     assert spp.is_prefer_aes() is False
 
 

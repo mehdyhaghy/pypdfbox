@@ -1,13 +1,14 @@
 from typing import TYPE_CHECKING, Any
 
-from pypdfbox.cos import COSArray, COSBase, COSName
+from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName
 
 from .pd_color import PDColor
 from .pd_color_space import PDColorSpace
-from .pd_special_color_space import PDSpecialColorSpace
+from .pd_special_color_space import PDSpecialColorSpace, nested_color_space_name
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.common.function import PDFunction
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 
 class PDSeparation(PDSpecialColorSpace):
@@ -25,7 +26,12 @@ class PDSeparation(PDSpecialColorSpace):
     _ALTERNATE_CS = 2
     _TINT_TRANSFORM = 3
 
-    def __init__(self, array: COSArray | None = None) -> None:
+    def __init__(
+        self,
+        array: COSArray | None = None,
+        resources: PDResources | None = None,
+    ) -> None:
+        check = array is not None
         if array is None:
             array = COSArray()
             array.add(COSName.get_pdf_name(self.NAME))
@@ -41,6 +47,16 @@ class PDSeparation(PDSpecialColorSpace):
         # quantised tint -> RGB cache shared by ``toRGB`` / ``toRGBImage``.
         # ``None`` until the first call so the empty-init case stays cheap.
         self._to_rgb_map: dict[int, tuple[float, float, float]] | None = None
+        self._alternate_entry: COSBase | None = None
+        self._alternate_color_space: PDColorSpace | None = None
+        if check:
+            self._check_alternate_color_space()
+            # A dictionary with a /ColorSpace entry is resolved on first use:
+            # it may lead back here.
+            if not isinstance(
+                self._get_array_object(self._ALTERNATE_CS), COSDictionary
+            ):
+                self._resolve_alternate_color_space(resources)
 
     # ---------- abstract surface ----------
 
@@ -85,11 +101,39 @@ class PDSeparation(PDSpecialColorSpace):
         self._array.set(self._COLORANT_NAMES, COSName.get_pdf_name(name))
 
     def get_alternate_color_space(self) -> PDColorSpace | None:
+        return self._resolve_alternate_color_space()
+
+    def _check_alternate_color_space(self) -> None:
+        # The alternate color space may be any device or CIE-based color space
+        # but not another special color space.
         assert self._array is not None
-        entry = self._get_array_object(self._ALTERNATE_CS)
-        if entry is None:
+        if self._array.size() < 4:
+            raise OSError(
+                "The array of a separation colorspace must have 4 elements"
+            )
+        name = nested_color_space_name(self._get_array_object(self._ALTERNATE_CS))
+        if name in ("Indexed", "Pattern", "Separation", "DeviceN"):
+            raise OSError(f"Illegal separation alternate colorspace: {name}")
+
+    def _resolve_alternate_color_space(
+        self, resources: PDResources | None = None
+    ) -> PDColorSpace | None:
+        assert self._array is not None
+        if self._array.size() <= self._ALTERNATE_CS:
             return None
-        return PDColorSpace.create(entry)
+        # don't dereference, so that the resource cache can be used
+        entry = self._array.get(self._ALTERNATE_CS)
+        if self._alternate_color_space is None or entry is not self._alternate_entry:
+            alternate = PDColorSpace.create(entry, resources)
+            # also needed after the early check: the entry may be a name
+            if isinstance(alternate, PDSpecialColorSpace):
+                raise OSError(
+                    "Illegal separation alternate colorspace: "
+                    f"{alternate.get_name()}"
+                )
+            self._alternate_entry = entry
+            self._alternate_color_space = alternate
+        return self._alternate_color_space
 
     def set_alternate_color_space(self, alternate: PDColorSpace) -> None:
         assert self._array is not None

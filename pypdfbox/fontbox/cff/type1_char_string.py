@@ -1,5 +1,8 @@
+import logging
 from dataclasses import dataclass, field
 from typing import Any
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -82,6 +85,36 @@ def _has_current_point(ctx: _RenderContext) -> bool:
     has no current point).
     """
     return bool(ctx.path)
+
+
+def _contains_seac(char_string: Any) -> bool:
+    """``True`` when the glyph is an accented character composed of two other
+    glyphs (PDFBOX-6377, upstream ``Type1CharString.containsSEAC``).
+
+    The charstring is executed without resolving its components, so that a
+    ``seac`` in a subroutine and the four operand ``endchar`` of a Type 2
+    charstring are found too."""
+    from fontTools.pens.basePen import NullPen  # type: ignore[import-untyped]
+
+    from ._subr_limits import draw_type2
+
+    found = False
+
+    class _ProbePen(NullPen):  # type: ignore[misc]
+        def addComponent(self, *_args: Any) -> None:  # noqa: N802 (fontTools pen hook)
+            nonlocal found
+            found = True
+
+    try:
+        t1 = getattr(char_string, "_t1", None)
+        if t1 is not None:
+            _draw_with_extended_extractor(t1, _ProbePen())
+        else:
+            draw_type2(char_string._t2, _ProbePen())
+    except Exception:
+        # Not readable: get_path() reports it or returns an empty path.
+        return found
+    return found
 
 
 def _translate_path_cmd(
@@ -243,7 +276,7 @@ def _make_path_pen(font: Any = None) -> Any:
     path and rendered **blank** — the Type 1 analogue of the wave-1438
     TrueType composite-component drop.
     """
-    from fontTools.pens.basePen import BasePen  # type: ignore[import-untyped]
+    from fontTools.pens.basePen import BasePen
 
     class _PathPen(BasePen):  # type: ignore[misc]
         def __init__(self) -> None:
@@ -296,11 +329,23 @@ def _make_path_pen(font: Any = None) -> Any:
             recursion degrade to a no-op, matching upstream's seac
             warn-and-skip.
             """
-            get = getattr(font, "get_type1_char_string", None)
+            get = getattr(font, "get_type1_char_string", None) or getattr(
+                font, "_get_seac_component", None
+            )
             if get is None:
                 return
             try:
                 component = get(glyph_name)
+                if _contains_seac(component):
+                    # PDFBOX-6377: a base or accent glyph can't be an
+                    # accented character itself
+                    _log.warning(
+                        "invalid SEAC command in a glyph of font %s: nested "
+                        "SEAC command in glyph %s not allowed",
+                        getattr(component, "_font_name", ""),
+                        glyph_name,
+                    )
+                    return
                 outline = component.get_path() or []
             except Exception:
                 # Missing component / decode failure / runaway recursion
@@ -854,22 +899,42 @@ class Type1CharString:
         if base_name is not None:
             try:
                 base_cs = get(base_name)
+                if _contains_seac(base_cs):
+                    raise OSError(
+                        f"nested SEAC command in base glyph {base_name} for "
+                        f"glyph {self._glyph_name} of font {self._font_name} "
+                        "not allowed"
+                    )
                 ctx.path.extend(base_cs.get_path() or [])
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_invalid_seac(exc)
         # Accent character — translated by (lsb.x + adx - asb, lsb.y + ady).
         if accent_name is not None:
             try:
                 accent_cs = get(accent_name)
                 if accent_cs is self:
                     return  # PDFBOX-5339: avoid self-recursion.
+                if _contains_seac(accent_cs):
+                    raise OSError(
+                        f"nested SEAC command in accent glyph {accent_name} "
+                        f"for glyph {self._glyph_name} of font "
+                        f"{self._font_name} not allowed"
+                    )
                 accent_path = accent_cs.get_path() or []
                 tx = ctx.left_side_bearing[0] + float(adx) - float(asb)
                 ty = ctx.left_side_bearing[1] + float(ady)
                 for cmd in accent_path:
                     ctx.path.append(_translate_path_cmd(cmd, tx, ty))
-            except Exception:
-                pass
+            except Exception as exc:
+                self._warn_invalid_seac(exc)
+
+    def _warn_invalid_seac(self, exc: Exception) -> None:
+        _log.warning(
+            "invalid SEAC command in glyph %s of font %s: %s",
+            self._glyph_name,
+            self._font_name,
+            exc,
+        )
 
     def to_string(self) -> str:
         """Stringified Type 1 sequence — explicit alias of ``__str__``.

@@ -1,3 +1,5 @@
+import logging
+import struct
 from typing import TYPE_CHECKING, Any
 
 from .kerning_subtable import KerningSubtable
@@ -5,6 +7,8 @@ from .ttf_table import TTFTable
 
 if TYPE_CHECKING:
     from .true_type_font import TrueTypeFont
+
+_log = logging.getLogger(__name__)
 
 
 class KerningTable(TTFTable):
@@ -46,6 +50,42 @@ class KerningTable(TTFTable):
         ]
         view.initialized = True
         return view
+
+    @staticmethod
+    def decompile_limited(tt: Any) -> Any:
+        """Return the fontTools ``kern`` table of the fontTools font ``tt``.
+
+        PDFBOX-6392: a declared number of subtables that does not fit into the
+        table is reduced first, as fontTools reads as many as declared."""
+        reader = getattr(tt, "reader", None)
+        if reader is None or tt.isLoaded("kern"):
+            return tt["kern"]
+        data = reader["kern"]
+        limited = data
+        if data[:2] == b"\x00\x00" and len(data) >= 4:  # MS
+            # 4 bytes table header, at least 6 bytes per subtable header
+            count = int.from_bytes(data[2:4], "big")
+            limit = (len(data) - 4) // 6
+            if count > limit:
+                limited = data[:2] + struct.pack(">H", limit) + data[4:]
+        elif data[:4] == b"\x00\x01\x00\x00" and len(data) >= 8:  # Apple
+            # 8 bytes table header, at least 8 bytes per subtable header
+            count = int.from_bytes(data[4:8], "big")
+            limit = (len(data) - 8) // 8
+            if count > limit:
+                limited = data[:4] + struct.pack(">L", limit) + data[8:]
+        if limited is data:
+            return tt["kern"]
+        _log.warning(
+            "The kerning table declares %d subtables, but has only space for %d",
+            count,
+            limit,
+        )
+        from fontTools.ttLib import getTableClass  # type: ignore[import-untyped]
+
+        table = getTableClass("kern")("kern")
+        table.decompile(limited, tt)
+        return table
 
     # ---------- accessors ----------
 

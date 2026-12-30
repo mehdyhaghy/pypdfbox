@@ -38,6 +38,20 @@ def create_font(depth: int, fan_out: int, max_component_depth: int) -> bytes:
         elif 1 < gid <= depth + 1:
             glyf += _composite(gid - 1, fan_out)
     loca.append(len(glyf))
+    return _create_font_file(bytes(glyf), loca, max_component_depth)
+
+def create_triangle_font(damaged: bool, empty_glyphs: int) -> bytes:
+    """The font of upstream ``GlyphTableTest`` (PDFBOX-6398): glyph 0 is empty,
+    glyphs 1 and 2 are triangles, followed by empty glyphs. If damaged is true,
+    glyph 2 points beyond the end of the font."""
+    glyf = _triangle() * 2
+    loca = [0, 0, len(glyf) // 2] + [len(glyf)] * (empty_glyphs + 1)
+    if damaged:
+        loca[2:] = [100000] + [100040] * (empty_glyphs + 1)
+    return _create_font_file(glyf, loca, 1)
+
+def _create_font_file(glyf: bytes, loca: list[int], max_component_depth: int) -> bytes:
+    num_glyphs = len(loca) - 1
     loca_b = b"".join(struct.pack(">I", o) for o in loca)
     head = (
         struct.pack(">IIII", 0x10000, 0x10000, 0, 0x5F0F3CF5)
@@ -57,7 +71,7 @@ def create_font(depth: int, fan_out: int, max_component_depth: int) -> bytes:
         ">13H", 3, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 4, max_component_depth
     )
     tags = ["glyf", "head", "hhea", "hmtx", "loca", "maxp"]
-    tables = [bytes(glyf), head, hhea, hmtx, loca_b, maxp]
+    tables = [glyf, head, hhea, hmtx, loca_b, maxp]
     out = struct.pack(">IHHHH", 0x10000, len(tags), 0, 0, 0)
     offset = 12 + 16 * len(tags)
     for tag, t in zip(tags, tables, strict=True):

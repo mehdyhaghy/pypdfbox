@@ -156,20 +156,6 @@ def test_wave395_refresh_encrypt_dict_id_handles_missing_and_non_dict_entries() 
         assert writer._encrypt_dict_id is None
 
 
-def test_wave395_byterange_placeholder_rejected_for_signature_dict() -> None:
-    doc = COSDocument()
-    sig = COSDictionary()
-    sig.set_item(COSName.TYPE, COSName.get_pdf_name("Sig"))  # type: ignore[attr-defined]
-    sig.set_item(COSName.get_pdf_name("ByteRange"), COSArray.of_cos_integers([0, 0, 0, 0]))
-    doc.get_object_from_pool(COSObjectKey(3, 0)).set_object(sig)
-
-    with (
-        COSWriter(io.BytesIO()) as writer,
-        pytest.raises(NotImplementedError, match="ByteRange"),
-    ):
-        writer._reject_signed_with_byterange_placeholder(doc)
-
-
 def test_wave395_incremental_prepare_and_enqueue_skip_dangling_pool_entries() -> None:
     doc = COSDocument()
     doc.get_object_from_pool(COSObjectKey(1, 0))

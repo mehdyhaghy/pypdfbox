@@ -627,7 +627,8 @@ def test_pd_device_n_colorant_names_skips_non_cosname() -> None:
     names.add(COSName.get_pdf_name("Cyan"))
     names.add(COSString("not-a-name"))
     arr.add(names)
-    # slot 2/3 not strictly required for colorant_names lookup
+    arr.add(COSName.get_pdf_name("DeviceRGB"))
+    arr.add(COSDictionary())  # tint transform, not evaluated here
     cs = PDDeviceN(arr)
     assert cs.get_colorant_names() == ["Cyan"]
 

@@ -2,6 +2,7 @@ from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
 
 from .pd_cie_dictionary_based_color_space import (
     PCS_WHITE_D65,
+    read_tristimulus,
     xyz_to_srgb_adapted,
 )
 from .pd_color import PDColor
@@ -10,19 +11,6 @@ from .pd_color_space import PDColorSpace
 _WHITE_POINT: COSName = COSName.get_pdf_name("WhitePoint")
 _BLACK_POINT: COSName = COSName.get_pdf_name("BlackPoint")
 _GAMMA: COSName = COSName.get_pdf_name("Gamma")
-
-
-def _read_tristimulus(
-    dictionary: COSDictionary,
-    key: COSName,
-    default: list[float],
-) -> list[float]:
-    entry = dictionary.get_dictionary_object(key)
-    if isinstance(entry, COSArray):
-        out = entry.to_float_array()
-        if len(out) >= 3:
-            return out[:3]
-    return list(default)
 
 
 def _xyz_to_srgb(x: float, y: float, z: float) -> tuple[float, float, float]:
@@ -74,7 +62,7 @@ class PDCalGray(PDColorSpace):
         return entry
 
     def get_white_point(self) -> list[float]:
-        return _read_tristimulus(self._dict(), _WHITE_POINT, [1.0, 1.0, 1.0])
+        return read_tristimulus(self._dict(), _WHITE_POINT, [1.0, 1.0, 1.0])
 
     def set_white_point(self, white: list[float]) -> None:
         self._dict().set_item(_WHITE_POINT, COSArray.of_cos_floats(white))
@@ -84,7 +72,7 @@ class PDCalGray(PDColorSpace):
         return isinstance(self._dict().get_dictionary_object(_WHITE_POINT), COSArray)
 
     def get_black_point(self) -> list[float]:
-        return _read_tristimulus(self._dict(), _BLACK_POINT, [0.0, 0.0, 0.0])
+        return read_tristimulus(self._dict(), _BLACK_POINT, [0.0, 0.0, 0.0])
 
     def set_black_point(self, black: list[float]) -> None:
         self._dict().set_item(_BLACK_POINT, COSArray.of_cos_floats(black))

@@ -27,7 +27,7 @@ def _material_with_sentinels() -> PublicKeyDecryptionMaterial:
 
 
 def test_prepare_for_decryption_requires_certificate_and_private_key() -> None:
-    with pytest.raises(ValueError, match="certificate or private key"):
+    with pytest.raises(OSError, match="certificate or private key"):
         PublicKeySecurityHandler().prepare_for_decryption(
             PDEncryption(), b"document-id", PublicKeyDecryptionMaterial()
         )
@@ -38,7 +38,7 @@ def test_prepare_for_decryption_rejects_non_string_recipient_entry() -> None:
     recipients = COSArray([COSInteger.get(1)])
     encryption.get_cos_object().set_item(COSName.get_pdf_name("Recipients"), recipients)
 
-    with pytest.raises(ValueError, match=r"/Recipients\[0\] is not a COSString"):
+    with pytest.raises(OSError, match=r"/Recipients\[0\] is not a COSString"):
         PublicKeySecurityHandler().prepare_for_decryption(
             encryption, b"document-id", _material_with_sentinels()
         )
@@ -59,7 +59,7 @@ def test_prepare_for_decryption_rejects_non_24_byte_envelope(
         lambda *_args, **_kwargs: b"too-short",
     )
 
-    with pytest.raises(ValueError, match="does not contain 24 bytes"):
+    with pytest.raises(OSError, match="does not contain 24 bytes"):
         PublicKeySecurityHandler().prepare_for_decryption(
             encryption, b"document-id", _material_with_sentinels()
         )

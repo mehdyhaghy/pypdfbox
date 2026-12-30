@@ -81,7 +81,12 @@ class PDFToImage:
             self.dpi = 96
 
         try:
-            with _open_doc(self.infile, self.password) as document:
+            with _open_doc(self.infile, self.password or "") as document:
+                if not document.get_current_access_permission().can_extract_content():
+                    sys.stderr.write(
+                        "You do not have permission to render the document\n"
+                    )
+                    return 1
                 try:
                     form = document.get_document_catalog().get_acro_form()
                     if form is not None and getattr(form, "get_need_appearances", lambda: False)():

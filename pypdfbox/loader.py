@@ -34,6 +34,9 @@ PDFSource = (
     | RandomAccessRead
 )
 
+# A PKCS#12 key store: a binary stream (closed after reading), bytes or a path.
+KeyStoreSource = BinaryIO | bytes | bytearray | str | os.PathLike[str]
+
 
 def _is_binary_stream_like(source: object) -> TypeGuard[BinaryIO]:
     """Return True for stream-shaped inputs accepted by ``load_pdf``."""
@@ -49,8 +52,8 @@ class Loader:
     ``RandomAccessRead``, plus password / ``MemoryUsageSetting`` knobs).
     This port covers the source forms, password-based auto-decryption,
     and the ``MemoryUsageSetting`` knob (heap vs scratch-file backing
-    for stream-body storage). Key-store overloads are deferred until
-    their corresponding subsystems land.
+    for stream-body storage), and PKCS#12 key stores for documents
+    encrypted with a certificate.
 
     Lifecycle: when ``load_pdf`` is given a path, byte buffer, or stream,
     the Loader constructs the underlying ``RandomAccessRead`` itself and
@@ -68,6 +71,9 @@ class Loader:
         password: str | bytes | None = None,
         memory_usage_setting: MemoryUsageSetting | None = None,
         /,
+        *,
+        key_store: KeyStoreSource | None = None,
+        alias: str | None = None,
     ) -> COSDocument:
         """Parse a PDF from one of the supported sources and return the
         populated ``COSDocument``.
@@ -79,6 +85,11 @@ class Loader:
         With no password the empty password is tried, as upstream does; an
         encrypted document it does not open is returned still encrypted —
         the caller can wrap it in a ``PDDocument`` and call ``decrypt`` later.
+
+        ``key_store`` is a PKCS#12 key store (binary stream, bytes or path)
+        for documents encrypted with a certificate. ``password`` is then the
+        password of the key store, and ``alias`` the entry to use if it has
+        more than one. Raises ``OSError`` if no recipient matches.
 
         ``memory_usage_setting`` selects the backing store for decoded
         ``COSStream`` bodies (the ``ScratchFile`` shared by every stream
@@ -96,7 +107,9 @@ class Loader:
             if memory_usage_setting is not None
             else None
         )
-        parser = PDFParser(access, scratch_file=scratch_file)
+        parser = PDFParser(
+            access, scratch_file=scratch_file, key_store=key_store, alias=alias
+        )
         # Stage the password BEFORE ``parse()`` so the parser prepares the
         # security handler (upstream ``COSParser.prepareDecryption``); it is
         # handed to the ``PDDocument`` below, so the key is derived once.
@@ -147,7 +160,9 @@ class Loader:
         # encrypted when the empty password is rejected, so callers can
         # ``decrypt`` it later. Upstream raises there; 2.x warns and 3.0
         # will raise.
-        implicit_password = password is None
+        implicit_password = password is None and key_store is None
+        if key_store is not None and password is None:
+            password = ""
         if implicit_password and document.is_encrypted():
             password = ""
         if password is not None and document.is_encrypted():
@@ -217,6 +232,9 @@ class Loader:
         password: str | bytes | None = None,
         memory_usage_setting: MemoryUsageSetting | None = None,
         /,
+        *,
+        key_store: KeyStoreSource | None = None,
+        alias: str | None = None,
     ) -> COSDocument:
         """Upstream-name alias for :meth:`load_pdf`.
 
@@ -224,7 +242,9 @@ class Loader:
         upstream samples and third-party code use the bare ``Loader.load``
         spelling, so we expose both names with identical semantics.
         """
-        return Loader.load_pdf(source, password, memory_usage_setting)
+        return Loader.load_pdf(
+            source, password, memory_usage_setting, key_store=key_store, alias=alias
+        )
 
     @staticmethod
     def load_pdf_from_bytes(
@@ -232,6 +252,9 @@ class Loader:
         password: str | bytes | None = None,
         memory_usage_setting: MemoryUsageSetting | None = None,
         /,
+        *,
+        key_store: KeyStoreSource | None = None,
+        alias: str | None = None,
     ) -> COSDocument:
         """Explicit bytes entry point — mirrors PDFBox
         ``Loader.loadPDF(byte[])``.
@@ -246,7 +269,9 @@ class Loader:
                 "Loader.load_pdf_from_bytes expected bytes, bytearray, or "
                 f"memoryview; got {type(data).__name__}"
             )
-        return Loader.load_pdf(data, password, memory_usage_setting)
+        return Loader.load_pdf(
+            data, password, memory_usage_setting, key_store=key_store, alias=alias
+        )
 
     @staticmethod
     def load_pdf_from_file(
@@ -254,6 +279,9 @@ class Loader:
         password: str | bytes | None = None,
         memory_usage_setting: MemoryUsageSetting | None = None,
         /,
+        *,
+        key_store: KeyStoreSource | None = None,
+        alias: str | None = None,
     ) -> COSDocument:
         """Explicit path entry point — mirrors PDFBox
         ``Loader.loadPDF(File)``.
@@ -267,7 +295,9 @@ class Loader:
                 "Loader.load_pdf_from_file expected str or PathLike; got "
                 f"{type(path).__name__}"
             )
-        return Loader.load_pdf(path, password, memory_usage_setting)
+        return Loader.load_pdf(
+            path, password, memory_usage_setting, key_store=key_store, alias=alias
+        )
 
     @staticmethod
     def load_xfdf(source: PDFSource) -> FDFDocument:

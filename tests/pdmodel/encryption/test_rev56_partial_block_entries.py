@@ -1,12 +1,9 @@
-"""A /Perms (or a raw /UE, /OE) that is not a whole number of AES blocks raises.
+"""/Perms, /UE and /OE values that are not a whole number of AES blocks.
 
-Upstream ``validatePerms`` and ``computeEncryptedKeyRev56`` run
-``AES/.../NoPadding`` ``doFinal`` over the whole value, which throws
-``IllegalBlockSizeException`` (wrapped in ``IOException``) for a partial
-block. ``PDEncryption.getPerms()`` returns the raw bytes, so a malformed
-/Perms fails to open; ``getUserEncryptionKey()`` / ``getOwnerEncryptionKey()``
-copy /UE and /OE to 32 bytes first, so those still open (or fail later).
-pypdfbox 2.x padded or truncated all three; 3.0.0 raises ``OSError``.
+Upstream ``validatePerms`` decrypts the first block of /Perms and ignores the
+rest. ``PDEncryption.getPerms()`` returns the raw bytes, while
+``getUserEncryptionKey()`` / ``getOwnerEncryptionKey()`` copy /UE and /OE to 32
+bytes. ``computeEncryptedKeyRev56`` given a partial block raises.
 """
 
 import io
@@ -16,9 +13,6 @@ import pytest
 from pypdfbox import PDDocument
 from pypdfbox.pdmodel import PDPage
 from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
-from pypdfbox.pdmodel.encryption.invalid_password_exception import (
-    InvalidPasswordException,
-)
 from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
 from pypdfbox.pdmodel.encryption.standard_protection_policy import (
     StandardProtectionPolicy,
@@ -63,14 +57,20 @@ def _prepare(enc: PDEncryption, doc_id: bytes, password: str) -> None:
 @pytest.mark.parametrize(
     "perms_len", [1, 15, 17, 31], ids=["len1", "len15", "len17", "len31"]
 )
-def test_partial_block_perms_raises(password: str, perms_len: int) -> None:
+def test_partial_block_perms_open(password: str, perms_len: int) -> None:
+    # Only the first block is decrypted, a shorter value verifies nothing.
     enc, doc_id = _loaded_encryption()
     perms = enc.get_perms()
     assert perms is not None
     enc.set_perms((perms * 2)[:perms_len])
-    with pytest.raises(OSError, match=_MESSAGE) as info:
-        _prepare(enc, doc_id, password)
-    assert not isinstance(info.value, InvalidPasswordException)
+    handler = StandardSecurityHandler()
+    handler.prepare_for_decryption(enc, doc_id, StandardDecryptionMaterial(password))
+    permission = handler.get_current_access_permission()
+    if password == "owner":
+        assert permission.is_owner_permission()
+    else:
+        expected = enc.get_permissions() if perms_len >= 16 else 0
+        assert permission.get_permission_bytes() == expected
 
 
 @pytest.mark.parametrize("entry", ["ue", "oe"])

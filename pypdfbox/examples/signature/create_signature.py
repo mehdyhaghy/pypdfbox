@@ -102,13 +102,16 @@ class CreateSignature(CreateSignatureBase):
         if access_permissions == 0:
             SigUtils.set_mdp_permission(document, signature, 2)
 
+        options = SignatureOptions()
+        # Size can vary, but should be enough for purpose, e.g. for a
+        # certificate chain and a timestamp.
+        options.set_preferred_signature_size(SignatureOptions.DEFAULT_SIGNATURE_SIZE * 2)
+
         if self.is_external_signing():
-            document.add_signature(signature)
+            document.add_signature(signature, None, options)
             external = document.save_incremental_for_external_signing(output)
             cms_signature = self.sign(external.get_content())
             external.set_signature(cms_signature)
         else:
-            options = SignatureOptions()
-            options.set_preferred_signature_size(SignatureOptions.DEFAULT_SIGNATURE_SIZE * 2)
             document.add_signature(signature, self, options)
             document.save_incremental(output)

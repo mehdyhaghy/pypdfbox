@@ -15,6 +15,7 @@ from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
 from pypdfbox.pdmodel.encryption.standard_protection_policy import (
     StandardProtectionPolicy,
 )
+from pypdfbox.text import PDFTextStripper
 from pypdfbox.tools import cli
 from pypdfbox.tools.decrypt import decrypt_pdf
 
@@ -291,9 +292,7 @@ def test_decrypt_cli_keystore_flag_accepted(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The `-keyStore` and `-alias` flags must parse and surface a
-    parity-shaped error when the file isn't a valid PKCS#12 keystore. This
-    locks the CLI surface even though end-to-end public-key decryption is
-    not yet wired into PDDocument.decrypt."""
+    parity-shaped error when the file isn't a valid PKCS#12 keystore."""
     bogus = tmp_path / "fake.p12"
     bogus.write_bytes(b"not-a-real-pkcs12-blob")
     rc = cli.run_cli(
@@ -341,3 +340,30 @@ def test_decrypt_cli_io_error_uses_upstream_format(
     assert rc == 4
     out = capsys.readouterr().out
     assert "Error decrypting document" in out
+
+
+_ENCRYPTION_FIXTURES = Path(__file__).parents[1] / "fixtures" / "pdmodel" / "encryption"
+
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_decrypt_cli_with_key_store(tmp_path: Path, in_place: bool) -> None:
+    src = tmp_path / "in.pdf"
+    src.write_bytes((_ENCRYPTION_FIXTURES / "pdfbox_3_0_8_rc2_envelope.pdf").read_bytes())
+    out = src if in_place else tmp_path / "out.pdf"
+    args = ["decrypt", "-i", str(src), "-password", "test1", "-alias", "test1"]
+    args += ["-keyStore", str(_ENCRYPTION_FIXTURES / "test1.pfx")]
+    assert cli.run_cli(args if in_place else [*args, "-o", str(out)]) == 0
+    with PDDocument.load(out) as doc:
+        assert not doc.is_encrypted()
+        assert PDFTextStripper().get_text(doc).strip() == "Test"
+
+
+def test_decrypt_cli_with_wrong_key_store_keeps_the_file(tmp_path: Path) -> None:
+    data = (_ENCRYPTION_FIXTURES / "pdfbox_3_0_8_rc2_envelope.pdf").read_bytes()
+    src = tmp_path / "in.pdf"
+    src.write_bytes(data)
+    args = ["decrypt", "-i", str(src), "-password", "test2"]
+    args += ["-keyStore", str(_ENCRYPTION_FIXTURES / "test2.pfx")]
+    assert cli.run_cli(args) == 4
+    assert src.read_bytes() == data
+    assert list(tmp_path.iterdir()) == [src]

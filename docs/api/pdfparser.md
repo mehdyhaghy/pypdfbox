@@ -52,19 +52,18 @@ The recommended entry point is `Loader.load_pdf` rather than constructing
 ```python
 from pypdfbox import Loader
 
-with Loader.load_pdf("input.pdf", password="hunter2") as doc:
-    catalog = doc.get_document_catalog()
-    print(catalog.get_metadata())
+with Loader.load_pdf("input.pdf", "hunter2") as doc:  # COSDocument
+    print(doc.get_trailer())
 ```
 
 `Loader.load_pdf` accepts:
 
 - `bytes`, `bytearray`, `str` / `pathlib.Path`, an open binary file, or any
   pre-built `RandomAccessRead`.
-- `password=` — encryption password.
-- `keystore=` + `alias=` — for public-key encryption.
-- `memory_usage_setting=` — see [io.md](io.md).
-- `stream_cache_create_function=` — custom buffer allocator.
+- the encryption password, as second positional argument.
+- a `MemoryUsageSetting`, as third positional argument, see [io.md](io.md).
+- `key_store=` and `alias=`: a PKCS#12 key store for documents encrypted
+  with a certificate.
 
 For direct parser use:
 

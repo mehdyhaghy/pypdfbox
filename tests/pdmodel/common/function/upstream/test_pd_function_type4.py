@@ -303,3 +303,30 @@ def test_roll() -> None:
         [4.0, 5.0, 1.0, 2.0, 3.0]
     )
     assert _eval("1 2 3 3 0 roll") == pytest.approx([1.0, 2.0, 3.0])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{ pop true }",
+        "{ 5 index }",
+        "{ -1 index }",
+        "{ 1 0 mod }",
+        "{ foo }",
+        "{ add }",
+        "{ 5 copy }",
+        "{ pop }",
+    ],
+)
+def test_invalid_function(text: str) -> None:
+    """PDFBOX-6321: an invalid function must result in an ``OSError``."""
+    raw = COSStream()
+    raw.set_int("FunctionType", 4)
+    for key in ("Domain", "Range"):
+        limits = COSArray()
+        limits.set_float_array([0.0, 1.0])
+        raw.set_item(key, limits)
+    raw.set_data(text.encode("ascii"))
+    function = PDFunctionType4(raw)
+    with pytest.raises(OSError):
+        function.eval([1.0])

@@ -2,7 +2,7 @@ import struct
 
 from pypdfbox.cos import COSArray, COSDictionary, COSName
 
-from .pd_cie_dictionary_based_color_space import xyz_to_srgb_adapted
+from .pd_cie_dictionary_based_color_space import read_tristimulus, xyz_to_srgb_adapted
 from .pd_color import PDColor
 from .pd_color_space import PDColorSpace
 
@@ -88,8 +88,7 @@ class PDCalRGB(PDColorSpace):
         return entry
 
     def get_white_point(self) -> list[float]:
-        out = _read_float_array(self._dict(), _WHITE_POINT, [1.0, 1.0, 1.0])
-        return out[:3] if len(out) >= 3 else out
+        return read_tristimulus(self._dict(), _WHITE_POINT, [1.0, 1.0, 1.0])
 
     def set_white_point(self, white: list[float]) -> None:
         self._dict().set_item(_WHITE_POINT, COSArray.of_cos_floats(white))
@@ -99,8 +98,7 @@ class PDCalRGB(PDColorSpace):
         return isinstance(self._dict().get_dictionary_object(_WHITE_POINT), COSArray)
 
     def get_black_point(self) -> list[float]:
-        out = _read_float_array(self._dict(), _BLACK_POINT, [0.0, 0.0, 0.0])
-        return out[:3] if len(out) >= 3 else out
+        return read_tristimulus(self._dict(), _BLACK_POINT, [0.0, 0.0, 0.0])
 
     def set_black_point(self, black: list[float]) -> None:
         self._dict().set_item(_BLACK_POINT, COSArray.of_cos_floats(black))

@@ -19,9 +19,10 @@ from pathlib import Path
 import pytest
 
 from pypdfbox import Loader
-from pypdfbox.cos import COSName
+from pypdfbox.cos import COSArray, COSName
 from pypdfbox.io import RandomAccessReadBuffer
 from pypdfbox.pdfparser import BaseParser, COSParser
+from pypdfbox.pdfparser.pdf_stream_parser import PDFStreamParser
 
 _FIXTURE_6041 = (
     Path(__file__).resolve().parents[2]
@@ -224,3 +225,59 @@ def test_name_canonicalization() -> None:
     assert COSName.get_pdf_name("Test") is COSName.get_pdf_name("Test")
     assert COSName.get_pdf_name(b"Test") is COSName.get_pdf_name(bytearray(b"Test"))
     assert COSName.get_pdf_name("ä") is not COSName.get_pdf_name(b"\xe4")
+
+
+@pytest.mark.parametrize(
+    ("expected", "literal"),
+    [
+        (b"a\nb", b"a\r\nb)"),
+        (b"c\nd", b"c\rd)"),
+        (b"x\ny", b"x\ny)"),
+        (b"a\n\nb", b"a\r\rb)"),
+        (b"e\nf", b"e\\\n\nf)"),
+        (b"e\nf", b"e\\\n\rf)"),
+        (b"e\nf", b"e\\\r\n\nf)"),
+        (b"e\nf", b"e\\\r\n\r\nf)"),
+        (b"e\nf", b"e\\\r\r\nf)"),
+        (b"gh", b"g\\\r\nh)"),
+        (b"gh", b"g\\\rh)"),
+        (b"gh", b"g\\\nh)"),
+        (b"a\r\nb", b"a\\r\\nb)"),
+        (b"\r", b"\\015)"),
+        (b"\x01\nb", b"\\1\r\nb)"),
+        (b"a\n", b"a\r)"),
+        (b"a\n", b"a\r\n)"),
+        (b"a", b"a\\\r)"),
+        (b"a", b"a\\\r\n)"),
+        (b"a\n", b"a\r"),
+        (b"a", b"a\\\r"),
+    ],
+    ids=[str(i) for i in range(21)],
+)
+def test_read_literal_string_end_of_line_markers(expected: bytes, literal: bytes) -> None:
+    # PDFBOX-6337: ISO 32000-1 7.3.4.2 literal string EOL rules
+    assert _parser(b"(" + literal).read_literal_string() == expected
+    # the fast paths of the object and content stream parsers agree
+    if literal.endswith(b")"):
+        parsed = COSParser(RandomAccessReadBuffer(b"[(" + literal + b"]")).parse_direct_object()
+        assert parsed.get(0).get_bytes() == expected
+        parsed = COSParser(
+            RandomAccessReadBuffer(b"<</A(" + literal + b"/B 1>>")
+        ).parse_direct_object()
+        assert parsed.get_dictionary_object("A").get_bytes() == expected
+        for content in (b"(" + literal + b" Tj", b"[(" + literal + b"] TJ"):
+            token = next(iter(PDFStreamParser(RandomAccessReadBuffer(content)).tokens()))
+            if isinstance(token, COSArray):
+                token = token.get(0)
+            assert token.get_bytes() == expected
+
+
+@pytest.mark.parametrize(
+    ("expected", "literal"),
+    [(b"a\nb", b"a\r\nb) "), (b"a\n", b"a\r) "), (b"a", b"a\\\r) ")],
+    ids=["crlf", "cr", "continuation"],
+)
+def test_read_literal_string_position_after_end_of_line(expected: bytes, literal: bytes) -> None:
+    buffer = RandomAccessReadBuffer(b"(" + literal)
+    assert BaseParser(buffer).read_literal_string() == expected
+    assert buffer.read() == ord(" ")

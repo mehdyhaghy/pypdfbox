@@ -112,8 +112,7 @@ class FileOpenSaveDialog:
     def save_document(self, document: Any, extension: str) -> bool:
         """Save ``document`` to a user-selected ``.pdf`` (or other) file.
 
-        Mirrors the upstream call sequence:
-        ``setAllSecurityToBeRemoved(true)`` followed by ``save(filename)``.
+        The encryption of the document is up to the caller.
         """
         chosen = self._ask_save_path()
         if not chosen:
@@ -121,7 +120,6 @@ class FileOpenSaveDialog:
         filename = self._get_target_filename(chosen, extension)
         if filename is None:
             return False
-        document.set_all_security_to_be_removed(True)
         document.save(filename)
         return True
 

@@ -1160,11 +1160,15 @@ def decode_pdimage_to_pil(
     """
     from PIL import Image
 
+    from .sampled_image_reader import check_image_size
+
     width = pd_image.get_width()
     height = pd_image.get_height()
     if width <= 0 or height <= 0:
         return None
 
+    if not filter_names.isdisjoint(("DCTDecode", "DCT", "JPXDecode", "JPX")):
+        check_image_size(width, height, 3)
     if "DCTDecode" in filter_names or "DCT" in filter_names:
         with pd_image.create_input_stream(stop_filters=["DCTDecode", "DCT"]) as src:
             jpeg = Image.open(io.BytesIO(src.read()))
@@ -1184,6 +1188,11 @@ def decode_pdimage_to_pil(
     except OSError:
         color_space = None
     color_space_name = color_space.get_name() if color_space is not None else None
+    check_image_size(
+        width,
+        height,
+        color_space.get_number_of_components() if color_space is not None else 1,
+    )
     sub_byte = bpc in (1, 2, 4)
     if bpc not in (8, -1) and not (
         (sub_byte and color_space_name in ("DeviceGray", "Indexed"))

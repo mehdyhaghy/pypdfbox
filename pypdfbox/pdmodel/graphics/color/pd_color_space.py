@@ -10,6 +10,15 @@ if TYPE_CHECKING:
 
     from .pd_color import PDColor
 
+# Device color space name -> the resource name of its default color space
+# (PDF 32000-1 8.6.5.6). Only the long names take part: PDInlineImage expands
+# the short ones (G, RGB, CMYK) first.
+_DEFAULT_COLOR_SPACE_NAMES: dict[str, COSName] = {
+    "DeviceGray": COSName.get_pdf_name("DefaultGray"),
+    "DeviceRGB": COSName.get_pdf_name("DefaultRGB"),
+    "DeviceCMYK": COSName.get_pdf_name("DefaultCMYK"),
+}
+
 
 def java_round_byte(value: float) -> int:
     """Quantize a unit color component as ``Math.round(value * 255)`` with a
@@ -75,7 +84,8 @@ class PDColorSpace(ABC):
         - ``COSObject`` is unwrapped to its referenced object first.
         - ``COSName`` for a *device* color space (long form
           ``DeviceGray``/``DeviceRGB``/``DeviceCMYK`` or the inline-image
-          short form ``G``/``RGB``/``CMYK``) → device singleton.
+          short form ``G``/``RGB``/``CMYK``) → device singleton, unless
+          ``resources`` define a default color space for the long form.
         - ``COSName == "Pattern"`` → colored Pattern color space.
         - any other ``COSName``: looked up in
           ``resources.get_color_space(name)`` when ``resources`` is
@@ -91,15 +101,11 @@ class PDColorSpace(ABC):
         parity); pass ``None`` for the common case where the dispatch is
         purely structural and no name resolution is needed.
 
-        The ``was_default`` flag mirrors upstream's internal-use
-        ``create(COSBase, PDResources, boolean)`` overload — set when
-        the call is already resolving a ``DefaultGray`` /
-        ``DefaultRGB`` / ``DefaultCMYK`` mapping. In pypdfbox the
-        actual default-color-space lookup happens inside
-        :meth:`PDResources.get_color_space`, so this flag is
-        propagated through recursive ``create()`` calls (e.g. when
-        unwrapping a PDFBOX-4833 dictionary) but does not itself
-        trigger a default lookup here.
+        ``was_default`` is ignored and deprecated, as in upstream's
+        ``create(COSBase, PDResources, boolean)`` overload since
+        PDFBOX-6421: a default color space that refers back to a device
+        color space is detected with
+        :meth:`PDResources.is_creating_color_space`.
 
         A ``COSDictionary`` whose ``/ColorSpace`` entry references a
         valid color-space form is unwrapped (PDFBOX-4833). A
@@ -120,6 +126,7 @@ class PDColorSpace(ABC):
         from .pd_lab import PDLab
         from .pd_pattern import PDPattern
         from .pd_separation import PDSeparation
+        from .pd_special_color_space import nested_color_space_name
 
         if base is None:
             return None
@@ -132,6 +139,22 @@ class PDColorSpace(ABC):
 
         if isinstance(base, COSName):
             cs_name = base.get_name()
+            default_name = _DEFAULT_COLOR_SPACE_NAMES.get(cs_name)
+            if (
+                default_name is not None
+                and resources is not None
+                and resources.has_color_space(default_name)
+                and not resources.is_creating_color_space(default_name)
+            ):
+                default = resources.get_color_space(default_name)
+                # "Any colour space other than a Lab, Indexed, or Pattern
+                # colour space may be used"
+                if isinstance(default, (PDLab, PDIndexed, PDPattern)):
+                    raise OSError(
+                        f"Invalid default colorSpace: {default.get_name()}"
+                    )
+                if default is not None:
+                    return default
             if cs_name in ("DeviceGray", "G"):
                 return PDDeviceGray.INSTANCE
             if cs_name in ("DeviceRGB", "RGB"):
@@ -151,18 +174,18 @@ class PDColorSpace(ABC):
             if not isinstance(head, COSName):
                 return None
             arr_name = head.get_name()
-            if arr_name in ("DeviceGray", "G"):
-                return PDDeviceGray.INSTANCE
-            if arr_name in ("DeviceRGB", "RGB"):
-                return PDDeviceRGB.INSTANCE
-            if arr_name in ("DeviceCMYK", "CMYK"):
-                return PDDeviceCMYK.INSTANCE
+            if arr_name in (
+                "DeviceGray", "G", "DeviceRGB", "RGB", "DeviceCMYK", "CMYK",
+            ):
+                # not allowed in an array, but we sometimes encounter these
+                # regardless
+                return PDColorSpace.create(head, resources)
             if arr_name in ("Indexed", "I"):
-                return PDIndexed(base)
+                return PDIndexed(base, resources)
             if arr_name == "Separation":
-                return PDSeparation(base)
+                return PDSeparation(base, resources)
             if arr_name == "DeviceN":
-                return PDDeviceN(base)
+                return PDDeviceN(base, resources)
             if arr_name == "ICCBased":
                 return PDICCBased(base)
             if arr_name == "CalGray":
@@ -175,8 +198,15 @@ class PDColorSpace(ABC):
                 # [/Pattern <underlying CS>] — uncolored tiling.
                 underlying: PDColorSpace | None = None
                 if base.size() > 1:
+                    if nested_color_space_name(base.get_object(1)) == "Pattern":
+                        raise OSError(
+                            "illegal underlying colour space for Pattern: Pattern"
+                        )
+                    # pass a reference if possible to profit from caching
                     underlying = PDColorSpace.create(
-                        base.get_object(1), resources
+                        base.get(1),
+                        resources,
+                        _seen_color_space_dicts=_seen_color_space_dicts,
                     )
                 return PDPattern(underlying, resources=resources)
 
@@ -203,7 +233,7 @@ class PDColorSpace(ABC):
                     "Recursion in colorspace: /ColorSpace points to itself"
                 )
             return PDColorSpace.create(
-                inner, resources, was_default, _seen_color_space_dicts
+                inner, resources, _seen_color_space_dicts=_seen_color_space_dicts
             )
         return None
 

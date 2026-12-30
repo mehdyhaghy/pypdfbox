@@ -12,6 +12,7 @@ explicitly skipped here; the small set whose fixtures live under
 ported in full.
 """
 
+import io
 import pathlib
 import zlib
 
@@ -21,7 +22,15 @@ from pypdfbox.cos.cos_object_key import COSObjectKey
 from pypdfbox.loader import Loader
 from pypdfbox.pdfparser import cos_parser as cos_parser_module
 from pypdfbox.pdfparser import pdf_parser as pdf_parser_module
+from pypdfbox.pdfwriter.compress import CompressParameters
+from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
+from pypdfbox.pdmodel.encryption.standard_protection_policy import StandardProtectionPolicy
+from pypdfbox.pdmodel.font.pd_type1_font import PDType1Font
+from pypdfbox.pdmodel.font.standard14_fonts import Standard14Fonts
 from pypdfbox.pdmodel.pd_document import PDDocument
+from pypdfbox.pdmodel.pd_page import PDPage
+from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
+from pypdfbox.text.pdf_text_stripper import PDFTextStripper
 
 _FIXTURES = pathlib.Path(__file__).parent.parent.parent / "fixtures" / "pdfparser"
 
@@ -257,3 +266,103 @@ def test_broken_prev_chain(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     with PDDocument.load(_create_broken_prev_chain_pdf(1000, 100000)) as doc:
         assert doc.get_number_of_pages() == 0
     assert searches == {"tables": 1, "streams": 1}
+
+
+def _create_encrypted_pdf(
+    key_length: int, with_info: bool, compression: CompressParameters
+) -> bytes:
+    with PDDocument() as doc:
+        if with_info:
+            doc.get_document_information().set_title("Secret title")
+        page = PDPage()
+        doc.add_page(page)
+        with PDPageContentStream(doc, page) as cs:
+            cs.begin_text()
+            cs.set_font(PDType1Font(Standard14Fonts.FontName.HELVETICA), 12)
+            cs.new_line_at_offset(100, 700)
+            cs.show_text("Secret text")
+            cs.end_text()
+        policy = StandardProtectionPolicy("owner", "user", AccessPermission())
+        policy.set_encryption_key_length(key_length)
+        doc.protect(policy)
+        out = io.BytesIO()
+        doc.save(out, compression)
+        return out.getvalue()
+
+
+@pytest.mark.parametrize("password", ["user", "owner"])
+@pytest.mark.parametrize("with_info", [False, True], ids=["no-info", "info"])
+@pytest.mark.parametrize("key_length", [128, 256])
+def test_rebuild_trailer_of_encrypted_document(
+    key_length: int, with_info: bool, password: str
+) -> None:
+    """PDFBOX-6396: an encrypted document whose startxref is missing is still
+    decrypted after the trailer was rebuilt, also without the optional /Info."""
+    pdf = _create_encrypted_pdf(key_length, with_info, CompressParameters.NO_COMPRESSION)
+    assert b"trailer" in pdf
+    assert (b"/Info" in pdf) is with_info
+    broken = pdf.replace(b"startxref", b"startxxef")
+    with PDDocument.load(broken, password) as doc:
+        assert doc.is_encrypted()
+        assert PDFTextStripper().get_text(doc).strip() == "Secret text"
+        if with_info:
+            assert doc.get_document_information().get_title() == "Secret title"
+
+
+@pytest.mark.parametrize("key_length", [128, 256])
+def test_rebuild_trailer_of_encrypted_document_with_xref_stream(key_length: int) -> None:
+    """PDFBOX-6396: the trailer is rebuilt from the xref stream dictionary."""
+    pdf = _create_encrypted_pdf(key_length, True, CompressParameters.DEFAULT_COMPRESSION)
+    assert b"/XRef" in pdf
+    assert b"trailer" not in pdf
+    broken = pdf.replace(b"startxref", b"startxxef")
+    with PDDocument.load(broken, "user") as doc:
+        assert doc.is_encrypted()
+        assert PDFTextStripper().get_text(doc).strip() == "Secret text"
+        assert doc.get_document_information().get_title() == "Secret title"
+
+
+def _create_prev_loop_pdf() -> bytes:
+    """A PDF with an incremental update which replaces the catalog, the pages,
+    the page and its content with objects of generation 1. The /Prev entry of
+    the first trailer points to the second xref table, so that the two
+    revisions point to each other."""
+    placeholder = b"PREV------"
+    pdf = bytearray(b"%PDF-1.4\n")
+    xref_offsets = [0, 0]
+    for generation, text in enumerate((b"Old text", b"New text")):
+        g = generation
+        content = b"BT /F1 12 Tf 100 700 Td (%b) Tj ET" % text
+        bodies = [
+            b"<< /Type /Catalog /Pages 2 %d R >>" % g,
+            b"<< /Type /Pages /Kids [3 %d R] /Count 1 >>" % g,
+            b"<< /Type /Page /Parent 2 %d R /MediaBox [0 0 612 792] /Contents 4 %d R"
+            b" /Resources << /Font << /F1 5 0 R >> >> >>" % (g, g),
+            b"<< /Length %d >>\nstream\n%b\nendstream" % (len(content), content),
+        ]
+        if generation == 0:
+            bodies.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+        offsets = []
+        for number, body in enumerate(bodies, 1):
+            offsets.append(len(pdf))
+            pdf += b"%d %d obj\n%b\nendobj\n" % (number, g, body)
+        xref_offsets[generation] = len(pdf)
+        pdf += b"xref\n0 6\n0000000000 65535 f\r\n" if generation == 0 else b"xref\n1 4\n"
+        for offset in offsets:
+            pdf += b"%010d %05d n\r\n" % (offset, g)
+        prev = placeholder if generation == 0 else b"%d" % xref_offsets[0]
+        pdf += b"trailer\n<< /Size 6 /Root 1 %d R /Prev %b >>\nstartxref\n%d\n%%%%EOF\n" % (
+            g,
+            prev,
+            xref_offsets[generation],
+        )
+    # leading zeros keep the offsets of the second revision unchanged
+    return bytes(pdf).replace(placeholder, b"%010d" % xref_offsets[1])
+
+
+@pytest.mark.parametrize("startxref", [b"startxref", b"startxxef"], ids=["loop", "lost"])
+def test_rebuild_trailer_uses_newest_trailer_without_info(startxref: bytes) -> None:
+    pdf = _create_prev_loop_pdf().replace(b"startxref", startxref)
+    assert b"/Info" not in pdf
+    with PDDocument.load(pdf) as doc:
+        assert PDFTextStripper().get_text(doc).strip() == "New text"

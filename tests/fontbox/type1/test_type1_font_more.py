@@ -11,7 +11,11 @@ without depending on a binary fixture.
 
 from typing import Any
 
+import pytest
+from fontTools.misc.psCharStrings import T1CharString
+
 from pypdfbox.fontbox.type1.type1_font import Type1Font
+from pypdfbox.fontbox.type1.type1_font_util import Type1FontUtil
 
 
 class _FakeT1:
@@ -217,3 +221,55 @@ def test_str_does_not_raise_when_empty() -> None:
     s = str(Type1Font())
     assert "fontName=" in s
     assert "encoding=" in s
+
+
+# ---------- seac components (PDFBOX-6377) ----------
+
+
+def _seac_font(**programs: list[Any]) -> Type1Font:
+    square = [0, 500, "hsbw", 10, 10, "rmoveto", 5, 0, "rlineto", "endchar"]
+    glyphs = {"A": square, "B": square, "acute": square, **programs}
+    return _make_font(
+        charstrings={
+            name: T1CharString(program=list(program), subrs=[])
+            for name, program in glyphs.items()
+        }
+    )
+
+
+def _seac(base: int, accent: int) -> list[Any]:
+    return [0, 500, "hsbw", 0, 200, 300, base, accent, "seac"]
+
+
+def test_get_path_skips_nested_seac_component() -> None:
+    accent = [("moveto", 210.0, 310.0), ("lineto", 215.0, 310.0)]
+    base = [("moveto", 10.0, 10.0), ("lineto", 15.0, 10.0)]
+    # regular accented glyph
+    assert _seac_font(Aacute=_seac(65, 194)).get_path("Aacute") == base + accent
+    # the base is an accented glyph itself
+    nested = _seac_font(Aacute=_seac(65, 194), A=_seac(66, 194))
+    assert nested.get_path("Aacute") == accent
+    # the glyph is its own base
+    assert _seac_font(A=_seac(65, 194)).get_path("A") == accent
+
+
+def test_from_bytes_rejects_negative_charstring_length() -> None:
+    # PDFBOX-6416: the RD procedure reads a string of the declared length.
+    header = (
+        b"%!PS-AdobeFont-1.0: T\n11 dict begin\n/FontName /T def\n"
+        b"/FontType 1 def\ncurrentdict end\ncurrentfile eexec\n"
+    )
+    private = (
+        b"dup /Private 3 dict dup begin\n"
+        b"/RD {string currentfile exch readstring pop} executeonly def\n"
+        b"/ND {noaccess def} executeonly def\n"
+        b"2 index /CharStrings 1 dict dup begin\n"
+        b"/A -1 RD  ND\n"
+        b"end\nend\nreadonly put\nnoaccess put\n"
+        b"dup/FontName get exch definefont pop\n"
+        b"mark currentfile closefile\n"
+    )
+    cipher = Type1FontUtil.eexec_encrypt(private)
+    data = header + cipher + b"\n" + (b"0" * 64 + b"\n") * 8 + b"cleartomark\n"
+    with pytest.raises(OSError, match="Negative charstring length -1"):
+        Type1Font.from_bytes(data)

@@ -7,6 +7,8 @@ import pytest
 from pypdfbox.io import RandomAccessReadBuffer
 from pypdfbox.pdfparser import PDFParseError
 from pypdfbox.pdfparser.pdf_stream_parser import Operator, PDFStreamParser
+from pypdfbox.pdmodel import PDDocument, PDPage
+from pypdfbox.pdmodel.pd_page_content_stream import AppendMode, PDPageContentStream
 
 
 def _parse(s: str) -> list[object]:
@@ -107,3 +109,18 @@ def test_nested_bi() -> None:
         _parse("BI/IB/IB BI/ BI")
     msg = str(excinfo.value)
     assert "Nested 'BI'" in msg
+
+
+def test_pdfbox_6412() -> None:
+    """EI at the end of a partial content stream."""
+    with PDDocument() as doc:
+        page = PDPage()
+        with PDPageContentStream(doc, page) as content:
+            content.append_raw_commands("BI\n/W 90 /H 20 /BPC 1 /CS /G ID\n12345EI")
+        PDPageContentStream(doc, page, AppendMode.APPEND, False).close()
+        tokens = PDFStreamParser(page.get_contents_for_stream_parsing()).parse()
+        assert len(tokens) == 1
+        operator = tokens[0]
+        assert isinstance(operator, Operator)
+        assert operator.get_image_parameters().size() == 4
+        assert operator.get_image_data() == b"12345"

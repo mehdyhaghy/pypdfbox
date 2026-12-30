@@ -5,11 +5,14 @@ lazy PEM/DER decode paths — without touching the security handler.
 """
 
 import datetime
+import io
+from pathlib import Path
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
 from pypdfbox.pdmodel.encryption import PublicKeyDecryptionMaterial
@@ -129,3 +132,39 @@ def test_private_key_lazy_der_decode_with_password() -> None:
     decoded = material.get_private_key()
     assert decoded is not None
     assert decoded.private_numbers().d == key.private_numbers().d  # type: ignore[union-attr]
+
+
+def _key_store(ca_name: bytes | None = None, with_key: bool = True) -> bytes:
+    key, certificate = _build_self_signed()
+    ca = pkcs12.PKCS12Certificate(certificate, ca_name)
+    return pkcs12.serialize_key_and_certificates(
+        name=b"signing",
+        key=key if with_key else None,
+        cert=certificate if with_key else None,
+        cas=[ca],
+        encryption_algorithm=serialization.BestAvailableEncryption(b"pw"),
+    )
+
+
+def test_from_key_store_accepts_bytes_path_and_stream(tmp_path: Path) -> None:
+    data = _key_store()
+    path = tmp_path / "store.p12"
+    path.write_bytes(data)
+    stream = io.BytesIO(data)
+    for source in (data, path, stream):
+        material = PublicKeyDecryptionMaterial.from_key_store(source, "signing", "pw")
+        assert material.get_certificate() is not None
+        assert material.get_private_key() is not None
+        assert material.get_password() == b"pw"
+        assert material.get_alias() == "signing"
+    assert stream.closed
+
+
+def test_from_key_store_errors() -> None:
+    data = _key_store(b"other")
+    with pytest.raises(OSError, match="can't be read"):
+        PublicKeyDecryptionMaterial.from_key_store(data, None, "wrong")
+    with pytest.raises(OSError, match="no private key for the alias"):
+        PublicKeyDecryptionMaterial.from_key_store(data, "Other", "pw")
+    with pytest.raises(OSError, match="no entry with a private key"):
+        PublicKeyDecryptionMaterial.from_key_store(_key_store(with_key=False), None, "pw")

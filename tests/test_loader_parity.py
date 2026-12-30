@@ -5,6 +5,8 @@ import pytest
 
 from pypdfbox import Loader
 from pypdfbox.cos import COSDictionary, COSDocument
+from pypdfbox.io import RandomAccessReadBufferedFile
+from pypdfbox.pdfparser.fdf_parser import FDFParser
 from pypdfbox.pdmodel.fdf import FDFDocument
 
 
@@ -206,6 +208,26 @@ def test_load_fdf_delegates_to_fdf_document_loader() -> None:
         assert loaded.get_catalog().get_fdf().get_file_path() == "source.pdf"
     finally:
         loaded.close()
+
+
+@pytest.mark.parametrize("error", [RuntimeError, OSError])
+def test_load_fdf_from_path_closes_file_on_any_exception(
+    error: type[Exception], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PDFBOX-6357
+    path = tmp_path / "x.fdf"
+    path.write_bytes(b"%FDF-1.2\n%%EOF\n")
+    sources: list[RandomAccessReadBufferedFile] = []
+
+    def boom(self: FDFParser) -> None:
+        sources.append(self._src)
+        raise error("failed")
+
+    monkeypatch.setattr(FDFParser, "parse", boom)
+    with pytest.raises(error, match="failed"):
+        Loader.load_fdf(path)
+    (source,) = sources
+    assert source.is_closed()
 
 
 def test_load_fdf_round_trip() -> None:

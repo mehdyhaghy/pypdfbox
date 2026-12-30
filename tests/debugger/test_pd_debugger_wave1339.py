@@ -572,6 +572,9 @@ class _SaveRaisingDoc:
     def set_all_security_to_be_removed(self, value: bool) -> None:
         self.security_removed = value
 
+    def is_encrypted(self) -> bool:
+        return False
+
     def save(self, *_args: Any, **_kwargs: Any) -> None:
         raise OSError("permission denied")
 

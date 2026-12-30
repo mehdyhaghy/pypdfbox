@@ -127,6 +127,9 @@ def test_do_it_swallows_attribute_error_when_xref_table_missing(
         _cos = _NoXrefCos()
         saved_to: Path | None = None
 
+        def is_encrypted(self) -> bool:
+            return False
+
         def set_all_security_to_be_removed(self, value: bool) -> None:
             self._security = value
 

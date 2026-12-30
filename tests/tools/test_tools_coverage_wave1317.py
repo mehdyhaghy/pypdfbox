@@ -174,14 +174,14 @@ def test_decrypt_tool_default_outfile_overwrites_input(tmp_path: Path) -> None:
 
 
 def test_decrypt_tool_keystore_and_alias_attrs_recorded(tmp_path: Path) -> None:
-    """``-keyStore`` / ``-alias`` populate the runner attributes even if
-    the cert-decrypt path itself isn't wired."""
+    """``-keyStore`` / ``-alias`` are accepted for an unencrypted
+    document, whose key store is never read."""
     # We construct the runner directly so we don't trip the missing-file
     # OSError in decrypt_pdf — the goal is to cover the attribute
     # assignments in ``main()``.
     src = _build_blank_pdf(tmp_path / "p.pdf")
-    # Construct via main with all four flags; the underlying decrypt
-    # call will succeed because the input is plain (no /Encrypt).
+    # The input is plain (no /Encrypt), which upstream reports with exit
+    # code 1.
     rc = decrypt_tool.Decrypt.main([
         "-i", str(src),
         "-o", str(tmp_path / "out.pdf"),
@@ -189,7 +189,8 @@ def test_decrypt_tool_keystore_and_alias_attrs_recorded(tmp_path: Path) -> None:
         "-alias", "client",
         "-password", "",
     ])
-    assert rc == 0
+    assert rc == 1
+    assert not (tmp_path / "out.pdf").exists()
 
 
 # --------------------------------------------------------------------------

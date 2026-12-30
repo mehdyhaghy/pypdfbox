@@ -361,8 +361,9 @@ def test_get_color_space_uses_default_device_override() -> None:
     res.put(COSName.get_pdf_name("ColorSpace"), COSName.get_pdf_name("DefaultRGB"), cal_rgb)
 
     assert isinstance(res.get_color_space(COSName.get_pdf_name("DeviceRGB")), PDCalRGB)
-    assert res.get_color_space(COSName.get_pdf_name("DeviceRGB"), was_default=True) is (
-        PDDeviceRGB.INSTANCE
+    # the deprecated flag is ignored since PDFBOX-6421
+    assert isinstance(
+        res.get_color_space(COSName.get_pdf_name("DeviceRGB"), was_default=True), PDCalRGB
     )
 
 

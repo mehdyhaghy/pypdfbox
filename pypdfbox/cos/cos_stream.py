@@ -1,7 +1,7 @@
 import io
 import logging
 from collections.abc import Iterable, Sequence
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from pypdfbox.io import ScratchFile, ScratchFileBuffer
 
@@ -11,6 +11,9 @@ from .cos_dictionary import COSDictionary
 from .cos_integer import COSInteger
 from .cos_name import COSName
 from .i_cos_visitor import ICOSVisitor
+
+if TYPE_CHECKING:
+    from pypdfbox.filter.filter import Filter
 
 _LOG = logging.getLogger(__name__)
 
@@ -591,7 +594,7 @@ class COSStream(COSDictionary):
         self._is_writing = True
         return _EncodingOutputStream(self, names)
 
-    def create_view(self) -> Any:
+    def create_view(self, filter_list: Sequence[Filter] | None = None) -> Any:
         """Return a ``RandomAccessRead`` over the **decoded** stream body.
 
         Mirrors upstream ``COSStream.createView()`` (line 181 of
@@ -602,6 +605,9 @@ class COSStream(COSDictionary):
         and length-queryable, suitable for image XObjects and embedded
         fonts that need random access to the decoded payload.
 
+        ``filter_list`` replaces the filters of this stream, e.g. to decode
+        with the first ones only (upstream ``createView(List<Filter>)``).
+
         Raises ``OSError`` if the stream has no body — matches the
         ``createRawInputStream`` precondition that upstream enforces
         through ``createView`` when no filters are present."""
@@ -610,6 +616,15 @@ class COSStream(COSDictionary):
 
         if self._buffer is None:
             raise OSError("stream has no data")
+        if filter_list is not None:
+            self.ensure_decrypted()
+            raw: BinaryIO = self.create_raw_input_stream()
+            if filter_list:
+                from pypdfbox.filter.filter import Filter
+
+                raw = Filter.decode_chain(raw, filter_list, self)
+            with raw:
+                return RandomAccessReadBuffer(raw.read())
         # Encryption-aware path: reuse ``create_input_stream`` so the
         # security-handler cipher pass runs exactly once before any
         # filter chain is applied. This also lets ``create_view`` honour
@@ -722,7 +737,8 @@ class COSStream(COSDictionary):
         Mirrors upstream ``COSStream.getFilterList()`` exactly:
 
         * a single ``COSName`` → a one-element list;
-        * a ``COSArray`` → each element must be a ``COSName``; a non-name
+        * a ``COSArray`` → each element must be a ``COSName`` or a
+          reference to one; a non-name
           element raises ``OSError`` ("Forbidden type in filter array: ...",
           upstream ``IOException``);
         * any other value (a non-name scalar such as ``COSString`` /
@@ -735,7 +751,8 @@ class COSStream(COSDictionary):
             return [f]
         if isinstance(f, COSArray):
             out: list[COSName] = []
-            for entry in f:
+            for i in range(f.size()):
+                entry = f.get_object(i)
                 if isinstance(entry, COSName):
                     out.append(entry)
                 else:

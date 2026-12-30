@@ -496,3 +496,12 @@ def test_parse_width_zero_for_non_numeric_first_operand() -> None:
     on ``float()``."""
     _, proc = _font_and_proc(b"")
     assert proc.parse_width(b"d0", [b"notanumber"]) == 0.0
+
+
+@pytest.mark.parametrize(
+    "body", [b"d0\n", b"null 0 d0\n", b"d1\n"], ids=["d0_empty", "d0_null", "d1_empty"]
+)
+def test_get_width_without_a_width_operand(body: bytes) -> None:
+    # PDFBOX-6433: upstream throws an IOException, get_width() returns 0
+    _font, proc = _font_and_proc(body)
+    assert proc.get_width() == 0.0

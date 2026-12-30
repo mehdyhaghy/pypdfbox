@@ -18,7 +18,8 @@ from pypdfbox.pdmodel.interactive.annotation import (
     PDAnnotationCircle,
     PDAnnotationLink,
     PDAnnotationPrinterMark,
-    PDAnnotationRedact,
+    PDAnnotationProjection,
+    PDAnnotationRedaction,
     PDAnnotationSquare,
     PDAnnotationText,
     PDAnnotationTrapNet,
@@ -91,7 +92,8 @@ def test_create_unknown_for_missing_subtype() -> None:
 @pytest.mark.parametrize(
     ("subtype", "expected_cls"),
     [
-        ("Redact", PDAnnotationRedact),
+        ("Redact", PDAnnotationRedaction),
+        ("Projection", PDAnnotationProjection),
         ("3D", PDAnnotation3D),
         ("Watermark", PDAnnotationWatermark),
         ("PrinterMark", PDAnnotationPrinterMark),

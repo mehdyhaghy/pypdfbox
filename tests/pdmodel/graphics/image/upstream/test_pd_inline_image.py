@@ -21,6 +21,8 @@ Ported here are the malformed-``/D`` defensive accessor
 ``testInlineImage`` and stencil-image / image-dimension parity
 assertions exercisable today.
 """
+import io
+
 import pytest
 
 from pypdfbox.cos import (
@@ -29,6 +31,7 @@ from pypdfbox.cos import (
     COSInteger,
     COSName,
 )
+from pypdfbox.filter import FilterFactory
 from pypdfbox.pdmodel.graphics.image import PDInlineImage
 
 
@@ -205,3 +208,92 @@ def test_inline_image_create_color_space_resolves_short_name() -> None:
     img = PDInlineImage(COSDictionary(), b"", None)
     cs = img.create_color_space(COSName.get_pdf_name("RGB"))
     assert cs is PDDeviceRGB.INSTANCE
+
+
+# ---------- limited decoding (PDFBOX-6409) ----------
+
+
+def _encode(data: bytes, filter_name: str) -> bytes:
+    out = io.BytesIO()
+    FilterFactory.INSTANCE.get_filter(filter_name).encode(
+        io.BytesIO(data), out, COSDictionary()
+    )
+    return out.getvalue()
+
+
+def _create_image(
+    width: int, height: int, color_space: str, data: bytes, *filters: str
+) -> PDInlineImage:
+    dictionary = COSDictionary()
+    dictionary.set_int("W", width)
+    dictionary.set_int("H", height)
+    dictionary.set_int("BPC", 8)
+    dictionary.set_item("CS", COSName.get_pdf_name(color_space))
+    filter_array = COSArray()
+    for name in filters:
+        filter_array.add(COSName.get_pdf_name(name))
+    dictionary.set_item("F", filter_array)
+    return PDInlineImage(dictionary, data, None)
+
+
+_SAMPLES = bytes(i * 13 & 0xFF for i in range(16))
+_CHAIN = ("ASCII85Decode", "ASCIIHexDecode", "FlateDecode")
+
+
+def _encode_with_filter_chain(samples: bytes) -> bytes:
+    for name in reversed(_CHAIN):
+        samples = _encode(samples, name)
+    return samples
+
+
+def test_decodes_filter_chain() -> None:
+    image = _create_image(
+        4, 4, "DeviceGray", _encode_with_filter_chain(_SAMPLES), *_CHAIN
+    )
+    assert image.get_data() == _SAMPLES
+    with image.create_input_stream() as stream:
+        assert stream.read() == _SAMPLES
+
+
+def test_create_input_stream_stops_at_filter() -> None:
+    encoded = _encode_with_filter_chain(_SAMPLES)
+    image = _create_image(4, 4, "DeviceGray", encoded, *_CHAIN)
+    with image.create_input_stream(["FlateDecode"]) as stream:
+        assert stream.read() == _encode(_SAMPLES, "FlateDecode")
+    with image.create_input_stream(["ASCII85Decode"]) as stream:
+        assert stream.read() == encoded
+
+
+def test_skips_image_decoding_into_too_much_data() -> None:
+    # 1 MB of zeros compresses to about 1 KB, the image needs 1 byte
+    data = _encode(bytes(1024 * 1024), "FlateDecode")
+    image = _create_image(1, 1, "DeviceGray", data, "FlateDecode")
+    assert image.is_empty()
+    assert len(image.get_data()) == 0
+
+
+def test_create_input_stream_skips_decoding_into_too_much_data() -> None:
+    data = _encode(bytes(1024 * 1024), "FlateDecode")
+    image = _create_image(1, 1, "DeviceGray", data, "FlateDecode", "DCTDecode")
+    with image.create_input_stream(["DCTDecode"]) as stream:
+        assert stream.read() == b""
+
+
+def test_decodes_data_up_to_four_times_the_image_length() -> None:
+    # a 64 x 64 gray image needs 4 KB
+    samples = bytes(i * 7 & 0xFF for i in range(4 * 64 * 64))
+    data = _encode(samples, "FlateDecode")
+    image = _create_image(64, 64, "DeviceGray", data, "FlateDecode")
+    assert image.get_data() == samples
+
+    # the intermediate hex data is twice as long as the image data
+    gray = samples[: 64 * 64]
+    data = _encode(_encode(gray, "ASCIIHexDecode"), "FlateDecode")
+    image = _create_image(64, 64, "DeviceGray", data, "FlateDecode", "ASCIIHexDecode")
+    assert image.get_data() == gray
+
+
+def test_decodes_short_data_of_image_with_large_dimensions() -> None:
+    data = _encode(b"\x01\x02\x03", "FlateDecode")
+    image = _create_image(30000, 30000, "DeviceRGB", data, "FlateDecode")
+    assert image.get_data() == b"\x01\x02\x03"

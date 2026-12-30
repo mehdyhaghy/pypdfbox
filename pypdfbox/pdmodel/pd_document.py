@@ -42,6 +42,7 @@ _RESOURCE_CACHE_UNSET = object()
 # (mirrors ``StandardSecurityHandler.FILTER``; kept as a literal here to avoid a
 # module-load circular import and to stay stable under decrypt-path test doubles).
 _STANDARD_SECURITY_FILTER = "Standard"
+_PUBLIC_KEY_SECURITY_FILTER = "Adobe.PubSec"
 
 
 # Source-type alias for ``PDDocument.load`` — same shape as ``Loader.load_pdf``.
@@ -262,21 +263,29 @@ class PDDocument:
         cls,
         source: PDDocumentSource,
         password: str | bytes | None = None,
+        *,
+        key_store: BinaryIO | bytes | bytearray | str | os.PathLike[str] | None = None,
+        alias: str | None = None,
     ) -> PDDocument:
         """Convenience classmethod — forwards to ``Loader.load_pdf`` and
         wraps the result in a ``PDDocument``. Matches PRD §7's example
         usage ``with PDDocument.load(path) as doc: …``.
 
         When ``password`` is supplied the document is auto-decrypted on
-        load (mirrors ``PDDocument.load(File, String)`` upstream)."""
+        load (mirrors ``PDDocument.load(File, String)`` upstream).
+        ``key_store`` and ``alias`` open a document encrypted with a
+        certificate, see :meth:`Loader.load_pdf`."""
         # Local import to avoid a circular import at module load time.
         from pypdfbox.loader import Loader
 
-        cos_doc = (
-            Loader.load_pdf(source)
-            if password is None
-            else Loader.load_pdf(source, password)
-        )
+        if key_store is not None:
+            cos_doc = Loader.load_pdf(
+                source, password, key_store=key_store, alias=alias
+            )
+        elif password is None:
+            cos_doc = Loader.load_pdf(source)
+        else:
+            cos_doc = Loader.load_pdf(source, password)
         return cls(cos_doc)
 
     # ---------- COS surface ----------
@@ -666,6 +675,7 @@ class PDDocument:
         ok = False
         try:
             with COSWriter(sink, incremental=True, incremental_input=source) as writer:
+                writer._document_id_seed = self._document_id_seed
                 writer.write(self._document)
             ok = True
         finally:
@@ -769,20 +779,18 @@ class PDDocument:
             buf,
             incremental=True,
             incremental_input=source,
-            allow_signing_placeholders=True,
         ) as writer:
+            writer.set_signature_dictionary(sig_dict)
+            writer._document_id_seed = self._document_id_seed
             writer.write(self._document)
         rendered = bytearray(buf.getvalue())
 
-        # Locate the /Contents placeholder. The signature dict is the only
-        # one carrying a contiguous run of N hex zeros enclosed in `<…>`,
-        # so we can scan for that exact pattern. Search from the END so a
-        # source document that already contains a similar literal (e.g. an
-        # XMP packet padding) doesn't mislead us — the dirty signature dict
-        # is appended after the source bytes, so it's the last hit.
+        # The writer recorded where it put the placeholders of the added
+        # signature dictionary; other signature dictionaries may have the same
+        # placeholder.
         zero_run = b"<" + b"0" * contents_hex_len + b">"
-        idx = rendered.rfind(zero_run)
-        if idx < 0:
+        idx = writer._signature_offset
+        if not rendered.startswith(zero_run, idx):
             raise RuntimeError(
                 "signature splice failed: /Contents placeholder not found "
                 "in writer output (writer may have collapsed the COSString)"
@@ -811,12 +819,8 @@ class PDDocument:
         len2 = len(rendered) - start2
         byte_range = [start1, len1, start2, len2]
 
-        # Splice the real ByteRange into the placeholder. Find the first
-        # `/ByteRange` token after the source's original /ByteRange (if any
-        # — the source might also have a signed dict with its own range).
-        # Strategy: find the literal bytes corresponding to the placeholder
-        # array and replace them with a same-width formatted array (we pad
-        # with trailing spaces so total width matches).
+        # Splice the real ByteRange into the placeholder array, padded with
+        # trailing spaces so that the total width matches.
         sentinel_text = (
             b"[0 "
             + str(sentinel).encode("ascii")
@@ -826,12 +830,9 @@ class PDDocument:
             + str(sentinel).encode("ascii")
             + b"]"
         )
-        sentinel_idx = rendered.rfind(sentinel_text)
-        if sentinel_idx < 0:
-            br_pos = rendered.rfind(b"/ByteRange")
-            preview = (
-                bytes(rendered[br_pos : br_pos + 200]) if br_pos >= 0 else b"<none>"
-            )
+        sentinel_idx = writer._byte_range_offset
+        if not rendered.startswith(sentinel_text, sentinel_idx):
+            preview = bytes(rendered[sentinel_idx : sentinel_idx + 200])
             raise RuntimeError(
                 "signature splice failed: /ByteRange placeholder not found "
                 f"in writer output. /ByteRange context: {preview!r}"
@@ -1027,9 +1028,10 @@ class PDDocument:
 
         This is *not* the trailer's actual ``/ID`` value — read that via
         ``get_document().get_document_id()`` (returns the
-        ``COSArray`` of two byte strings). The seed is consumed by
-        :class:`COSWriter` at full-save time to produce a deterministic
-        ``/ID`` when set."""
+        ``COSArray`` of two byte strings). The seed is used by
+        :class:`COSWriter` instead of the current time when it creates a new
+        ``/ID`` value: on a full save of a document without ``/ID``, and for
+        the second value on an incremental save."""
         return self._document_id_seed
 
     def set_document_id(self, doc_id: int | None) -> None:
@@ -1067,7 +1069,7 @@ class PDDocument:
         ``PDEncryption`` to the document. ``Loader.load_pdf`` passes the
         parser's instance here, so the key is not derived a second time; the
         handler is used only when it wraps this document's /Encrypt
-        dictionary under the Standard /Filter."""
+        dictionary."""
         from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
         from pypdfbox.pdmodel.encryption.standard_security_handler import (
             StandardSecurityHandler,
@@ -1101,6 +1103,15 @@ class PDDocument:
         # (``StandardSecurityHandler.FILTER``); compare on the name so the check
         # is independent of the handler-class binding instantiated below.
         filter_name = encryption.get_filter()
+        if filter_name == _PUBLIC_KEY_SECURITY_FILTER:
+            if prepared_handler is not None:
+                # Prepared by the parser with the key store.
+                self._apply_decryption(encryption, prepared_handler)
+                return
+            raise OSError(
+                "Provided decryption material is not compatible with the document - "
+                "did you pass a null keyStore?"
+            )
         if filter_name != _STANDARD_SECURITY_FILTER:
             raise OSError(f"No security handler for filter {filter_name}")
 
@@ -1189,7 +1200,10 @@ class PDDocument:
             if offset is not None and offset < 0
         }
         encrypt_dict = self._document.get_encryption_dictionary()
-        for cos_obj in self._document.get_objects():
+        # After a full trailer rebuild the parser already deciphers what it
+        # reads; the loaded objects must not be deciphered twice.
+        already_decrypting = self._document._object_security_handler is not None
+        for cos_obj in () if already_decrypting else self._document.get_objects():
             if not cos_obj.is_dereferenced():
                 continue
             key = _COSObjectKey(
@@ -1228,11 +1242,18 @@ class PDDocument:
         implies ``setAllSecurityToBeRemoved(false)`` (matches upstream's
         guard, which warns and resets the flag rather than failing the
         call)."""
+        from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
         from pypdfbox.pdmodel.encryption.public_key_protection_policy import (
             PublicKeyProtectionPolicy,
         )
+        from pypdfbox.pdmodel.encryption.public_key_security_handler import (
+            PublicKeySecurityHandler,
+        )
         from pypdfbox.pdmodel.encryption.standard_protection_policy import (
             StandardProtectionPolicy,
+        )
+        from pypdfbox.pdmodel.encryption.standard_security_handler import (
+            StandardSecurityHandler,
         )
 
         if not isinstance(
@@ -1253,6 +1274,13 @@ class PDDocument:
             )
             self._all_security_to_be_removed = False
 
+        if not self.is_encrypted():
+            self._encryption = PDEncryption()
+        self.get_encryption().set_security_handler(
+            StandardSecurityHandler(protection_policy)
+            if isinstance(protection_policy, StandardProtectionPolicy)
+            else PublicKeySecurityHandler(protection_policy)
+        )
         self._protection_policy = protection_policy
 
     def get_current_access_permission(self) -> Any:
@@ -1933,7 +1961,10 @@ class PDDocument:
         if self._document.get_source() is None:
             raise RuntimeError("document was not loaded from a file or a stream")
         if self._pending_signature is None:
-            raise RuntimeError("document does not contain signature fields")
+            raise RuntimeError(
+                "add_signature() must be called before "
+                "save_incremental_for_external_signing()"
+            )
         signed_bytes, contents_span, byte_range = (
             self._render_incremental_with_placeholder()
         )

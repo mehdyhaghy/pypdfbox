@@ -92,6 +92,7 @@ def _bare_renderer(gs: _GState | None = None) -> PDFRenderer:
     r._subpaths = []
     r._image = None
     r._draw = None
+    r._image_downscaling_optimization_threshold = 0.5
     return r
 
 

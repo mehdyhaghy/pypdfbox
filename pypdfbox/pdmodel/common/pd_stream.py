@@ -235,20 +235,15 @@ class PDStream:
         """``/Filter`` chain as a list. Empty when absent. Mirrors
         upstream ``getFilters() : List<COSName>``.
 
-        Upstream normalises the resolved ``/Filter`` value with no
-        per-entry validation: a single ``COSName`` becomes a one-element
-        list, a ``COSArray`` is returned via ``COSArray.toList()`` *as-is*
-        (so a malformed array element is preserved verbatim, not rejected),
-        and anything else (including a missing entry or a non-name /
-        non-array value such as a ``COSString``) yields an empty list.
-        We mirror that lenient contract exactly rather than raising on a
-        malformed chain — see ``CHANGES.md`` Wave 1529."""
+        A single ``COSName`` becomes a one-element list, a ``COSArray``
+        gives its names (indirect entries are resolved, entries that are
+        not names are left out), and anything else yields an empty list."""
         f = self._stream.get_dictionary_object(_FILTER)
         if isinstance(f, COSName):
             return [f]
         if isinstance(f, COSArray):
-            # toList(): raw, unvalidated entries (matches upstream).
-            return f.to_list()  # type: ignore[return-value]
+            entries = (f.get_object(i) for i in range(f.size()))
+            return [entry for entry in entries if isinstance(entry, COSName)]
         return []
 
     def set_filters(

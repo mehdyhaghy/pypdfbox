@@ -12,6 +12,7 @@ from pypdfbox.pdmodel.pd_document import PDDocument
 
 class ExportXFDF:
     def __init__(self) -> None:
+        self.password: str | None = None
         self.infile: Path | None = None
         self.outfile: Path | None = None
 
@@ -19,7 +20,13 @@ class ExportXFDF:
         if self.infile is None:
             raise OSError("infile is required")
         try:
-            with PDDocument.load(str(self.infile)) as pdf:
+            with PDDocument.load(str(self.infile), self.password or "") as pdf:
+                if not pdf.get_current_access_permission().can_extract_content():
+                    import sys
+                    sys.stderr.write(
+                        "You do not have permission to export the form data\n"
+                    )
+                    return 1
                 form = pdf.get_document_catalog().get_acro_form()
                 if form is None:
                     import sys
@@ -48,10 +55,14 @@ class ExportXFDF:
             prog="exportxfdf",
             description="Exports AcroForm form data to XFDF",
         )
+        parser.add_argument(
+            "-password", default=None, help="the password to decrypt the document",
+        )
         parser.add_argument("-i", "--input", dest="infile", required=True)
         parser.add_argument("-o", "--output", dest="outfile", required=True)
         ns = parser.parse_args(args)
         runner = ExportXFDF()
+        runner.password = ns.password
         runner.infile = Path(ns.infile)
         runner.outfile = Path(ns.outfile)
         return runner.call()

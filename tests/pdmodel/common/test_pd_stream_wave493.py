@@ -67,15 +67,13 @@ def test_decode_parms_drops_unexpected_array_entry_wave493() -> None:
     assert stream.get_decode_parms() == []
 
 
-def test_filter_array_keeps_non_name_entries_wave493() -> None:
-    # Wave 1529: upstream getFilters() returns COSArray.toList() verbatim
-    # — a non-name element is preserved, not rejected (behavioral parity
-    # with Apache PDFBox 3.0.7).
+def test_filter_array_leaves_out_non_name_entries_wave493() -> None:
+    # PDFBOX-6321: only the names of the array are returned.
     bad = COSString("FlateDecode")
     stream = PDStream()
     stream.get_cos_object().set_item(_FILTER, COSArray([bad]))
 
-    assert stream.get_filters() == [bad]
+    assert stream.get_filters() == []
 
 
 def test_filter_non_name_non_array_yields_empty_wave493() -> None:

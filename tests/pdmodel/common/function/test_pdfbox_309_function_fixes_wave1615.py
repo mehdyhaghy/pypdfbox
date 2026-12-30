@@ -2,7 +2,7 @@
 
 PDFBOX-6331: type 4 integer ``not`` is a bitwise complement, ``roll`` reduces
 ``j`` modulo ``n``, and ``eq`` / ``ne`` / ``ge`` / ``gt`` / ``le`` compare in
-double precision (``lt`` stays on float32 upstream).
+double precision.
 PDFBOX-6320: malformed type 4 programs fail with ``OSError``, never a
 low-level Python error.
 PDFBOX-6332: a type 3 function with too many ``/Bounds`` is rejected.
@@ -88,8 +88,7 @@ def test_roll_negative_n_rangecheck() -> None:
         ("16777217 16777216 eq", 0.0),
         ("16777217 16777216 ne", 1.0),
         ("16777217 16777217 eq", 1.0),
-        # Upstream ``lt`` still narrows to float32.
-        ("16777216 16777217 lt", 0.0),
+        ("16777216 16777217 lt", 1.0),
         ("1 2 lt", 1.0),
     ],
 )
@@ -128,7 +127,7 @@ def test_operator_classes_match_engine() -> None:
         (Le(), 2147483647, 2147483646, False),
         (Eq(), 16777217, 16777216, False),
         (Ne(), 16777217, 16777216, True),
-        (Lt(), 16777216, 16777217, False),
+        (Lt(), 16777216, 16777217, True),
     ]:
         ctx = _ctx(a, b)
         op.execute(ctx)

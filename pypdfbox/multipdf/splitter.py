@@ -30,6 +30,7 @@ _RESOURCES: COSName = COSName.get_pdf_name("Resources")
 _B: COSName = COSName.get_pdf_name("B")
 _PARENT: COSName = COSName.get_pdf_name("Parent")
 _POPUP: COSName = COSName.get_pdf_name("Popup")
+_IRT: COSName = COSName.get_pdf_name("IRT")
 _SUBTYPE: COSName = COSName.get_pdf_name("Subtype")
 _DESTS: COSName = COSName.get_pdf_name("Dests")
 _NAMES: COSName = COSName.get_pdf_name("Names")
@@ -907,6 +908,13 @@ class Splitter:
         # annotations themselves
         for annotation in cloned_annotations:
             if isinstance(annotation, PDAnnotationMarkup):
+                in_reply_to = annotation.get_in_reply_to()
+                if isinstance(in_reply_to, COSDictionary):
+                    # "Both annotations shall be on the same page of the
+                    # document." Anything else is not in the map and is removed.
+                    annotation.get_cos_object().set_item(
+                        _IRT, self._annot_dict_map.get(id(in_reply_to))
+                    )
                 annotation_popup = annotation.get_popup()
                 if annotation_popup is not None:
                     popup_dict = annotation_popup.get_cos_object()

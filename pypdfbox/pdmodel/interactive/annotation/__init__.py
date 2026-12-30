@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox._lazy_exports import attach as _attach
 
@@ -17,7 +17,9 @@ if TYPE_CHECKING:
     from .pd_annotation_polyline import PDAnnotationPolyline
     from .pd_annotation_popup import PDAnnotationPopup
     from .pd_annotation_printer_mark import PDAnnotationPrinterMark
-    from .pd_annotation_redact import PDAnnotationRedact
+    from .pd_annotation_projection import PDAnnotationProjection
+    from .pd_annotation_redaction import PDAnnotationRedaction
+    from .pd_annotation_redaction import PDAnnotationRedaction as PDAnnotationRedact
     from .pd_annotation_rubber_stamp import PDAnnotationRubberStamp
     from .pd_annotation_screen import PDAnnotationScreen
     from .pd_annotation_sound import PDAnnotationSound
@@ -53,7 +55,7 @@ if TYPE_CHECKING:
     from .pd_path_info import PDPathInfo
     from .pd_vertices import PDVertices
 
-__getattr__, __dir__ = _attach(
+_lazy_getattr, __dir__ = _attach(
     __name__,
     {
         "AnnotationFilter": ".annotation_filter",
@@ -70,7 +72,8 @@ __getattr__, __dir__ = _attach(
         "PDAnnotationPolyline": ".pd_annotation_polyline",
         "PDAnnotationPopup": ".pd_annotation_popup",
         "PDAnnotationPrinterMark": ".pd_annotation_printer_mark",
-        "PDAnnotationRedact": ".pd_annotation_redact",
+        "PDAnnotationProjection": ".pd_annotation_projection",
+        "PDAnnotationRedaction": ".pd_annotation_redaction",
         "PDAnnotationRubberStamp": ".pd_annotation_rubber_stamp",
         "PDAnnotationScreen": ".pd_annotation_screen",
         "PDAnnotationSound": ".pd_annotation_sound",
@@ -106,6 +109,16 @@ __getattr__, __dir__ = _attach(
     },
 )
 
+
+def __getattr__(name: str) -> Any:
+    if name == "PDAnnotationRedact":
+        # Deprecated name; the module emits the DeprecationWarning.
+        from . import pd_annotation_redact
+
+        return pd_annotation_redact.PDAnnotationRedact
+    return _lazy_getattr(name)
+
+
 __all__ = [
     "AnnotationFilter",
     "PDAnnotation",
@@ -122,7 +135,9 @@ __all__ = [
     "PDAnnotationPolyline",
     "PDAnnotationPopup",
     "PDAnnotationPrinterMark",
+    "PDAnnotationProjection",
     "PDAnnotationRedact",
+    "PDAnnotationRedaction",
     "PDAnnotationRubberStamp",
     "PDAnnotationScreen",
     "PDAnnotationSound",

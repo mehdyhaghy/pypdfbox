@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
+from .glyph_table import GlyphTable
 from .naming_table import NamingTable
 from .true_type_font import TrueTypeFont
 from .ttf_data_stream import (
@@ -221,6 +222,7 @@ class TTFParser:
         if font.has_table("name"):
             font.get_naming()
         self._check_tables(font)
+        GlyphTable.check_last_glyph(font)
         return font
 
     def parse_embedded(

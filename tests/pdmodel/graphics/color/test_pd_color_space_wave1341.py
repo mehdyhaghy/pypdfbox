@@ -16,7 +16,7 @@ Targets the still-uncovered branches in the wave-1332 snapshot:
 
 from typing import Any
 
-from pypdfbox.cos import COSArray, COSName, COSObject
+from pypdfbox.cos import COSArray, COSInteger, COSName, COSObject
 from pypdfbox.pdmodel.graphics.color.pd_color_space import PDColorSpace
 from pypdfbox.pdmodel.graphics.color.pd_device_cmyk import PDDeviceCMYK
 from pypdfbox.pdmodel.graphics.color.pd_device_gray import PDDeviceGray
@@ -48,6 +48,9 @@ class _StubResources:
 
     def get_resource_cache(self) -> _StubCache | None:
         return self._cache
+
+    def has_color_space(self, name: COSName) -> bool:
+        return False
 
 
 def _make_cos_object_name(name: str) -> COSObject:
@@ -189,7 +192,8 @@ def test_create_from_cos_object_caches_array_form() -> None:
     arr = COSArray()
     arr.add(COSName.get_pdf_name("Indexed"))
     arr.add(COSName.get_pdf_name("DeviceGray"))
-    arr.add(palette)  # placeholder — not used by PDIndexed init
+    arr.add(COSInteger.get(11))
+    arr.add(palette)
     cos_obj = COSObject(2, 0, resolved=arr)
     cache = _StubCache()
     resources = _StubResources(cache)

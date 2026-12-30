@@ -849,10 +849,14 @@ class CMapParser:
                 # Array-form bfrange: [<u1> <u2> ...] one entry per code.
                 # Upstream guard is `array.size() >= end - start` (not +1) — match
                 # it verbatim so off-by-one tolerant CMaps parse identically.
-                array: list[bytes] = [bytes(x) for x in nxt if isinstance(x, (bytes, bytearray))]
-                if array and len(array) >= end - start:
+                # PDFBOX-6438: an array with other elements than strings is ignored.
+                if (
+                    nxt
+                    and len(nxt) >= end - start
+                    and all(isinstance(x, (bytes, bytearray)) for x in nxt)
+                ):
                     self.add_mapping_frombfrange(
-                        result, start_code, array, counter=counter
+                        result, start_code, nxt, counter=counter
                     )
             elif isinstance(nxt, (bytes, bytearray)):
                 token_bytes = bytearray(nxt)

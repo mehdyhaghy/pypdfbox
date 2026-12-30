@@ -1,9 +1,10 @@
-from pypdfbox.cos import COSArray, COSDictionary
+from pypdfbox.cos import COSArray, COSDictionary, COSName
 from pypdfbox.pdmodel.interactive.form import (
     PDAcroForm,
     PDFieldStub,
     PDNonTerminalField,
 )
+from pypdfbox.pdmodel.pd_resources import PDResources
 
 
 def test_acro_form_round_trips_top_level_fields() -> None:
@@ -1013,3 +1014,23 @@ def test_build_pages_widgets_map_returns_empty_for_no_fields() -> None:
     """An empty fields list yields an empty map — no widgets, no buckets."""
     form = PDAcroForm()
     assert form.build_pages_widgets_map([]) == {}
+
+
+def test_default_resources_return_a_replaced_direct_font() -> None:
+    font_category = COSName.get_pdf_name("Font")
+    name = COSName.get_pdf_name("F1")
+
+    def font_dictionary(base_font: str) -> COSDictionary:
+        font = COSDictionary()
+        font.set_name(COSName.get_pdf_name("Type"), "Font")
+        font.set_name(COSName.get_pdf_name("Subtype"), "Type1")
+        font.set_name(COSName.get_pdf_name("BaseFont"), base_font)
+        return font
+
+    form = PDAcroForm()
+    form.set_default_resources(PDResources())
+    form.get_default_resources().put(font_category, name, font_dictionary("Helvetica"))
+    first = form.get_default_resources().get_font(name)
+    assert form.get_default_resources().get_font(name) is first
+    form.get_default_resources().put(font_category, name, font_dictionary("Courier"))
+    assert form.get_default_resources().get_font(name).get_name() == "Courier"

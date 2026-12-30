@@ -81,6 +81,7 @@ def _bare_renderer(gs: _GState | None = None) -> PDFRenderer:
     r._font_program_cache = {}
     r._type3_d0_wx = None
     r._type3_d1_wx = None
+    r._image_downscaling_optimization_threshold = 0.5
     return r
 
 

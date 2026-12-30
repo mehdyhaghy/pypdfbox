@@ -1,4 +1,4 @@
-DEFAULT_KEY_LENGTH: int = 40
+DEFAULT_KEY_LENGTH: int = 256
 _VALID_KEY_LENGTHS: frozenset[int] = frozenset({40, 128, 256})
 
 
@@ -22,6 +22,13 @@ class ProtectionPolicy:
         return self._encryption_key_length
 
     def set_encryption_key_length(self, bits: int) -> None:
+        """Set the length in bits (40, 128 or 256) of the key used to encrypt
+        document data.
+
+        The default is 256, which means AES-256. It needs a reader supporting
+        PDF 2.0 or extension level 3 of PDF 1.7. Key lengths of 40 and 128 are
+        meant for compatibility with old readers only: they provide a low
+        security level and are deprecated in PDF 2.0."""
         if not isinstance(bits, int) or isinstance(bits, bool):
             raise TypeError(
                 f"encryption key length must be an int, got {type(bits).__name__}"

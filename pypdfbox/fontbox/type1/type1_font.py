@@ -75,8 +75,8 @@ class _T1GlyphSet:
     ``glyphSet``: ``__getitem__`` returns a tiny drawable whose ``draw``
     replays the named component charstring (a ``T1CharString.draw``)
     through the supplied pen, so the base + accent outlines compose into
-    the same pen recording the accented glyph. Component charstrings are
-    simple (non-``seac``) so there is no unbounded recursion.
+    the same pen recording the accented glyph. A component that is itself a
+    ``seac`` glyph is skipped (PDFBOX-6377), so there is no recursion.
 
     Each component is interpreted on its own with the PDFBOX-6308
     subroutine limit. A component over the limit is skipped with a
@@ -114,6 +114,16 @@ class _T1GlyphSet:
                         "invalid seac character in glyph of font %s: %s",
                         font_name,
                         exc,
+                    )
+                    return
+                if any(op == "addComponent" for op, _args in recording.value):
+                    # PDFBOX-6377: a base or accent glyph can't be an
+                    # accented character itself
+                    logger.warning(
+                        "invalid SEAC command in glyph of font %s: nested "
+                        "SEAC command in glyph %s not allowed",
+                        font_name,
+                        name,
                     )
                     return
                 recording.replay(pen)
@@ -158,6 +168,15 @@ def _parse_t1_limited(t1: Any) -> None:
                 num.value = max_length
             self.push(num)
             super().ps_array()
+
+        def ps_string(self) -> None:
+            # The ``RD`` procedure of a font reads a charstring into a string
+            # of the declared length.
+            num = self.pop("integertype")
+            if num.value < 0:
+                raise OSError(f"Negative charstring length {num.value}")
+            self.push(num)
+            super().ps_string()
 
     # Mirrors fontTools ``psLib.suckfont``.
     match = re.search(rb"/FontName\s+/([^ \t\n\r]+)\s+def", data)

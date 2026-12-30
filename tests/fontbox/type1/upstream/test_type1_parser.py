@@ -14,7 +14,8 @@ public methods, translated to pytest:
   we reproduce a synthetic minimal version here.
 
 Upstream added ``Type1ParserTest.java`` with PDFBOX-6383;
-``test_subrs_count_larger_than_font`` below ports it.
+``test_subrs_count_larger_than_font`` and ``test_negative_length``
+(PDFBOX-6416) below port it.
 """
 
 import pytest
@@ -141,3 +142,17 @@ def test_subrs_count_larger_than_font() -> None:
 
     assert subrs[0] is not None
     assert len(subrs) <= len(segment2), f"{len(subrs)} subroutines"
+
+
+def test_negative_length() -> None:
+    from pypdfbox.fontbox.type1.type1_font import Type1Font
+
+    segment2 = _encrypt(
+        "abcd/Private 1 dict dup begin\n"
+        "/lenIV 4 def\n"
+        "/CharStrings 1 dict dup begin\n"
+        "A -1 RD\n"
+        "end\n"
+    )
+    with pytest.raises(OSError, match="^Negative charstring length -1$"):
+        Type1Font.create_with_segments(_SEGMENT1, segment2)

@@ -214,6 +214,11 @@ class OpenTypeFont(TrueTypeFont):
         # tree shapes — the bytes round-trip cleanly through CFFFont.
         try:
             cff_bytes = cff_table.compile(self._tt)
+        except RecursionError:
+            # An accented glyph refers to itself (PDFBOX-6377), so fontTools
+            # can't calculate the font bounding box. Use the table as it is.
+            reader = getattr(self._tt, "reader", None)
+            cff_bytes = bytes(reader["CFF "]) if reader is not None else b""
         except Exception:
             # Some malformed embedded subsets refuse to recompile; fall
             # back to the cached raw bytes that fontTools recorded

@@ -38,7 +38,8 @@ def test_wave537_named_color_space_self_reference_stops_recursion() -> None:
     name = COSName.get_pdf_name("Loop")
     res.put(PDResources.COLOR_SPACE, name, name)
 
-    assert res.get_color_space(name) is None
+    with pytest.raises(OSError, match="Recursion in color space: Loop"):
+        res.get_color_space(name)
 
 
 def test_wave537_typed_resource_cache_is_used_before_wrapping() -> None:

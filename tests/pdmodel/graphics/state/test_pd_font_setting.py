@@ -187,3 +187,17 @@ def test_typed_wrapper_coexists_with_raw_helpers() -> None:
     assert fs.get_font_size() == 11.0
     # /F1 is a COSName, not a COSDictionary, so PDFontFactory yields None.
     assert fs.get_font() is None
+
+
+@pytest.mark.parametrize("size", [0, 1])
+def test_missing_entries_are_added(size: int) -> None:
+    """PDFBOX-6443: the default font size is 1."""
+    font = COSDictionary()
+    array = COSArray([font] * size)
+    setting = PDFontSetting(array)
+    assert setting.get_font_size() == 1.0
+    assert setting.get_cos_object() is array
+    assert array.size() == 2
+    setting.set_font_size(9)
+    assert setting.get_font_size() == 9.0
+    assert array.get(0) is (font if size else COSNull.NULL)

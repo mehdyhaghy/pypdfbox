@@ -153,3 +153,24 @@ def test_get_true_type_font_returns_fallback_for_unknown_name(
 def test_fallback_font_name_no_descriptor_returns_times_roman() -> None:
     name = FontMapperImpl._get_fallback_font_name(None)  # type: ignore[attr-defined]
     assert name == "Times-Roman"
+
+
+@pytest.mark.parametrize(
+    ("name", "replacement"),
+    [
+        ("Courier-Oblique", "Cousine-Italic"),
+        ("Helvetica-Bold", "Arimo-Bold"),
+        ("Times-Roman", "Tinos-Regular"),
+    ],
+)
+def test_croscore_fonts_are_standard14_substitutes(name: str, replacement: str) -> None:
+    # PDFBOX-6403
+    font = object()
+    impl = FontMapperImpl()
+    impl.set_provider(_FakeProvider([_FakeFontInfo(replacement, FontFormat.TTF, font)]))
+    substitutes = impl._get_substitutes(name)  # type: ignore[attr-defined]
+    assert next(
+        info.get_font()
+        for substitute in substitutes
+        if (info := impl._get_font(FontFormat.TTF, substitute)) is not None  # type: ignore[attr-defined]
+    ) is font

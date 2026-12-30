@@ -39,7 +39,7 @@ def _r2_encryption(user_password: bytes, document_id: bytes) -> PDEncryption:
 def test_prepare_for_decryption_rejects_non_standard_material() -> None:
     handler = StandardSecurityHandler()
 
-    with pytest.raises(TypeError, match="StandardDecryptionMaterial"):
+    with pytest.raises(OSError, match="not compatible"):
         handler.prepare_for_decryption(PDEncryption(), b"", object())
 
 

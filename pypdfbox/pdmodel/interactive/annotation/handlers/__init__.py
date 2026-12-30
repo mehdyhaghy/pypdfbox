@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from .pd_link_appearance_handler import PDLinkAppearanceHandler
     from .pd_polygon_appearance_handler import PDPolygonAppearanceHandler
     from .pd_polyline_appearance_handler import PDPolylineAppearanceHandler
+    from .pd_projection_appearance_handler import PDProjectionAppearanceHandler
+    from .pd_redaction_appearance_handler import PDRedactionAppearanceHandler
+    from .pd_screen_appearance_handler import PDScreenAppearanceHandler
     from .pd_sound_appearance_handler import PDSoundAppearanceHandler
     from .pd_square_appearance_handler import PDSquareAppearanceHandler
     from .pd_squiggly_appearance_handler import PDSquigglyAppearanceHandler
@@ -50,6 +53,9 @@ __getattr__, __dir__ = _attach(
         "PDLinkAppearanceHandler": ".pd_link_appearance_handler",
         "PDPolygonAppearanceHandler": ".pd_polygon_appearance_handler",
         "PDPolylineAppearanceHandler": ".pd_polyline_appearance_handler",
+        "PDProjectionAppearanceHandler": ".pd_projection_appearance_handler",
+        "PDRedactionAppearanceHandler": ".pd_redaction_appearance_handler",
+        "PDScreenAppearanceHandler": ".pd_screen_appearance_handler",
         "PDSoundAppearanceHandler": ".pd_sound_appearance_handler",
         "PDSquareAppearanceHandler": ".pd_square_appearance_handler",
         "PDSquigglyAppearanceHandler": ".pd_squiggly_appearance_handler",
@@ -74,6 +80,9 @@ __all__ = [
     "PDLinkAppearanceHandler",
     "PDPolygonAppearanceHandler",
     "PDPolylineAppearanceHandler",
+    "PDProjectionAppearanceHandler",
+    "PDRedactionAppearanceHandler",
+    "PDScreenAppearanceHandler",
     "PDSoundAppearanceHandler",
     "PDSquareAppearanceHandler",
     "PDSquigglyAppearanceHandler",

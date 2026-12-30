@@ -14,47 +14,6 @@ def _cff_string_to_str(value: Any) -> str:
     return str(value)
 
 
-def _make_path_pen() -> Any:
-    """Build a fontTools BasePen subclass that records draw commands as
-    the simple list-of-tuples format used by ``PD…Font.get_glyph_path``.
-    """
-    from fontTools.pens.basePen import BasePen  # type: ignore[import-untyped]
-
-    class _PathPen(BasePen):  # type: ignore[misc]
-        def __init__(self) -> None:
-            super().__init__(glyphSet=None)
-            self.commands: list[tuple[Any, ...]] = []
-
-        def _moveTo(self, pt: tuple[float, float]) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("moveto", float(pt[0]), float(pt[1])))
-
-        def _lineTo(self, pt: tuple[float, float]) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("lineto", float(pt[0]), float(pt[1])))
-
-        def _curveToOne(  # noqa: N802 (fontTools BasePen hook)
-            self,
-            pt1: tuple[float, float],
-            pt2: tuple[float, float],
-            pt3: tuple[float, float],
-        ) -> None:
-            self.commands.append(
-                (
-                    "curveto",
-                    float(pt1[0]),
-                    float(pt1[1]),
-                    float(pt2[0]),
-                    float(pt2[1]),
-                    float(pt3[0]),
-                    float(pt3[1]),
-                )
-            )
-
-        def _closePath(self) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("closepath",))
-
-    return _PathPen()
-
-
 class CFFFont:
     """Compact Font Format (CFF / Type 1C) font wrapper.
 
@@ -809,8 +768,9 @@ class CFFFont:
         except KeyError:
             return []
         from ._subr_limits import SubrLimitError, draw_type2
+        from .type1_char_string import _make_path_pen
 
-        pen = _make_path_pen()
+        pen = _make_path_pen(self)
         try:
             draw_type2(cs, pen, self.get_name())
         except SubrLimitError:
@@ -819,6 +779,14 @@ class CFFFont:
         except Exception:
             return []
         return list(pen.commands)
+
+    def _get_seac_component(self, name: str) -> Any:
+        """Base or accent glyph of an accented character, ``.notdef`` when
+        the font has no glyph called ``name`` (always for a CID-keyed font)."""
+        charset = self.get_charset()
+        return self.get_type2_char_string(
+            charset.index(name) if name in charset else 0
+        )
 
     # ---------- Type 2 charstring accessor ---------------------------------
 

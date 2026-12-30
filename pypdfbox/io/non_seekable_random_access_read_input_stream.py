@@ -211,6 +211,16 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
         buffered = max(0, self._buffer_bytes[_CURRENT] - self._current_buffer_pointer)
         return buffered + self._available_on_underlying()
 
+    def peek(self) -> int:
+        """Read one byte without advancing position. Returns 0..255 or -1.
+
+        Reads the current buffer directly instead of reading and rewinding."""
+        self._check_closed()
+        pointer = self._current_buffer_pointer
+        if not self._eof and pointer < self._buffer_bytes[_CURRENT]:
+            return self._buffers[_CURRENT][pointer]
+        return super().peek()
+
     def rewind(self, n: int) -> None:
         """Move the read cursor back by ``n`` bytes.
 
@@ -295,8 +305,8 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
                 self._buffer_bytes[_LAST] = _BUFFER_SIZE
             else:
                 self._switch_buffers(_CURRENT, _LAST)
-            read = cast("io.BufferedIOBase", self._is).readinto(self._buffers[_CURRENT])
-            if read is None or read <= 0:
+            read = self._fill_current_buffer()
+            if read <= 0:
                 self._buffer_bytes[_CURRENT] = -1
                 return False
             self._buffer_bytes[_CURRENT] = read
@@ -306,6 +316,20 @@ class NonSeekableRandomAccessReadInputStream(RandomAccessRead):
             self._eof = True
             raise
         return True
+
+    def _fill_current_buffer(self) -> int:
+        """Read until the whole current buffer is filled or the source ends
+        (upstream ``fillCurrentBuffer``): a source may return fewer bytes
+        than asked for, and :meth:`rewind` relies on full buffers."""
+        source = cast("io.BufferedIOBase", self._is)
+        total = 0
+        with memoryview(self._buffers[_CURRENT]) as view:
+            while total < _BUFFER_SIZE:
+                read = source.readinto(view[total:])
+                if read is None or read <= 0:
+                    break
+                total += read
+        return total
 
     def read_fully_int(self, length: int) -> bytes:
         """Compatibility wrapper for the upstream ``int`` overload of

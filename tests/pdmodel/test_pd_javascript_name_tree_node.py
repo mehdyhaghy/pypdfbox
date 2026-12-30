@@ -68,3 +68,16 @@ def test_round_trip_via_existing_cos_dictionary() -> None:
     raw.set_item(COSName.get_pdf_name("Names"), arr)
     tree = PDJavascriptNameTreeNode(raw)
     assert tree.get_value("greet") == "alert('boo')"
+
+
+def test_entry_that_is_not_a_javascript_action_is_none() -> None:
+    """PDFBOX-6440: a URI action, or a dictionary without /S."""
+    uri = COSDictionary()
+    uri.set_name(_S, "URI")
+    arr = COSArray()
+    for name, value in (("a", uri), ("b", COSDictionary()), ("c", _js_action("x"))):
+        arr.add(COSString(name))
+        arr.add(value)
+    raw = COSDictionary()
+    raw.set_item(COSName.get_pdf_name("Names"), arr)
+    assert PDJavascriptNameTreeNode(raw).get_names() == {"a": None, "b": None, "c": "x"}

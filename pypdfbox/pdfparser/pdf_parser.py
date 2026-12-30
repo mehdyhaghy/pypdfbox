@@ -1,6 +1,7 @@
 import contextlib
 import gc
 import logging
+import os
 import re
 import sys
 from array import array
@@ -8,7 +9,7 @@ from collections import OrderedDict
 from collections.abc import Iterable
 from itertools import chain, islice, repeat
 from operator import itemgetter
-from typing import Any, cast
+from typing import Any, BinaryIO, cast
 
 from pypdfbox.cos import (
     COSArray,
@@ -294,6 +295,9 @@ class PDFParser:
         source: RandomAccessRead,
         decryption_password: str | bytes | None = None,
         scratch_file: Any | None = None,
+        *,
+        key_store: BinaryIO | bytes | bytearray | str | os.PathLike[str] | None = None,
+        alias: str | None = None,
     ) -> None:
         """Construct a parser around ``source``.
 
@@ -309,7 +313,11 @@ class PDFParser:
         ``COSStream`` in the parsed object graph — typically constructed
         from a caller-supplied :class:`MemoryUsageSetting`. ``None``
         falls back to a default heap-backed scratch file built lazily
-        by :class:`COSDocument`."""
+        by :class:`COSDocument`.
+
+        ``key_store`` is a PKCS#12 key store for documents encrypted with
+        a certificate, ``alias`` its entry to use, and
+        ``decryption_password`` then the password of the key store."""
         self._src = source
         self._scratch_file = scratch_file
         self._base = BaseParser(source)
@@ -325,6 +333,10 @@ class PDFParser:
         # ctor overload. ``None`` (the default) preserves the lazy
         # post-load decryption flow driven by ``PDDocument.decrypt``.
         self._password: str | bytes | None = decryption_password
+        self._key_store = key_store
+        self._key_alias = alias
+        if key_store is not None and decryption_password is None:
+            self._password = ""
         # Populated by ``_prepare_security_handler_if_needed`` once the
         # trailer's ``/Encrypt`` is in scope. Reused for every subsequent
         # xref-stream object in the chain.
@@ -621,8 +633,23 @@ class PDFParser:
         # once the whole xref is known, so the /Encrypt dictionary and any
         # indirect /CF entries resolve. Xref streams are never encrypted
         # (PDF 32000-1 §7.6.1), so nothing during the walk needs the handler.
-        self._prepare_security_handler_if_needed()
+        rejected: OSError | None = None
+        if full_rebuild and self._password is None:
+            # The objects are read right below, so the empty password upstream
+            # defaults to has to be tried here instead of by the loader.
+            self._password = ""
+            try:
+                self._prepare_security_handler_if_needed()
+            except OSError as exc:
+                rejected = exc
+            if self._security_handler is None:
+                self._password = None
+        else:
+            self._prepare_security_handler_if_needed()
         if full_rebuild:
+            # Nothing but the /Encrypt dictionary was loaded so far, so all
+            # objects are deciphered as they are read (PDFBOX-6396).
+            self._document._object_security_handler = self._security_handler
             # Upstream BruteForceParser.searchForTrailerItems (driven by
             # rebuildTrailer) eagerly DEREFERENCES every recovered object
             # to inspect its /Type / /Root / /Info candidacy. That eager
@@ -647,7 +674,12 @@ class PDFParser:
             # must fail at load time, not yield a silent 0-page document. Mirror
             # that here (full-rebuild only — the lazy fixtures take the
             # located-xref branch and are untouched).
-            self._reject_full_rebuild_without_root()
+            try:
+                self._reject_full_rebuild_without_root()
+            except PDFParseError:
+                if rejected is not None:
+                    raise rejected from None
+                raise
             # initialParse also runs checkPages(root) right after the /Root
             # validation. On the rebuilt-trailer path this prunes /Kids whose
             # targets are missing or truncated (a page object cut off mid-body
@@ -657,7 +689,12 @@ class PDFParser:
             # counted (pypdfbox defers initial_parse on the located-xref path,
             # but the full rebuild mirrors initialParse end-to-end). The
             # located-xref path is untouched — its kids are valid.
-            self._check_pages_after_full_rebuild()
+            try:
+                self._check_pages_after_full_rebuild()
+            except PDFParseError:
+                if rejected is not None:
+                    raise rejected from None
+                raise
         # ``initial_parse()`` is intentionally **not** auto-invoked here.
         # Upstream PDFBox does call it from ``parse()``, but pypdfbox's
         # historical contract has been that ``parse()`` returns the
@@ -1241,6 +1278,25 @@ class PDFParser:
 
         encryption = PDEncryption(enc_dict)
         document_id = self._resolve_document_id(trailer) or b""
+        if self._key_store is not None:
+            from pypdfbox.pdmodel.encryption.public_key_decryption_material import (
+                PublicKeyDecryptionMaterial,
+            )
+
+            material = PublicKeyDecryptionMaterial.from_key_store(
+                self._key_store, self._key_alias, self._password
+            )
+            self._key_store = None
+            handler: Any = encryption.get_security_handler()
+            handler.prepare_for_decryption(encryption, document_id, material)
+            self._security_handler = handler
+            self._encryption = encryption
+            return handler
+        if enc_dict.get_name(COSName.FILTER) == "Adobe.PubSec":
+            raise OSError(
+                "Provided decryption material is not compatible with the document - "
+                "did you pass a null keyStore?"
+            )
         # Pass the raw str through so the decryption material applies the
         # revision-aware charset (Latin-1 for r2-r4, UTF-8 for r5-r6) *and* the
         # r6 SaslPrep canonicalisation (PDF 32000-2 §7.6.4.3.4). Eagerly
@@ -2379,6 +2435,9 @@ class PDFParser:
             self._recover_obj_stream_trailer_items(offsets, trailer)
         self._resolver.set_trailer(trailer)
         self._cos_parser.set_trailer_was_rebuild(True)
+        # Members of object streams are looked up on first use: an encrypted
+        # stream can't be read before the decryption is prepared.
+        self._bf_obj_streams_pending = True
         # ``startxref`` is unknown after a full rebuild. Leave the
         # COSDocument's start-xref at its default (0 — the "no trailing
         # startxref" sentinel the incremental writer already treats as
@@ -2582,6 +2641,9 @@ class PDFParser:
             )
         self._resolver.set_trailer(trailer)
         self._cos_parser.set_trailer_was_rebuild(True)
+        # Members of object streams are looked up on first use: an encrypted
+        # stream can't be read before the decryption is prepared.
+        self._bf_obj_streams_pending = True
 
     def _resolve_recovered_objects(self) -> None:
         """Dereference every brute-force-recovered object, tolerating

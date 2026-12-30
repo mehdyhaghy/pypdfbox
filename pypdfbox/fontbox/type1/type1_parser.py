@@ -343,16 +343,16 @@ class Type1Lexer:
         space) then captures exactly ``length`` raw bytes from the
         underlying byte buffer (high bytes survive losslessly).
         Raises :class:`OSError` on premature EOF or when the requested
-        length exceeds the input size.
+        length is negative or exceeds the input size.
         """
+        if length < 0:
+            raise OSError(f"Negative charstring length {length}")
         if length > len(self._raw):
             raise OSError(f"String length {length} is larger than input")
         # Consume one delimiter byte (the space after RD / -|).
         if self._pos >= len(self._buf):
             raise OSError("Premature end of buffer reached")
         self._pos += 1
-        if length < 0:
-            return (TOKEN_CHARSTRING, b"")
         end = self._pos + length
         if end > len(self._raw):
             raise OSError("Premature end of buffer reached")
@@ -520,11 +520,11 @@ class Type1Lexer:
             kind, value = self._prev_token
             if kind == TOKEN_INTEGER:
                 length = int(value)
+                if length < 0:
+                    raise OSError(f"Negative charstring length {length}")
                 # Consume one delimiter byte (typically space).
                 if self._pos < len(self._buf):
                     self._pos += 1
-                if length < 0:
-                    return (TOKEN_CHARSTRING, b"")
                 # Read ``length`` raw bytes from the underlying byte
                 # buffer (bypass the latin-1 view so high bytes survive).
                 end = self._pos + length
@@ -652,8 +652,12 @@ class Type1Parser:
         # logged at debug — matches our overall "tolerant defaults"
         # posture (upstream raises IOException; we diverge for ergonomics
         # and let the accessor-side defaults handle the missing data).
+        # A negative charstring length (PDFBOX-6416) and other I/O errors of
+        # the lexer are raised like upstream.
         try:
             self._parse_binary(self.decrypted_binary)
+        except OSError:
+            raise
         except Exception as exc:
             import logging
 
@@ -1783,7 +1787,9 @@ class Type1Parser:
         # Optional synthetic-font preamble (corrupt? PDFBOX): a leading
         # ``FontDirectory /name known { ... } { ... } ifelse`` guard.
         peek = lex.peek_token()
-        if peek is not None and peek[0] == TOKEN_NAME and peek[1] == "FontDirectory":
+        if peek is None:
+            raise OSError("ASCII segment of type 1 font is empty after start")
+        if peek[0] == TOKEN_NAME and peek[1] == "FontDirectory":
             self.read(TOKEN_NAME, "FontDirectory")
             self.read(TOKEN_LITERAL)  # font name
             self.read(TOKEN_NAME, "known")

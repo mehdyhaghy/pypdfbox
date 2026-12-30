@@ -11,9 +11,11 @@ with optional colour-key masking via Pillow; the raw-raster path
 returns a Pillow image containing the un-colour-converted samples.
 """
 
+import contextlib
 import io
 import logging
 import math
+import os
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +26,28 @@ if TYPE_CHECKING:
     from .pd_image import PDImage
 
 _LOG = logging.getLogger(__name__)
+
+SYSPROP_IMAGE_SIZE: str = "org.apache.pdfbox.pdmodel.graphics.image.maximagesize"
+
+_DEFAULT_MAX_IMAGE_SIZE: int = 1_000_000_000
+
+
+def check_image_size(width: int, height: int, num_components: int) -> None:
+    """Raise :class:`OSError` if the decoded image would need more than 1 GB,
+    before anything is allocated (PDFBOX-6410). The environment variable
+    ``SYSPROP_IMAGE_SIZE`` overrides the limit; invalid, zero and negative
+    values are ignored."""
+    size = width * height * num_components
+    max_size = _DEFAULT_MAX_IMAGE_SIZE
+    with contextlib.suppress(ValueError):
+        parsed = int(os.environ.get(SYSPROP_IMAGE_SIZE, ""))
+        if parsed > 0:
+            max_size = parsed
+    if size > max_size:
+        raise OSError(
+            f"Image storage size ({width} x {height} x {num_components}) larger "
+            f"than {max_size}; increase {SYSPROP_IMAGE_SIZE} to override"
+        )
 
 
 class _BitReader:
@@ -158,6 +182,8 @@ class SampledImageReader:
         except (AttributeError, OSError):
             color_space = None
             num_components = 1
+
+        check_image_size(out_w, out_h, num_components)
 
         decode = _get_decode_array(pd_image)
         if len(decode) < num_components * 2:

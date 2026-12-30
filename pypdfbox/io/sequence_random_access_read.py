@@ -57,8 +57,8 @@ class SequenceRandomAccessRead(RandomAccessRead):
     # ------------------------------------------------------------------
 
     def close(self) -> None:
-        # PDFBOX-6321: close every reader even if one fails; failures are
-        # logged, not raised (upstream ``IOUtils.closeAndLogException``).
+        # PDFBOX-6321: close every reader even if one fails, then raise the
+        # first failure (the others are only logged).
         first_exception: BaseException | None = None
         for reader in self._readers:
             first_exception = close_and_log_exception(
@@ -67,6 +67,8 @@ class SequenceRandomAccessRead(RandomAccessRead):
         self._readers.clear()
         self._current = None  # type: ignore[assignment]
         self._is_closed = True
+        if first_exception is not None:
+            raise first_exception
 
     def is_closed(self) -> bool:
         return self._is_closed
@@ -97,6 +99,22 @@ class SequenceRandomAccessRead(RandomAccessRead):
             self._current = self._readers[self._current_index]
             self._current.seek(0)
         return self._current
+
+    def peek(self) -> int:
+        self.check_closed()
+        if self._current_position <= self._end_positions[self._current_index]:
+            # the next byte is in the current reader
+            return self._current.peek()
+        return super().peek()
+
+    def rewind(self, n: int) -> None:
+        self.check_closed()
+        if 0 <= n <= self._current_position - self._start_positions[self._current_index]:
+            # the new position is in the current reader
+            self._current.rewind(n)
+            self._current_position -= n
+        else:
+            self.seek(self._current_position - n)
 
     def read(self) -> int:
         self.check_closed()

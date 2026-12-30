@@ -125,21 +125,19 @@ def test_get_document_id_bytes_no_getter() -> None:
     assert StandardSecurityHandler._get_document_id_bytes(NoGetter()) == b""
 
 
-def test_get_document_id_bytes_first_lacks_get_bytes() -> None:
-    """``getter(0)`` returns something without ``get_bytes``; fall-through
-    yields ``b""`` (covers the final return at L1177)."""
+def test_get_document_id_bytes_first_is_not_a_string() -> None:
+    """PDFBOX-6442: a first /ID entry that is not a string counts as no id."""
+    from pypdfbox.cos import COSArray, COSInteger, COSName
 
-    class NoGetBytesFirst:
-        pass
+    for first in (COSInteger.get(1), COSName.get_pdf_name("Id")):
+        assert StandardSecurityHandler._get_document_id_bytes(COSArray([first])) == b""
 
-    class WrapperArr:
-        def size(self):  # type: ignore[no-untyped-def]
-            return 1
 
-        def get(self, idx):  # type: ignore[no-untyped-def]
-            return NoGetBytesFirst()
+def test_get_document_id_bytes_resolves_indirect_string() -> None:
+    from pypdfbox.cos import COSArray, COSObject, COSString
 
-    assert StandardSecurityHandler._get_document_id_bytes(WrapperArr()) == b""
+    ids = COSArray([COSObject(7, 0, resolved=COSString(b"abc"))])
+    assert StandardSecurityHandler._get_document_id_bytes(ids) == b"abc"
 
 
 # ---------- truncate_127 / compute_rc_4_key edge cases ----------------------
@@ -218,15 +216,12 @@ def test_validate_perms_metadata_flag_mismatch_logs_warning(caplog) -> None:  # 
     assert any("EncryptMetadata" in r.message for r in caplog.records)
 
 
-def test_validate_perms_partial_block_raises() -> None:
-    """A /Perms that is not a whole AES block fails the ECB decrypt and
-    raises, as upstream ``validatePerms`` does."""
+def test_validate_perms_too_short_verifies_nothing() -> None:
     handler = StandardSecurityHandler()
     handler.set_encryption_key(b"\x00" * 32)
     encryption = PDEncryption()
     encryption.set_perms(b"short")
-    with pytest.raises(OSError, match="Input length not multiple of 16 bytes"):
-        handler.validate_perms(encryption, 0, True)
+    assert handler.validate_perms(encryption, -4, True) == 0
 
 
 def test_validate_perms_empty_perms_returns_early() -> None:

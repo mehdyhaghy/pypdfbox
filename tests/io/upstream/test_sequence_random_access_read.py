@@ -224,3 +224,31 @@ def test_sequence_read_over_a_lying_view() -> None:
     seq = SequenceRandomAccessRead([rarv])
     cnt = seq.read_into(bytearray(20))
     assert cnt == 10
+
+
+def test_peek_and_rewind_across_readers() -> None:
+    readers = [RandomAccessReadBuffer(part) for part in (b"ab", b"cd", b"ef")]
+    with SequenceRandomAccessRead(readers) as seq:
+        assert seq.read() == ord("a")
+        assert seq.peek() == ord("b")
+        assert seq.read() == ord("b")
+        # the next byte is in the next reader
+        assert seq.peek() == ord("c")
+        assert seq.get_position() == 2
+        assert seq.read() == ord("c")
+        # back to the previous reader
+        seq.rewind(2)
+        assert seq.get_position() == 1
+        assert bytes(seq.read() for _ in range(3)) == b"bcd"
+        # within the current reader
+        seq.rewind(1)
+        assert seq.read() == ord("d")
+        seq.rewind(4)
+        assert seq.read() == ord("a")
+        seq.seek(5)
+        assert seq.read() == ord("f")
+        assert seq.peek() == -1
+        assert seq.read() == -1
+        seq.rewind(1)
+        assert seq.read() == ord("f")
+        assert seq.is_eof()

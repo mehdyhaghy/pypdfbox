@@ -302,3 +302,10 @@ def test_repr_and_to_string_match() -> None:
 def test_create_affine_transform_returns_6_tuple() -> None:
     m = Matrix(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
     assert m.create_affine_transform() == (1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+
+
+def test_multiply_overflow_names_the_values() -> None:
+    """PDFBOX-6434"""
+    huge = Matrix(3e38, 0, 0, 3e38, 0, 0)
+    with pytest.raises(ValueError, match=r"produces illegal values: \[inf"):
+        huge.multiply(huge)

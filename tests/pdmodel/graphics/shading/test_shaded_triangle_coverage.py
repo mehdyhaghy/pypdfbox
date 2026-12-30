@@ -8,6 +8,8 @@ degree-1, degree-2 (line) and degree-3 (full triangle) cases,
 fallback, and the ``to_string`` / ``__repr__`` formatting.
 """
 
+import pytest
+
 from pypdfbox.pdmodel.graphics.shading.line import Line
 from pypdfbox.pdmodel.graphics.shading.shaded_triangle import ShadedTriangle
 
@@ -45,8 +47,8 @@ def test_degenerate_corner1_corner2_uses_zero_two_line_branch() -> None:
     line = tri.get_line()
     assert isinstance(line, Line)
     # Endpoints should be the rounded corners (corner0, corner2).
-    assert (0, 0) in line.line_points
-    assert (5, 5) in line.line_points
+    assert (0, 0) in line.get_line_points()
+    assert (5, 5) in line.get_line_points()
 
 
 def test_degenerate_corner0_corner1_uses_one_two_line_branch() -> None:
@@ -60,8 +62,8 @@ def test_degenerate_corner0_corner1_uses_one_two_line_branch() -> None:
     assert tri.get_deg() == 2
     line = tri.get_line()
     assert isinstance(line, Line)
-    assert (0, 0) in line.line_points
-    assert (5, 5) in line.line_points
+    assert (0, 0) in line.get_line_points()
+    assert (5, 5) in line.get_line_points()
 
 
 def test_non_degenerate_triangle_has_no_line() -> None:
@@ -204,3 +206,31 @@ def test_to_string_and_repr_emit_pdfbox_style_format() -> None:
     assert "Point2D.Double[5.0, 0.0]" in text
     assert "Point2D.Double[0.0, 5.0]" in text
     assert repr(tri) == text
+
+
+# ---------- huge degenerate triangles (PDFBOX-6407) ----------
+
+
+def test_huge_degree_two_triangle_does_not_rasterize_the_whole_line() -> None:
+    far = 10**12
+    tri = ShadedTriangle(
+        [(0.0, 0.0), (0.0, 0.0), (float(far), float(far))], [[0.0], [0.0], [1.0]]
+    )
+    assert tri.contains((7.0, 7.0)) is True
+    assert tri.contains((7.0, 8.0)) is False
+
+
+def test_clip_line() -> None:
+    bounds = (0, 0, 10, 10)
+    inside = Line((1, 1), (5, 5), [0.0], [1.0])
+    assert inside.clip(bounds) is inside
+
+    far = 10**12
+    for p0, p1 in (((-far, 5), (far, 5)), ((far, 5), (-far, 5))):
+        clipped = Line(p0, p1, [0.0], [1.0]).clip(bounds)
+        assert clipped is not None
+        assert clipped.get_line_points() == {(x, 5) for x in range(11)}
+        assert clipped.calc_color((5, 5))[0] == pytest.approx(0.5, abs=1e-6)
+
+    assert Line((20, 0), (20, far), [0.0], [1.0]).clip(bounds) is None
+    assert Line((11, -5), (30, 5), [0.0], [1.0]).clip(bounds) is None

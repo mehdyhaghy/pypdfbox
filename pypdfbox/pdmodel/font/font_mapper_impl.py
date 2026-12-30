@@ -71,36 +71,42 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "CourierNew",
         "CourierNewPSMT",
         "LiberationMono",
+        "Cousine-Regular",
         "NimbusMonL-Regu",
     ],
     "Courier-Bold": [
         "CourierNewPS-BoldMT",
         "CourierNew-Bold",
         "LiberationMono-Bold",
+        "Cousine-Bold",
         "NimbusMonL-Bold",
     ],
     "Courier-Oblique": [
         "CourierNewPS-ItalicMT",
         "CourierNew-Italic",
         "LiberationMono-Italic",
+        "Cousine-Italic",
         "NimbusMonL-ReguObli",
     ],
     "Courier-BoldOblique": [
         "CourierNewPS-BoldItalicMT",
         "CourierNew-BoldItalic",
         "LiberationMono-BoldItalic",
+        "Cousine-BoldItalic",
         "NimbusMonL-BoldObli",
     ],
     "Helvetica": [
         "ArialMT",
         "Arial",
         "LiberationSans",
+        "Arimo-Regular",
         "NimbusSanL-Regu",
     ],
     "Helvetica-Bold": [
         "Arial-BoldMT",
         "Arial-Bold",
         "LiberationSans-Bold",
+        "Arimo-Bold",
         "NimbusSanL-Bold",
     ],
     "Helvetica-Oblique": [
@@ -108,12 +114,14 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "Arial-Italic",
         "Helvetica-Italic",
         "LiberationSans-Italic",
+        "Arimo-Italic",
         "NimbusSanL-ReguItal",
     ],
     "Helvetica-BoldOblique": [
         "Arial-BoldItalicMT",
         "Helvetica-BoldItalic",
         "LiberationSans-BoldItalic",
+        "Arimo-BoldItalic",
         "NimbusSanL-BoldItal",
     ],
     "Times-Roman": [
@@ -121,6 +129,7 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "TimesNewRoman",
         "TimesNewRomanPS",
         "LiberationSerif",
+        "Tinos-Regular",
         "NimbusRomNo9L-Regu",
     ],
     "Times-Bold": [
@@ -128,6 +137,7 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "TimesNewRomanPS-Bold",
         "TimesNewRoman-Bold",
         "LiberationSerif-Bold",
+        "Tinos-Bold",
         "NimbusRomNo9L-Medi",
     ],
     "Times-Italic": [
@@ -135,6 +145,7 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "TimesNewRomanPS-Italic",
         "TimesNewRoman-Italic",
         "LiberationSerif-Italic",
+        "Tinos-Italic",
         "NimbusRomNo9L-ReguItal",
     ],
     "Times-BoldItalic": [
@@ -142,6 +153,7 @@ _STANDARD14_SUBSTITUTES: dict[str, list[str]] = {
         "TimesNewRomanPS-BoldItalic",
         "TimesNewRoman-BoldItalic",
         "LiberationSerif-BoldItalic",
+        "Tinos-BoldItalic",
         "NimbusRomNo9L-MediItal",
     ],
     "Symbol": [

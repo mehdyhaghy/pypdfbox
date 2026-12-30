@@ -63,9 +63,9 @@ def test_vertex_repr_contains_colors() -> None:
 # ----------------------------------------------------------------------
 def test_line_horizontal_includes_endpoints() -> None:
     line = Line((0, 0), (3, 0), [0.0], [1.0])
-    assert (0, 0) in line.line_points
-    assert (3, 0) in line.line_points
-    assert (1, 0) in line.line_points
+    assert (0, 0) in line.get_line_points()
+    assert (3, 0) in line.get_line_points()
+    assert (1, 0) in line.get_line_points()
 
 
 def test_line_color_interpolation_horizontal() -> None:

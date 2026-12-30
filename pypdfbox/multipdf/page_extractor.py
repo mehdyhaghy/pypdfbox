@@ -30,12 +30,9 @@ class PageExtractor:
 
     - ``startPage < 1``  -> clamped up to 1.
     - ``endPage > N``    -> clamped down to ``source.get_number_of_pages()``.
-    - ``endPage - startPage + 1 <= 0`` (raw, pre-clamp) -> returns an
-      empty ``PDDocument``.
-    - a range entirely past the end of the document (``max(start, 1)`` >
-      ``min(end, N)``) -> raises ``ValueError`` via Splitter's
-      :meth:`Splitter.set_end_page` guard, mirroring upstream's
-      ``IllegalArgumentException``.
+    - an empty clamped range, such as ``startPage > endPage``, pages 0 to 0
+      or a range past the end of the document -> returns an empty
+      ``PDDocument`` (PDFBOX-6321).
 
     The :meth:`_copy_document_information` / :meth:`_copy_viewer_preferences`
     helpers are retained as no-longer-internally-called compatibility
@@ -77,27 +74,12 @@ class PageExtractor:
         """Build and return a new :class:`PDDocument` containing the
         ``[start_page..end_page]`` range (1-based, inclusive on both ends).
 
-        Mirrors upstream ``PageExtractor.extract`` **exactly**, including
-        its delegation to :class:`Splitter`::
-
-            if (endPage - startPage + 1 <= 0
-                    || startPage > sourceDocument.getNumberOfPages())
-                return new PDDocument();
-            Splitter splitter = new Splitter();
-            splitter.setStartPage(Math.max(startPage, 1));
-            splitter.setEndPage(Math.min(endPage, source.getNumberOfPages()));
-            splitter.setSplitAtPage(getEndPage() - getStartPage() + 1);
-            return splitter.split(sourceDocument).get(0);
-
-        Earlier on, the page walk was re-implemented directly (the ported
-        :class:`Splitter` did not exist yet — a previously-closed
-        deferral). Now that :class:`Splitter` is a
-        full port, delegating restores byte-for-byte parity: the extracted
-        document inherits Splitter's annotation cloning, ``/B`` bead
-        removal, structure-tree clone, destination fix-up, and
-        inherited-attribute materialisation rather than the partial subset
-        the bespoke walk re-applied. A range starting past the last page
-        returns an empty document (PDFBOX-6321).
+        Mirrors upstream ``PageExtractor.extract``, including its delegation
+        to :class:`Splitter`, so the extracted document inherits Splitter's
+        annotation cloning, ``/B`` bead removal, structure-tree clone,
+        destination fix-up, and inherited-attribute materialisation. A range
+        that covers no page of the source returns an empty document
+        (PDFBOX-6321).
         """
         # Local import to dodge an import cycle: ``pypdfbox.pdmodel``
         # transitively imports lots of submodules and we don't want
@@ -106,21 +88,15 @@ class PageExtractor:
         from pypdfbox.multipdf.splitter import Splitter
         from pypdfbox.pdmodel.pd_document import PDDocument
 
-        # Degenerate range -- return a fresh empty document. Mirrors
-        # upstream's ``if (endPage - startPage + 1 <= 0) return new
-        # PDDocument();`` early-return (uses the RAW, unclamped bounds).
-        # PDFBOX-6321: a start page past the end of the source also yields an
-        # empty document instead of an invalid Splitter range.
-        n = self._source_document.get_number_of_pages()
-        if self._end_page - self._start_page + 1 <= 0 or self._start_page > n:
+        first_page = max(self._start_page, 1)
+        last_page = min(self._end_page, self._source_document.get_number_of_pages())
+        if first_page > last_page:
             return PDDocument()
 
         splitter = Splitter()
-        splitter.set_start_page(max(self._start_page, 1))
-        splitter.set_end_page(min(self._end_page, n))
-        # Upstream feeds the RAW (pre-clamp) span to setSplitAtPage so the
-        # whole clamped window lands in a single destination document.
-        splitter.set_split_at_page(self._end_page - self._start_page + 1)
+        splitter.set_start_page(first_page)
+        splitter.set_end_page(last_page)
+        splitter.set_split_at_page(last_page - first_page + 1)
         split = splitter.split(self._source_document)
         return split[0]
 

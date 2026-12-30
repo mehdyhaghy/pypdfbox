@@ -1,6 +1,9 @@
 from typing import TYPE_CHECKING, Any
 
+from .glyf_composite_descript import GlyfCompositeDescript
+from .glyf_simple_descript import GlyfSimpleDescript
 from .glyph_data import GlyphData
+from .ttf_data_stream import MemoryTTFDataStream
 from .ttf_table import TTFTable
 
 if TYPE_CHECKING:
@@ -74,6 +77,64 @@ class GlyphTable(TTFTable):
         else:
             self._glyphs = None
         self.initialized = True
+
+    @staticmethod
+    def check_last_glyph(ttf: TrueTypeFont) -> None:
+        """Read the last glyph that has an outline, so that a font whose glyph
+        data is damaged is rejected while it is loaded and a fallback font can
+        be used instead (PDFBOX-6398).
+
+        fontTools reads the ``glyf`` table lazily and only then notices bad
+        offsets. This reads the end of ``glyf`` from the font file, without
+        decoding the whole table.
+
+        :raises OSError: if the last glyph with an outline can't be read.
+        """
+        reader = getattr(getattr(ttf, "_tt", None), "reader", None)
+        tables = getattr(reader, "tables", None)
+        if reader is None or tables is None:
+            return
+        if any(tag not in tables for tag in ("glyf", "head", "loca", "maxp")):
+            # reported as missing table by the parser
+            return
+        head = reader["head"]
+        maxp = reader["maxp"]
+        loca = reader["loca"]
+        if len(head) < 52 or len(maxp) < 6:
+            return
+        # indexToLocFormat: 0 for offsets divided by 2 in 16 bits, else 32 bits
+        width, factor = (2, 2) if head[50:52] == b"\0\0" else (4, 1)
+        num_glyphs = int.from_bytes(maxp[4:6], "big")
+        gid = min(num_glyphs, len(loca) // width - 1) - 1
+        if gid < 0:
+            return
+        end = loca[(gid + 1) * width : (gid + 2) * width]
+        while gid >= 0 and loca[gid * width : (gid + 1) * width] == end:
+            gid -= 1
+        if gid < 0:
+            return
+        offset = int.from_bytes(loca[gid * width : (gid + 1) * width], "big") * factor
+        entry = tables["glyf"]
+        if offset == entry.length:
+            # no outline, PDFBOX-5917
+            return
+        try:
+            if offset > entry.length:
+                raise EOFError(f"offset {offset} is outside of the glyph table")
+            reader.file.seek(entry.offset + offset)
+            data = MemoryTTFDataStream(reader.file.read(entry.length - offset))
+            number_of_contours = data.read_signed_short()
+            for _ in range(4):  # bounding box
+                data.read_signed_short()
+            if number_of_contours >= 0:
+                GlyfSimpleDescript(number_of_contours, data, 0)
+            else:
+                # The component glyphs are not checked, like upstream, which
+                # only logs those it can't read.
+                GlyfCompositeDescript(data)
+        except (OSError, EOFError) as exc:
+            msg = f"The glyph table is damaged, glyph {gid} can't be read"
+            raise OSError(msg) from exc
 
     # ---- accessors mirroring upstream surface ----
 

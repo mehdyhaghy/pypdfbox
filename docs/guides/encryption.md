@@ -39,13 +39,15 @@ for reading but lacks the right to strip encryption.
 
 `StandardProtectionPolicy` bundles owner + user passwords and an
 `AccessPermission` bitmask. The key-length argument on
-`set_encryption_key_length` picks the algorithm:
+`set_encryption_key_length` picks the algorithm. The default is 256
+(AES-256), for password and certificate policies. Use 128 only for
+readers older than Acrobat X; 40-bit RC4 is not secure:
 
 | Key length | Algorithm | Revision |
 |---|---|---|
-| 40 | RC4 | R2 |
+| 40 | RC4 | R3 |
 | 128 | RC4 | R3 |
-| 128 | AES | R4 (when `set_preferred_aes(True)`) |
+| 128 | AES | R4 (when `set_prefer_aes(True)`) |
 | 256 | AES-256 | R6 (PDF 2.0) |
 
 ```python
@@ -71,7 +73,7 @@ with PDDocument.load("plain.pdf") as doc:
 ```
 
 The same flow with `set_encryption_key_length(128)` produces an R3
-(RC4-128) document; call `policy.set_preferred_aes(True)` to upgrade
+(RC4-128) document; call `policy.set_prefer_aes(True)` to upgrade
 to R4 (AES-128).
 
 ## /EncryptMetadata = false
@@ -141,10 +143,20 @@ with PDDocument.load("plain.pdf") as doc:
 Alice lands in her own envelope; Bob and Carol share an envelope
 because they have identical permissions.
 
-To open a public-key encrypted document, load the document with the
-matching private key and certificate (typically from a PKCS#12
-keystore) — see `pypdfbox decrypt --keyStore ...` in
-[the CLI guide](cli.md).
+To open a document that is encrypted with a certificate, pass a PKCS#12
+key store with the matching certificate and private key. `password` is
+the password of the key store:
+
+```python
+with PDDocument.load("locked-pubkey.pdf", "p12-pin", key_store="alice.p12") as doc:
+    print(doc.get_number_of_pages())
+```
+
+`key_store` can be a path, bytes or a binary stream, and `alias` names
+the entry to use if there is more than one. `Loader.load_pdf` takes the
+same arguments, and `pypdfbox decrypt -keyStore ...` removes the
+encryption, see [the CLI guide](cli.md). Files written by PDFBox and
+Acrobat open too.
 
 ## See also
 

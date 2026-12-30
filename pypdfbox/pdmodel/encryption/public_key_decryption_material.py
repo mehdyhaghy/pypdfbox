@@ -5,13 +5,16 @@ Mirrors ``org.apache.pdfbox.pdmodel.encryption.PublicKeyDecryptionMaterial``.
 The upstream version is keystore-driven (``java.security.KeyStore`` plus an
 alias). Python has no direct KeyStore equivalent in stdlib, so this lite port
 accepts already-loaded ``cryptography`` objects, or raw bytes (PEM/DER) that
-we'll decode lazily via ``cryptography.hazmat.primitives.serialization`` —
-matching the spirit of the upstream API while staying idiomatic.
+we'll decode lazily via ``cryptography.hazmat.primitives.serialization``.
+:meth:`PublicKeyDecryptionMaterial.from_key_store` reads a PKCS#12 key store.
 """
 
-from typing import TYPE_CHECKING
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING, BinaryIO
 
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.serialization.pkcs12 import load_pkcs12
 from cryptography.x509 import Certificate, load_der_x509_certificate, load_pem_x509_certificate
 
 from .decryption_material import DecryptionMaterial
@@ -49,6 +52,45 @@ class PublicKeyDecryptionMaterial(DecryptionMaterial):
             self.set_certificate(certificate)
         if private_key is not None:
             self.set_private_key(private_key)
+
+    @classmethod
+    def from_key_store(
+        cls,
+        key_store: BinaryIO | bytes | bytearray | str | os.PathLike[str],
+        alias: str | None = None,
+        password: str | bytes | None = "",
+    ) -> PublicKeyDecryptionMaterial:
+        """Read the certificate and private key of a PKCS#12 key store, given
+        as a binary stream (closed afterwards, as upstream), bytes or a path.
+
+        Mirrors upstream's ``PublicKeyDecryptionMaterial(KeyStore, alias,
+        password)``: ``alias`` is ignored if the key store has one entry only.
+        Raises ``OSError`` if the key store can't be read."""
+        if isinstance(key_store, (bytes, bytearray)):
+            data = bytes(key_store)
+        elif isinstance(key_store, (str, os.PathLike)):
+            data = Path(key_store).read_bytes()
+        else:
+            with key_store:
+                data = key_store.read()
+        if password is None:
+            password = b""
+        elif isinstance(password, str):
+            password = password.encode("utf-8")
+        try:
+            store = load_pkcs12(data, password)
+        except ValueError as exc:
+            raise OSError(f"The key store can't be read: {exc}") from exc
+        if store.cert is None or store.key is None:
+            raise OSError("The key store has no entry with a private key")
+        if alias is not None:
+            # Only one private key is returned; make sure that the alias
+            # doesn't name another entry. Aliases are not case-sensitive.
+            wanted = alias.encode("utf-8").lower()
+            names = [(c.friendly_name or b"").lower() for c in store.additional_certs]
+            if wanted in names and (store.cert.friendly_name or b"").lower() != wanted:
+                raise OSError(f"The key store has no private key for the alias {alias!r}")
+        return cls(store.cert.certificate, store.key, password, alias)
 
     # ---------- certificate ----------
 

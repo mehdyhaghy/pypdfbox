@@ -1,11 +1,11 @@
 """Upstream parity tests for ``NamingTable``.
 
-Apache PDFBox 3.0.x does not ship a standalone ``NamingTableTest.java`` —
-the ``name`` table is exercised indirectly through ``TrueTypeFontTest``
-and ``TTFParserTest``. We provide a small parity surface here for the
-public accessors callers depend on, modelled after the assertions made in
-``TrueTypeFontTest#testGetNumberOfGlyphs`` (which reads a real Liberation
-Sans TTF and asserts family/full name).
+The tests at the end are ported from ``NamingTableTest.java``, which upstream
+added with PDFBOX-6398. Before that the ``name`` table was exercised
+indirectly through ``TrueTypeFontTest`` and ``TTFParserTest``. We provide a
+small parity surface here for the public accessors callers depend on, modelled
+after the assertions made in ``TrueTypeFontTest#testGetNumberOfGlyphs`` (which
+reads a real Liberation Sans TTF and asserts family/full name).
 
 These tests use synthetic ``name`` table bytes — sufficient to exercise
 the upstream API contract without bundling Liberation Sans.
@@ -284,3 +284,106 @@ def test_fill_lookup_table_is_idempotent_and_public() -> None:
     )
     assert before == after == "Roboto"
     assert t.get_font_family() == "Roboto"
+
+
+# --- NamingTableTest.java (PDFBOX-6398) -------------------------------------
+
+_STRING_LENGTH = 32768
+
+
+def _name_record(*fields: int) -> bytes:
+    """platform, encoding, language, name id, length, offset"""
+    return struct.pack(">HHHHHH", *fields)
+
+
+def _read_table(data: bytes) -> NamingTable:
+    table = NamingTable()
+    table.set_length(len(data))
+    table.read(_StubTTF(), MemoryTTFDataStream(data))  # type: ignore[arg-type]
+    return table
+
+
+def _create_naming_table(count: int, distance: int) -> bytes:
+    """A naming table of format 0 with the given number of name records, whose
+    strings have a length of 32768 bytes and start at the given distance from
+    each other."""
+    records = b"".join(
+        _name_record(
+            NameRecord.PLATFORM_MACINTOSH,
+            NameRecord.ENCODING_MACINTOSH_ROMAN,
+            NameRecord.LANGUAGE_MACINTOSH_ENGLISH,
+            256,
+            _STRING_LENGTH,
+            i * distance,
+        )
+        for i in range(count)
+    )
+    header = struct.pack(">HHH", 0, count, 6 + count * 12)
+    return header + records + bytes(_STRING_LENGTH + count * distance)
+
+
+def test_format1() -> None:
+    """The strings of a naming table of format 1 start after the language tag
+    records, at the offset given in the header."""
+    family = "Family".encode("utf-16-be")
+    ps_name = b"PSName"
+    language_tag = "en".encode("utf-16-be")
+    table = _read_table(
+        struct.pack(">HHH", 1, 2, 6 + 2 * 12 + 2 + 4)
+        + _name_record(
+            NameRecord.PLATFORM_WINDOWS,
+            NameRecord.ENCODING_WINDOWS_UNICODE_BMP,
+            NameRecord.LANGUAGE_WINDOWS_EN_US,
+            NameRecord.NAME_FONT_FAMILY_NAME,
+            len(family),
+            0,
+        )
+        + _name_record(
+            NameRecord.PLATFORM_MACINTOSH,
+            NameRecord.ENCODING_MACINTOSH_ROMAN,
+            NameRecord.LANGUAGE_MACINTOSH_ENGLISH,
+            NameRecord.NAME_POSTSCRIPT_NAME,
+            len(ps_name),
+            len(family),
+        )
+        + struct.pack(">HHH", 1, len(language_tag), len(family) + len(ps_name))
+        + family
+        + ps_name
+        + language_tag
+    )
+    assert table.get_font_family() == "Family"
+    assert table.get_post_script_name() == "PSName"
+
+
+def test_same_strings() -> None:
+    """Name records referring to the same string get the same string, which is
+    read only once."""
+    name_records = _read_table(_create_naming_table(2000, 0)).get_name_records()
+    assert len(name_records) == 2000
+    string = name_records[0].get_string()
+    assert string is not None
+    assert len(string) == _STRING_LENGTH
+    assert all(nr.get_string() is string for nr in name_records)
+
+
+def test_overlapping_strings() -> None:
+    """The length of all strings read is limited, if the strings of many name
+    records overlap."""
+    data = _create_naming_table(2000, 1)
+    name_records = _read_table(data).get_name_records()
+    assert len(name_records) == 2000
+    string = name_records[0].get_string()
+    assert string is not None
+    assert len(string) == _STRING_LENGTH
+    assert name_records[1999].get_string() is None
+    total = sum(len(nr.get_string() or "") for nr in name_records)
+    assert total <= 4 * len(data)
+
+
+def test_count_larger_than_table() -> None:
+    """Name records beyond the end of the table are ignored."""
+    data = bytearray(_create_naming_table(1, 0))
+    # declare 65535 name records
+    data[2:4] = b"\xff\xff"
+    table = _read_table(bytes(data))
+    assert len(table.get_name_records()) == (len(data) - 6) // 12

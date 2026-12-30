@@ -344,7 +344,9 @@ class SecurityHandler(ABC):
             )
 
         file_key = self._encryption_key
-        if self._revision >= 5:
+        # Acrobat writes a large /R (131105) in AES-128 public-key files, so the
+        # revision alone does not tell.
+        if self._revision >= 5 and len(self._encryption_key or b"") == 32:
             return file_key
 
         # The MD5 state after absorbing the file key is shared by every

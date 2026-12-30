@@ -67,7 +67,7 @@ def test_save_file_returns_false_on_cancel() -> None:
     assert dialog.save_file(b"", "pdf") is False
 
 
-def test_save_document_uses_extension_and_security_removal(tmp_path: Path) -> None:
+def test_save_document_uses_extension_and_leaves_security(tmp_path: Path) -> None:
     target = tmp_path / "doc"
     module.set_save_impl(lambda **kwargs: str(target))
     calls: list[tuple[str, Any]] = []
@@ -82,10 +82,7 @@ def test_save_document_uses_extension_and_security_removal(tmp_path: Path) -> No
     dialog = FileOpenSaveDialog(None)
     ok = dialog.save_document(DummyDoc(), "pdf")
     assert ok is True
-    assert calls == [
-        ("security", True),
-        ("save", str(target) + ".pdf"),
-    ]
+    assert calls == [("save", str(target) + ".pdf")]
 
 
 def test_save_document_returns_false_on_cancel() -> None:

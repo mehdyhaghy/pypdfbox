@@ -36,8 +36,10 @@ def test_sequence_close_closes_every_reader_and_logs(
     second = _FailingClose(b"def", "second failed")
     third = RandomAccessReadBuffer(io.BytesIO(b"ghi"))
     seq = SequenceRandomAccessRead([first, second, third])
-    with caplog.at_level(logging.WARNING):
-        seq.close()  # failures are logged, not raised
+    # every failure is logged, the first one is raised after closing all readers
+    with caplog.at_level(logging.WARNING), pytest.raises(OSError, match="first failed"):
+        seq.close()
+    assert "second failed" in caplog.text
     assert first.close_calls == 1
     assert second.close_calls == 1
     assert third.is_closed()

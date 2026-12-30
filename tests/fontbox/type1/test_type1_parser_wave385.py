@@ -1,3 +1,5 @@
+import pytest
+
 from pypdfbox.fontbox.type1.type1_font_util import Type1FontUtil
 from pypdfbox.fontbox.type1.type1_parser import (
     TOKEN_CHARSTRING,
@@ -43,11 +45,13 @@ def test_wave385_lexer_charstring_payload_truncates_at_eof() -> None:
     assert lexer.next_token() == (TOKEN_CHARSTRING, b"abc")
 
 
-def test_wave385_lexer_negative_charstring_length_returns_empty_payload() -> None:
+def test_wave385_lexer_negative_charstring_length_raises() -> None:
     lexer = Type1Lexer(b"-2 RD abc")
 
     assert lexer.next_token() == (TOKEN_INTEGER, -2)
-    assert lexer.next_token() == (TOKEN_CHARSTRING, b"")
+    # PDFBOX-6416
+    with pytest.raises(OSError, match="Negative charstring length -2"):
+        lexer.next_token()
 
 
 def test_wave385_parser_reads_false_font_info_and_negative_encoding_length() -> None:

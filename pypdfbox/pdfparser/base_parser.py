@@ -741,7 +741,8 @@ class BaseParser:
 
     def read_literal_string(self) -> bytes:
         """Parse a literal string ``( ... )`` per §7.3.4.2 with balanced
-        parens, backslash escapes, octal sequences, and EOL continuation."""
+        parens, backslash escapes, octal sequences, EOL continuation, and
+        unescaped end-of-line markers read as one LF."""
         start_pos = self.position
         b = self._src.read()
         if b != 0x28:  # '('
@@ -767,14 +768,13 @@ class BaseParser:
                 depth = self._consume_escape(out, depth)
                 if depth == 0:
                     return bytes(out)
+            elif b == 0x0D:
+                # PDFBOX-6337: an unescaped end-of-line marker (CR, LF or
+                # CR LF) is read as a single LF (§7.3.4.2).
+                out.append(0x0A)
+                if self._src.peek() == 0x0A:
+                    self._src.read()
             else:
-                # Upstream ``BaseParser.parseCOSString`` writes every other
-                # byte verbatim — including bare CR / LF. It does NOT perform
-                # the ISO 32000-1 §7.3.4.2 EOL→LF normalization on
-                # unescaped end-of-line bytes (only the backslash + EOL line
-                # continuation is special, handled in ``_consume_escape``).
-                # Storing the raw byte keeps the decoded payload byte-identical
-                # to PDFBox 3.0.7 (verified by the live oracle).
                 out.append(b)
 
     def check_for_end_of_string(self, braces_parameter: int) -> int:

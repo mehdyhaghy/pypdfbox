@@ -23,6 +23,7 @@ from pypdfbox.xmpbox.date_converter import (
     DateConverter,
     ParsePosition,
     to_calendar,
+    to_calendar_strict,
     to_iso8601,
 )
 
@@ -447,3 +448,38 @@ def test_parse_date_full_pdf_with_offset() -> None:
     # toCalendar("20160411160115+12'00'") = 2016-04-11 16:01:15+12:00).
     assert cal.hour == 16
     assert cal.zone_offset == 12 * HRS
+
+
+@pytest.mark.parametrize("convert", [to_calendar, to_calendar_strict])
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        ("D:20240101120000+0530", "2024-01-01T12:00:00+05:30"),
+        ("D:20240101120000-0530", "2024-01-01T12:00:00-05:30"),
+        ("D:20240101120000-05'30'", "2024-01-01T12:00:00-05:30"),
+        ("D:20240101120000Z", "2024-01-01T12:00:00+00:00"),
+        ("2024-01-01T12:00:00-05:30", "2024-01-01T12:00:00-05:30"),
+    ],
+)
+def test_pdfbox6418(convert, date: str, expected: str) -> None:
+    """Translated from upstream ``testPDFBox6418``, for both converters."""
+    assert to_iso8601(convert(date)) == expected
+
+
+@pytest.mark.parametrize(
+    ("date", "expected"),
+    [
+        ("202401011200-0530", "2024-01-01T12:00:00-05:30"),
+        ("2024-01-01-12:00:00-05:30", None),
+        ("202401011200-05", "2024-01-01T12:00:00-05:00"),
+        ("202401011200*0530", None),
+        ("20240101120000 0530", None),
+        ("2024-1-01", None),
+    ],
+)
+def test_strict_offset_sign(date: str, expected: str | None) -> None:
+    if expected is None:
+        with pytest.raises(OSError):
+            to_calendar_strict(date)
+    else:
+        assert to_iso8601(to_calendar_strict(date)) == expected

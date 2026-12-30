@@ -21,7 +21,7 @@ together.
 # ``instruction_sequence``/``operators``/``parser`` which other Wave 1277
 # agents own. Importing the leaf modules here keeps this file usable even
 # when those parallel-landing modules haven't merged yet.
-from ..pd_function_type4 import _double_compare_eq, _to_float32
+from ..pd_function_type4 import _double_compare_eq
 from .execution_context import ExecutionContext
 from .operator import Operator
 
@@ -138,14 +138,11 @@ class Le(AbstractNumberComparisonOperator):
 class Lt(AbstractNumberComparisonOperator):
     """Implements the ``lt`` operator.
 
-    Mirrors ``RelationalOperators.Lt`` (upstream Java lines 119-129). Unlike
-    ``ge`` / ``gt`` / ``le`` (``doubleValue()`` since PDFBOX-6331), upstream
-    ``Lt`` still compares ``floatValue()``, so both operands are narrowed to
-    float32 first.
+    Mirrors ``RelationalOperators.Lt`` (upstream Java lines 119-129).
     """
 
     def compare(self, num1: float, num2: float) -> bool:
-        return _to_float32(num1) < _to_float32(num2)
+        return num1 < num2
 
 
 __all__ = [

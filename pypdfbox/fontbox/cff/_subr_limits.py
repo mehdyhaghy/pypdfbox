@@ -29,14 +29,18 @@ per subroutine call and nothing per glyph, so normal fonts are unaffected.
 from __future__ import annotations
 
 import contextlib
+import logging
 from typing import Any
 
 from fontTools.misc import psCharStrings  # type: ignore[import-untyped]
+from fontTools.pens.recordingPen import RecordingPen  # type: ignore[import-untyped]
 
 from .type1_char_string_parser import MAX_SUBR_BYTES as TYPE1_MAX_SUBR_BYTES
 from .type1_char_string_parser import MAX_SUBR_NESTING as TYPE1_MAX_SUBR_NESTING
 from .type2_char_string_parser import MAX_SUBR_BYTES as TYPE2_MAX_SUBR_BYTES
 from .type2_char_string_parser import MAX_SUBR_NESTING as TYPE2_MAX_SUBR_NESTING
+
+_log = logging.getLogger(__name__)
 
 
 class SubrLimitError(OSError):
@@ -135,10 +139,16 @@ class _Type2SubrCounter:
         stack = self.operandStack  # type: ignore[attr-defined]
         if stack and isinstance(stack[-1], int):
             number = stack[-1] + bias
-            if 0 <= number < len(subrs):
-                self.subr_bytes += _subr_byte_length(subrs[number])
-                if self.subr_bytes > TYPE2_MAX_SUBR_BYTES:
-                    raise SubrLimitError(type2_bytes_message(self.font_name))
+            if not 0 <= number < len(subrs):
+                # PDFBOX-6415: a negative index would wrap around to another
+                # subroutine in fontTools.
+                raise OSError(
+                    f"Subroutine index {number} is out of range "
+                    f"[0, {len(subrs)}) in font {self.font_name}"
+                )
+            self.subr_bytes += _subr_byte_length(subrs[number])
+            if self.subr_bytes > TYPE2_MAX_SUBR_BYTES:
+                raise SubrLimitError(type2_bytes_message(self.font_name))
         self.subr_nesting += 1
         call(index)
         self.subr_nesting -= 1
@@ -174,7 +184,50 @@ class LimitedT2WidthExtractor(_Type2SubrCounter, psCharStrings.T2WidthExtractor)
 
 
 class LimitedT2OutlineExtractor(_Type2SubrCounter, psCharStrings.T2OutlineExtractor):  # type: ignore[misc]
-    """``T2OutlineExtractor`` with the Type 2 subroutine limit."""
+    """``T2OutlineExtractor`` with the Type 2 subroutine limit. With
+    ``char_strings`` set, a base or accent glyph that is an accented character
+    itself is skipped (PDFBOX-6377)."""
+
+    char_strings: Any = None
+    pen: Any
+
+    def op_endchar(self, index: int) -> None:
+        if self.char_strings is None or len(self.operandStack) < 4:
+            super().op_endchar(index)
+            return
+        pen = self.pen
+        self.pen = _NestedSeacFilterPen(pen, self.char_strings, self.font_name)
+        try:
+            super().op_endchar(index)
+        finally:
+            self.pen = pen
+
+
+class _NestedSeacFilterPen:
+    """Passes everything to ``pen`` except components with a nested
+    accented character, which would otherwise be drawn recursively."""
+
+    def __init__(self, pen: Any, char_strings: Any, font_name: str) -> None:
+        self._pen = pen
+        self._char_strings = char_strings
+        self._font_name = font_name
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(self._pen, attr)
+
+    def addComponent(self, name: str, transformation: Any) -> None:  # noqa: N802 (fontTools pen hook)
+        if name in self._char_strings:
+            recording = RecordingPen()
+            draw_type2(self._char_strings[name], recording, self._font_name)
+            if any(op == "addComponent" for op, _args in recording.value):
+                _log.warning(
+                    "invalid SEAC command in a glyph of font %s: nested SEAC "
+                    "command in glyph %s not allowed",
+                    self._font_name,
+                    name,
+                )
+                return
+        self._pen.addComponent(name, transformation)
 
 
 class LimitedT1OutlineExtractor(psCharStrings.T1OutlineExtractor):  # type: ignore[misc]
@@ -228,11 +281,16 @@ def type2_width(
 
 
 def draw_type2(
-    char_string: Any, pen: Any, font_name: str = "", blender: Any = None
+    char_string: Any,
+    pen: Any,
+    font_name: str = "",
+    blender: Any = None,
+    char_strings: Any = None,
 ) -> None:
     """Limited equivalent of fontTools ``T2CharString.draw``. Objects that
     are not fontTools Type 2 charstrings (duck-typed drawables) are drawn
-    with their own ``draw``."""
+    with their own ``draw``. ``char_strings`` are the font's charstrings by
+    glyph name, see :class:`LimitedT2OutlineExtractor`."""
     if not isinstance(char_string, psCharStrings.T2CharString) or isinstance(
         char_string, psCharStrings.T1CharString
     ):
@@ -249,6 +307,7 @@ def draw_type2(
         blender,
     )
     extractor.font_name = font_name or ""
+    extractor.char_strings = char_strings
     extractor.execute(char_string)
     char_string.width = extractor.width
 
@@ -295,6 +354,7 @@ class _LimitedCFFGlyph:
             pen,
             self._glyph_set._font_name,
             getattr(inner, "blender", None),
+            inner.charStrings,
         )
 
     def drawPoints(self, pen: Any) -> None:  # noqa: N802 (fontTools glyph protocol)
