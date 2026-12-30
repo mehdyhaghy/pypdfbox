@@ -146,7 +146,7 @@ Full notes for each release are on
 [GitHub Releases](https://github.com/mehdyhaghy/pypdfbox/releases); the
 porting history before 1.0.0 is in git history.
 
-### 2.8.0 (unreleased)
+### 2.8.0 (2026-12-30)
 
 - **Encryption defaults to AES-256** when no key length is set, for password and certificate policies (PDFBOX-6397). It was 40-bit RC4, which is not secure. Readers without AES-256 support (before Acrobat X) can't open such files; call `set_encryption_key_length(128)` for them. Explicit key lengths behave as before.
 - Encryption: passwords given as `str` are encoded for the encryption revision, and `/Perms` is checked against `/P`; on a mismatch only the permissions in both apply (PDFBOX-6394, 6442, 5660). `PDDocument.protect` installs the security handler.
