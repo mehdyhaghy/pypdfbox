@@ -682,7 +682,7 @@ class TrueTypeFont:
             return None
         from .kerning_table import KerningTable
 
-        ft_kern = self._tt["kern"]
+        ft_kern = KerningTable.decompile_limited(self._tt)
         self._kern = KerningTable.from_fonttools(ft_kern, self)
         return self._kern
 
@@ -1391,13 +1391,10 @@ class TrueTypeFont:
 
         The primary path re-reads the raw table bytes from the underlying
         stream through :meth:`NamingTable.read` — byte-for-byte the same
-        walk upstream ``NamingTable#read`` performs (computed string-storage
-        base at 6 + 12*numRecords, the PDFBOX-2608 offset guard keeping
-        invalid records with a ``None`` string, reads crossing the table end
-        into following file bytes, ``OSError`` past EOF). fontTools' own
-        ``name`` decompile diverges from PDFBox on all of those (it honours
-        the declared storage offset and silently DROPS malformed records),
-        so projecting ``TTFont["name"].names`` is only kept as a fallback
+        walk upstream ``NamingTable#read`` performs (records with a string
+        outside of the table are kept with a ``None`` string, PDFBOX-2608 and
+        PDFBOX-6398). fontTools' own ``name`` decompile silently DROPS
+        malformed records, so projecting ``TTFont["name"].names`` is only kept as a fallback
         for reader-less in-memory ``TTFont`` objects (synthesised fonts).
         """
         if self._naming_resolved:

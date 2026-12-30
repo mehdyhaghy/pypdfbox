@@ -11,6 +11,7 @@ Upstream is package-private; pypdfbox surfaces it for parity with
 :meth:`PDVariableText.get_default_appearance_string`.
 """
 
+import logging
 from typing import TYPE_CHECKING
 
 from pypdfbox.contentstream.operator_name import OperatorName
@@ -82,6 +83,9 @@ def _resolve_fallback_font(font_name: str) -> PDFont:
     if mapped is not None:
         return PDFontFactory.create_default_font(mapped)
     return PDFontFactory.create_default_font(Standard14Fonts.HELVETICA)
+
+
+_LOG = logging.getLogger(__name__)
 
 
 class PDDefaultAppearanceString:
@@ -384,7 +388,7 @@ class PDDefaultAppearanceString:
         emitted from a /DA snippet that uses those operators still
         resolve via the destination /Resources.
         """
-        from pypdfbox.cos import COSName
+        from pypdfbox.cos import COSDictionary, COSName
         from pypdfbox.pdmodel.pd_resources import PDResources
 
         stream_resources = appearance_stream.get_resources()
@@ -393,13 +397,23 @@ class PDDefaultAppearanceString:
             appearance_stream.set_resources(stream_resources)
 
         # Fonts — the original upstream behaviour.
+        # PDFBOX-6404: check the entry without creating a PDFont. The
+        # appearance stream resources have no resource cache, so get_font()
+        # would parse an embedded font again for every field. An existing
+        # entry with the same name is left intact (ISO 32000-2, 12.7.4.3).
         font_name = self._font_name
-        if font_name is not None and stream_resources.get_font(font_name) is None:
-            font = self.get_font()
-            if font is not None:  # pragma: no branch
-                # Defensive: get_font() either returns a resolved font or
-                # raises; the False arm has no live caller.
-                stream_resources.put(font_name, font)
+        if font_name is not None:
+            stream_fonts = stream_resources.get_cos_object().get_cos_dictionary(
+                COSName.get_pdf_name("Font")
+            )
+            if stream_fonts is None or not isinstance(
+                stream_fonts.get_dictionary_object(font_name), COSDictionary
+            ):
+                font = self.get_font()
+                if font is not None:  # pragma: no branch
+                    # Defensive: get_font() either returns a resolved font or
+                    # raises; the False arm has no live caller.
+                    stream_resources.put(font_name, font)
 
         # Additional resource kinds the /DA stream referenced (extension
         # over upstream's ``// todo: other kinds of resource…``).
@@ -409,7 +423,11 @@ class PDDefaultAppearanceString:
                 continue
             if not self._default_resources.has_color_space(cs_name):
                 continue
-            cs = self._default_resources.get_color_space(cs_name)
+            try:
+                cs = self._default_resources.get_color_space(cs_name)
+            except OSError as exc:
+                _LOG.warning("Skipping color space %s: %s", cs_name.get_name(), exc)
+                continue
             if cs is not None:  # pragma: no branch
                 # Defensive: has_color_space True guarantees get_color_space
                 # returns a live object; the False arm has no live caller.

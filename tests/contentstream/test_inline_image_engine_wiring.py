@@ -9,6 +9,8 @@ need only model one paint path.
 
 from typing import Any
 
+import pytest
+
 from pypdfbox.contentstream.pdf_graphics_stream_engine import (
     PDFGraphicsStreamEngine,
 )
@@ -199,3 +201,31 @@ def test_bi_with_none_data_does_not_raise() -> None:
     operands: list[COSBase] = []
     engine.process_operator(op, operands)
     assert len(engine.inline_images) == 0
+
+
+# ---- images where the color is set outside (PDFBOX-6409) ----
+
+
+class _UncoloredEngine(_RecordingEngine):
+    """Behaves as in a Type 3 glyph that starts with d1."""
+
+    def operator_exception(self, operator: Any, operands: Any, exc: Exception) -> None:
+        raise exc
+
+    def show(self, parameters: bytes) -> None:
+        self._should_process_color_operators = False
+        # the filter is unknown, so decoding the data would fail
+        data = b"BI " + parameters + b" /W 1 /H 1 /F /Unknown ID 0 EI "
+        self._process_bytes(data)
+
+
+def test_uncolored_engine_skips_image_without_decoding() -> None:
+    engine = _UncoloredEngine()
+    engine.show(b"/BPC 8 /CS /G")
+    assert engine.inline_images == []
+
+
+@pytest.mark.parametrize("key", [b"/IM", b"/ImageMask"], ids=["short", "long"])
+def test_uncolored_engine_decodes_image_mask(key: bytes) -> None:
+    with pytest.raises(OSError, match="Unknown"):
+        _UncoloredEngine().show(key + b" true")

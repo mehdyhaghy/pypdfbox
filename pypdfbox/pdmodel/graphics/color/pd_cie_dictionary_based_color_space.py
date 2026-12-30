@@ -6,13 +6,31 @@ Mirrors ``org.apache.pdfbox.pdmodel.graphics.color.PDCIEDictionaryBasedColorSpac
 import functools
 from typing import cast
 
-from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
+from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSNumber
 
 from .pd_cie_based_color_space import PDCIEBasedColorSpace
 from .pd_tristimulus import PDTristimulus
 
 _WHITE_POINT = COSName.get_pdf_name("WhitePoint")
 _BLACK_POINT = COSName.get_pdf_name("BlackPoint")
+
+
+def is_tristimulus(array: COSArray) -> bool:
+    """Return ``True`` if the array has three numbers (PDFBOX-6422)."""
+    return array.size() >= 3 and all(
+        isinstance(array.get_object(i), COSNumber) for i in range(3)
+    )
+
+
+def read_tristimulus(
+    dictionary: COSDictionary, key: COSName, default: list[float]
+) -> list[float]:
+    """Return the three numbers of the array ``key``, or ``default`` if it is
+    missing or invalid."""
+    entry = dictionary.get_dictionary_object(key)
+    if isinstance(entry, COSArray) and is_tristimulus(entry):
+        return entry.to_float_array()[:3]
+    return list(default)
 
 
 # IEC 61966-2-1 sRGB matrix (linear sRGB from D65-relative XYZ).
@@ -234,7 +252,7 @@ class PDCIEDictionaryBasedColorSpace(PDCIEBasedColorSpace):
         if wp is None:
             entry = self.dictionary.get_dictionary_object(_WHITE_POINT)
             wp = entry if isinstance(entry, COSArray) else None
-        if wp is None:
+        if wp is None or not is_tristimulus(wp):
             wp = COSArray()
             wp.add(COSFloat.ONE)
             wp.add(COSFloat.ONE)
@@ -247,7 +265,7 @@ class PDCIEDictionaryBasedColorSpace(PDCIEBasedColorSpace):
         entry = self.dictionary.get_dictionary_object(_BLACK_POINT)
         if isinstance(entry, COSArray):
             bp = entry
-        if bp is None:
+        if bp is None or not is_tristimulus(bp):
             bp = COSArray()
             bp.add(COSFloat.ZERO)
             bp.add(COSFloat.ZERO)

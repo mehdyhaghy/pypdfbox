@@ -450,6 +450,9 @@ class PDCIDFont(PDFont):
         out: dict[int, tuple[float, float, float]],
         ranges: list[tuple[int, int, tuple[float, float, float]]],
     ) -> None:
+        # Upstream looks for the metrics of a single CID first and then for the
+        # first matching range, so ranges are added after the loop.
+        parsed_ranges: list[tuple[int, int, tuple[float, float, float]]] = []
         i = 0
         n = arr.size()
         while i < n:
@@ -521,18 +524,17 @@ class PDCIDFont(PDFont):
                     fourth.float_value(),
                     fifth.float_value(),
                 )
-                count = c2 - c + 1
-                if count <= 0:
-                    i += 5
-                    continue
-                if count > _W2_RANGE_EXPANSION_LIMIT:
-                    ranges.append((c, c2, triple))
-                else:
-                    for cid in range(c, c2 + 1):
-                        out[cid] = triple
+                if c2 >= c:
+                    parsed_ranges.append((c, c2, triple))
                 i += 5
             else:
                 i += 2
+        for c, c2, triple in parsed_ranges:
+            if ranges or c2 - c + 1 > _W2_RANGE_EXPANSION_LIMIT:
+                ranges.append((c, c2, triple))
+            else:
+                for cid in range(c, c2 + 1):
+                    out.setdefault(cid, triple)
 
     # ---------- /CIDToGIDMap ----------
 

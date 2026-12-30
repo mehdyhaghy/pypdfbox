@@ -830,3 +830,24 @@ def test_position_vector_w2_entry_overrides_default() -> None:
     v_x, v_y = font.get_position_vector(0x00)
     assert v_x == pytest.approx(0.05)
     assert v_y == pytest.approx(0.7)
+
+
+def test_load_returns_the_subclass() -> None:
+    # PDFBOX-6306
+    class CustomType0Font(PDType0Font):
+        pass
+
+    data = _TTF_FIXTURE.read_bytes()
+    assert type(CustomType0Font.load(None, data)) is CustomType0Font
+    assert type(CustomType0Font.load_vertical(None, data)) is CustomType0Font
+    assert type(PDType0Font.load(None, data)) is PDType0Font
+
+
+def test_read_code_without_codespace_range_raises() -> None:
+    # PDFBOX-6435
+    font = _build_type0(_build_descendant())
+    encoding = COSStream()
+    encoding.set_raw_data(b"/CMapName /NoCodespace def")
+    font.get_cos_object().set_item(_ENCODING, encoding)
+    with pytest.raises(OSError, match="Can't read 4 bytes into 0-sized buffer"):
+        font.read_code(b"\x01\x02", 0)

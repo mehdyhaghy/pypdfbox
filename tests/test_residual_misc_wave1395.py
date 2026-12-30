@@ -265,52 +265,6 @@ def test_pdf_text2_html_write_paragraph_end_routes_through_sink() -> None:
     assert any("</b>" in chunk for chunk in captured)
 
 
-# ---------- cos_writer placeholder /ByteRange contains a None integer ----------
-
-
-def test_cos_writer_placeholder_byterange_with_none_integer_is_skipped() -> None:
-    """Line 1290 — placeholder /ByteRange where ``to_cos_number_integer_list``
-    contains a ``None`` short-circuits with ``continue`` (does not treat
-    the dictionary as a signed/timestamp dict).
-
-    Wires the sig dict into the doc as an indirect object so
-    ``doc.get_objects()`` returns it during iteration. Stubs
-    ``COSArray.to_cos_number_integer_list`` so the returned list contains
-    a ``None`` (the wave 1361 fix point where a malformed PDF could yield
-    a non-integer entry in a ByteRange array)."""
-    from unittest.mock import patch
-
-    from pypdfbox.cos import COSArray, COSDictionary, COSInteger, COSName
-    from pypdfbox.cos.cos_object_key import COSObjectKey
-    from pypdfbox.pdfwriter.cos_writer import COSWriter
-    from pypdfbox.pdmodel.pd_document import PDDocument
-
-    doc = PDDocument()
-    sig_dict = COSDictionary()
-    sig_dict.set_name(COSName.TYPE, "Sig")
-    br = COSArray()
-    br.add(COSInteger.get(0))
-    br.add(COSInteger.get(0))
-    br.add(COSInteger.get(0))
-    br.add(COSInteger.get(0))
-    sig_dict.set_item(COSName.get_pdf_name("ByteRange"), br)
-    # Register the sig dict as an indirect object so doc.get_objects() yields it.
-    cos_doc = doc.get_document()
-    indirect = cos_doc.get_object_from_pool(COSObjectKey(900, 0))
-    indirect.set_object(sig_dict)
-
-    writer = COSWriter.__new__(COSWriter)
-    writer._incremental_input = None
-    # Stub to_cos_number_integer_list so it returns a list with a None
-    # — this fires the ``any(i is None for i in ints): continue`` arm.
-    with patch.object(
-        COSArray, "to_cos_number_integer_list", return_value=[0, None, 0, 0]
-    ):
-        # Must not raise — the ``None`` integer takes the ``continue``
-        # branch before reaching the placeholder-detection raise.
-        writer._reject_signed_with_byterange_placeholder(cos_doc)
-
-
 # ---------- PDShadingType7 decode-None branch ----------
 
 

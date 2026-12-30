@@ -365,16 +365,7 @@ def test_decrypt_run_in_place_invalid_password_branch(
 
     monkeypatch.setattr(decrypt_mod, "decrypt_pdf", _fail)
 
-    # Owner password required to strip /Encrypt; the probe-load auto-
-    # decrypts via the empty user password, but the owner check at
-    # line 191 will block unless we set owner permission. Patch
-    # ``is_owner_permission`` so we hit the in-place branch instead.
-    from pypdfbox.pdmodel.encryption.access_permission import (
-        AccessPermission,
-    )
-    monkeypatch.setattr(AccessPermission, "is_owner_permission", lambda self: True)
-
-    rc = cli.run_cli(["decrypt", "-i", str(src)])
+    rc = cli.run_cli(["decrypt", "-i", str(src), "-password", "owner"])
     assert rc == 1
     out = capsys.readouterr().out
     assert "late password failure" in out

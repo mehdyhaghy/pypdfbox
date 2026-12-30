@@ -3,7 +3,7 @@
 Targets the cache-miss / cache-hit equality branches in
 ``TilingPaintParameter.equals`` (matrix mismatch, pattern dict mismatch,
 colour space mismatch, color None-vs-non-None, color color-space
-mismatch, color to_rgb OSError swallow, identical-color short-circuit),
+mismatch, color component comparison, identical-color short-circuit),
 plus ``to_string`` and ``__repr__``.
 
 Also exercises the factory's matrix-clone path, weakref fallback for
@@ -50,26 +50,18 @@ class _StubColorSpace:
 
 
 class _StubColor:
-    def __init__(self, rgb: tuple[float, float, float], cs: _StubColorSpace) -> None:
-        self._rgb = rgb
+    def __init__(self, components: tuple[float, ...], cs: _StubColorSpace) -> None:
+        self._components = components
         self._cs = cs
 
     def get_color_space(self) -> _StubColorSpace:
         return self._cs
 
-    def to_rgb(self) -> tuple[float, float, float]:
-        return self._rgb
+    def get_components(self) -> list[float]:
+        return list(self._components)
 
-
-class _BoomColor:
-    def __init__(self, cs: _StubColorSpace) -> None:
-        self._cs = cs
-
-    def get_color_space(self) -> _StubColorSpace:
-        return self._cs
-
-    def to_rgb(self) -> tuple[float, float, float]:
-        raise OSError("blast")
+    def get_pattern_name(self) -> None:
+        return None
 
 
 class _StubDrawer:
@@ -146,28 +138,19 @@ def test_parameter_color_color_space_mismatch_not_equal() -> None:
     assert a.equals(b) is False
 
 
-def test_parameter_color_to_rgb_difference_not_equal() -> None:
+def test_parameter_color_component_difference_not_equal() -> None:
     cs = _StubColorSpace("X")
     a = TilingPaintParameter(None, None, None, _StubColor((1.0, 0.0, 0.0), cs), "X")
     b = TilingPaintParameter(None, None, None, _StubColor((0.0, 1.0, 0.0), cs), "X")
     assert a.equals(b) is False
 
 
-def test_parameter_color_to_rgb_match_equal_when_other_fields_match() -> None:
+def test_parameter_equal_color_components_give_equal_keys_and_hashes() -> None:
     cs = _StubColorSpace("X")
     a = TilingPaintParameter(None, None, None, _StubColor((1.0, 0.0, 0.0), cs), "X")
     b = TilingPaintParameter(None, None, None, _StubColor((1.0, 0.0, 0.0), cs), "X")
     assert a.equals(b) is True
-
-
-def test_parameter_color_to_rgb_oserror_treated_as_not_equal() -> None:
-    """The ``to_rgb`` call wraps OSError in a debug log and treats the
-    parameters as unequal (lines 110-112).
-    """
-    cs = _StubColorSpace("X")
-    a = TilingPaintParameter(None, None, None, _BoomColor(cs), "X")
-    b = TilingPaintParameter(None, None, None, _StubColor((0, 0, 0), cs), "X")
-    assert a.equals(b) is False
+    assert hash(a) == hash(b)
 
 
 def test_parameter_xform_mismatch_not_equal() -> None:
@@ -212,10 +195,13 @@ def test_parameter_hash_includes_none_fallback() -> None:
 def test_factory_returns_cached_paint_for_repeated_create() -> None:
     factory = TilingPaintFactory(_StubDrawer())
     pat = _StubPattern(cos_dict=None)
-    p1 = factory.create(pat, None, None, "xform")
-    p2 = factory.create(pat, None, None, "xform")
-    # Same key -> cache hit (weakref still alive for at least one call).
-    assert isinstance(p1, type(p2))
+    assert factory.get_statistic() == ""
+    # equal colors in different objects must hit the cache (PDFBOX-6393)
+    cs = _StubColorSpace("CS")
+    p1 = factory.create(pat, cs, _StubColor((0.5,), cs), "xform")
+    p2 = factory.create(pat, cs, _StubColor((0.5,), cs), "xform")
+    assert p1 is p2
+    assert factory.get_statistic() == "hits: 1, misses: 1"
 
 
 def test_factory_caches_with_initial_matrix_path() -> None:

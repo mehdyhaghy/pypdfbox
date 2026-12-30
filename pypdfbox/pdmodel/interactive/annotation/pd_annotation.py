@@ -164,7 +164,8 @@ class PDAnnotation:
         from .pd_annotation_polyline import PDAnnotationPolyline
         from .pd_annotation_popup import PDAnnotationPopup
         from .pd_annotation_printer_mark import PDAnnotationPrinterMark
-        from .pd_annotation_redact import PDAnnotationRedact
+        from .pd_annotation_projection import PDAnnotationProjection
+        from .pd_annotation_redaction import PDAnnotationRedaction
         from .pd_annotation_rubber_stamp import PDAnnotationRubberStamp
         from .pd_annotation_screen import PDAnnotationScreen
         from .pd_annotation_sound import PDAnnotationSound
@@ -230,8 +231,10 @@ class PDAnnotation:
             return PDAnnotationSound(cos_dict)
         if subtype == PDAnnotationScreen.SUB_TYPE:
             return PDAnnotationScreen(cos_dict)
-        if subtype == PDAnnotationRedact.SUB_TYPE:
-            return PDAnnotationRedact(cos_dict)
+        if subtype == PDAnnotationRedaction.SUB_TYPE:
+            return PDAnnotationRedaction(cos_dict)
+        if subtype == PDAnnotationProjection.SUB_TYPE:
+            return PDAnnotationProjection(cos_dict)
         if subtype == PDAnnotation3D.SUB_TYPE:
             return PDAnnotation3D(cos_dict)
         if subtype == PDAnnotationWatermark.SUB_TYPE:

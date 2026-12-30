@@ -1,6 +1,9 @@
+import zlib
+
 import pytest
 
-from pypdfbox.cos import COSArray, COSInteger, COSName, COSStream
+from pypdfbox.cos import COSArray, COSInteger, COSName, COSObject, COSStream
+from pypdfbox.filter import FilterFactory
 from pypdfbox.io import MemoryUsageSetting, ScratchFile
 
 
@@ -333,3 +336,25 @@ def test_length_dict_uses_cached_integer_zero() -> None:
             pass
         length_entry = s.get_dictionary_object(COSName.LENGTH)  # type: ignore[attr-defined]
         assert length_entry is COSInteger.get(0)
+
+
+def test_filter_array_with_indirect_name_is_resolved() -> None:
+    """PDFBOX-6321."""
+    stream = COSStream()
+    stream.set_raw_data(zlib.compress(b"hello"))
+    name = COSObject(5, 0, resolved=COSName.get_pdf_name("FlateDecode"))
+    stream.set_item("Filter", COSArray([name]))
+    assert stream.get_filter_list() == [COSName.get_pdf_name("FlateDecode")]
+    assert stream.to_byte_array() == b"hello"
+
+
+def test_create_view_with_given_filters() -> None:
+    """PDFBOX-6400: ``createView(List<Filter>)`` decodes with these filters only."""
+    stream = COSStream()
+    stream.set_data(b"hello", ["FlateDecode", "ASCIIHexDecode"])
+    with stream.create_view([FilterFactory.get("FlateDecode")]) as view:
+        assert view.read_fully(view.length()).upper().startswith(b"68656C6C6F")
+    with stream.create_view([]) as view:
+        assert view.read_fully(view.length()) == stream.get_raw_data()
+    with stream.create_view() as view:
+        assert view.read_fully(view.length()) == b"hello"

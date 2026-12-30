@@ -463,11 +463,10 @@ class PDFStreamEngine:
 
         1. ``data is None`` or empty → no image is built and no draw hook
            fires (upstream ``if (data == null || data.length == 0) return``).
-        2. ``image.is_empty()`` after the filter chain decodes → no draw
+        2. a non-stencil image while colour operators are suppressed →
+           no draw, and the data is not decoded (PDFBOX-6409).
+        3. ``image.is_empty()`` after the filter chain decodes → no draw
            (upstream ``if (image.isEmpty()) return``).
-        3. a non-stencil image while colour operators are suppressed →
-           no draw (upstream
-           ``if (!image.isStencil() && !isShouldProcessColorOperators()) return``).
 
         If the parser did not attach a parameter dict (malformed stream) we
         synthesise an empty :class:`COSDictionary` so the PDInlineImage
@@ -494,6 +493,14 @@ class PDFStreamEngine:
         params = operator.get_image_parameters()
         if params is None:
             params = COSDictionary()
+        # Only image masks are painted where the color is set outside
+        # (uncolored tiling patterns, Type 3 glyphs starting with d1), so skip
+        # other images before decoding them (PDFBOX-6409).
+        if not self._should_process_color_operators and not params.get_boolean(
+            "IM", "ImageMask", False
+        ):
+            self._invoke_inline_image_stub(operator, operands)
+            return
         try:
             image = PDInlineImage(params, data, self.get_resources())
         except OSError as exc:
@@ -502,13 +509,8 @@ class PDFStreamEngine:
             # error path).
             self.operator_exception(operator, operands, exc)
             return
-        # Upstream skips the draw for an empty raster, and for a non-stencil
-        # image while colour operators are suppressed (uncoloured tiling
-        # pattern / Type3 d1 glyph).
-        skip_draw = image.is_empty() or (
-            not image.is_stencil() and not self._should_process_color_operators
-        )
-        if not skip_draw:
+        # maybe something went wrong when decoding the image data
+        if not image.is_empty():
             try:
                 self.show_inline_image(image)
             except OSError as exc:

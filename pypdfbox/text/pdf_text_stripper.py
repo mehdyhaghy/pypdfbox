@@ -35,6 +35,12 @@ from .word_with_text_positions import WordWithTextPositions
 
 _log = logging.getLogger(__name__)
 
+_B: COSName = COSName.get_pdf_name("B")
+
+# Each glyph is tested against the beads of its page, so their number must be
+# limited.
+_MAX_BEADS_PER_PAGE = 1000
+
 # PDFBOX-6361 (upstream ``PDFStreamEngine``): the operators executed per page
 # in streams nested deeper than a form called from the page are limited in
 # proportion to the operators executed above them.
@@ -6056,12 +6062,30 @@ class PDFTextStripper:
             return slots
         return [s for s in slots if s]
 
-    @staticmethod
-    def _bead_rectangles_java(page: PDPage) -> list[tuple[float, float, float, float] | None]:
+    def _has_too_many_beads(self, page: PDPage) -> bool:
+        """Whether ``page`` has too many beads to test each glyph against
+        them (PDFBOX-6364). Reads only the size of ``/B``."""
+        cos_page = getattr(page, "get_cos_object", None)
+        beads = cos_page().get_dictionary_object(_B) if cos_page is not None else None
+        if not isinstance(beads, COSArray) or beads.size() <= _MAX_BEADS_PER_PAGE:
+            return False
+        _log.warning(
+            "Page %d has %d beads, more than %d, so its text is not separated by beads",
+            self._current_page_no,
+            beads.size(),
+            _MAX_BEADS_PER_PAGE,
+        )
+        return True
+
+    def _bead_rectangles_java(
+        self, page: PDPage
+    ) -> list[tuple[float, float, float, float] | None]:
         """Upstream ``fillBeadRectangles``: each bead rectangle moved into
         the frame of ``TextPosition.get_x()`` / ``get_y()`` (relative to the
         cropbox, rotated like the page, y=0 at the top), PDFBOX-6340;
         ``None`` for a bead without a rectangle."""
+        if self._has_too_many_beads(page):
+            return []
         try:
             beads = page.get_thread_beads()
         except Exception:  # defensive: malformed /B
@@ -6650,6 +6674,9 @@ class PDFTextStripper:
         same shape upstream callers see.
         """
         rects: list[tuple[float, float, float, float]] = []
+        if self._has_too_many_beads(page):
+            self._bead_rectangles = rects
+            return rects
         try:
             beads = page.get_thread_beads()
         except Exception:  # defensive: malformed /B

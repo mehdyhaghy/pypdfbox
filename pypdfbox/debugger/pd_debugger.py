@@ -42,7 +42,9 @@ Behavioural deviations from upstream are recorded in CHANGES.md:
 """
 
 import contextlib
+import functools
 import logging
+import secrets
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -158,6 +160,7 @@ class PDFDebugger:
             self._current_tree_view_mode = initial_view_mode
 
         self._document: PDDocument | None = None
+        self._document_password: str | bytes = ""
         self._current_file_path: str | None = None
 
         # Persistent prefs / recent-files history. Mirrors upstream
@@ -1233,10 +1236,111 @@ class PDFDebugger:
         if not chosen:
             return
         try:
-            self._document.set_all_security_to_be_removed(True)
-            self._document.save(chosen)
+            if self._prepare_for_saving():
+                self._document.save(chosen)
         except OSError as ex:
             ErrorDialog(ex).set_visible(True)
+
+    def _prepare_for_saving(self) -> bool:
+        """Prepare the encryption of the document before it is saved.
+
+        Mirrors upstream's private ``prepareForSaving()``. A document which
+        wasn't opened with the owner password keeps its encryption, with the
+        same user password and permissions and a random owner password. For a
+        document opened with the owner password, the user is asked whether to
+        keep the encryption, with the same owner password and permissions, or
+        to remove it. Returns ``False`` if the user canceled saving.
+        """
+        from pypdfbox.pdmodel.encryption import (
+            AccessPermission,
+            StandardProtectionPolicy,
+            StandardSecurityHandler,
+        )
+
+        document = self._document
+        if document is None:
+            return False
+        document.set_all_security_to_be_removed(False)
+        if not document.is_encrypted():
+            return True
+        ap = document.get_current_access_permission()
+        encryption = document.get_encryption()
+        # the permissions are read only unless the document was opened with the
+        # owner password, there is no owner password with certificates. Check the
+        # filter: there is no handler anymore if the document was saved before.
+        is_owner = (
+            not ap.is_read_only()
+            if encryption.get_filter() == StandardSecurityHandler.FILTER
+            else ap.is_owner_permission()
+        )
+        password = self._document_password
+        if isinstance(password, bytes):
+            # revision 5 and later use UTF-8 passwords
+            charset = "utf-8" if encryption.get_revision() >= 5 else "latin-1"
+            password = password.decode(charset)
+        if is_owner:
+            option, user_password = self._ask_keep_encryption()
+            if option == "remove":
+                document.set_all_security_to_be_removed(True)
+                return True
+            if option != "keep":
+                return False
+            owner_password = password
+        else:
+            owner_password = secrets.token_hex(16)
+            user_password = password
+        policy = StandardProtectionPolicy(
+            owner_password,
+            user_password,
+            AccessPermission(encryption.get_permissions()),
+        )
+        policy.set_encryption_key_length(256)
+        document.protect(policy)
+        return True
+
+    def _ask_keep_encryption(self) -> tuple[str, str]:
+        """Ask whether to keep the encryption (the ``JOptionPane`` of upstream
+        ``prepareForSaving()``). Returns ``"keep"``, ``"remove"`` or
+        ``"cancel"``, and the user password to use when keeping it."""
+        dialog = tk.Toplevel(self._toplevel)
+        dialog.title("Save As")
+        dialog.transient(cast("tk.Wm", self._toplevel))
+        answer = "cancel"
+        user_password = tk.StringVar(dialog)
+
+        def _answer(option: str) -> None:
+            nonlocal answer
+            answer = option
+            dialog.destroy()
+
+        ttk.Label(
+            dialog, text="The document is encrypted. Keep the encryption or remove it?"
+        ).pack(padx=10, pady=(10, 5))
+        password_row = ttk.Frame(dialog)
+        password_row.pack(padx=10)
+        ttk.Label(
+            password_row, text="User password when keeping the encryption:"
+        ).pack(side="left")
+        ttk.Entry(password_row, textvariable=user_password, show="*", width=10).pack(
+            side="left"
+        )
+        button_row = ttk.Frame(dialog)
+        button_row.pack(padx=10, pady=10)
+        for text, option in (
+            ("Keep encryption", "keep"),
+            ("Remove encryption", "remove"),
+            ("Cancel", "cancel"),
+        ):
+            ttk.Button(
+                button_row, text=text, command=functools.partial(_answer, option)
+            ).pack(side="left", padx=2)
+        dialog.bind("<Return>", lambda _event: _answer("keep"))
+        dialog.bind("<Escape>", lambda _event: _answer("cancel"))
+        with contextlib.suppress(tk.TclError):
+            # fails while the window isn't viewable yet
+            dialog.grab_set()
+        dialog.wait_window()
+        return answer, user_password.get()
 
     def _save_decoded_stream(self) -> None:
         """Save the decoded body of the currently selected stream."""
@@ -1714,10 +1818,6 @@ class PDFDebugger:
 
     def _read_pdf_file(self, file_path: str, password: str | bytes = "") -> None:
         """Open ``file_path`` and rebuild the tree."""
-        # Local import to avoid a heavy import at module load time, and
-        # to keep tests that exercise non-loading paths trivially light.
-        from pypdfbox.pdmodel import PDDocument
-
         if self._document is not None:
             with contextlib.suppress(Exception):
                 self._document.close()
@@ -1729,14 +1829,9 @@ class PDFDebugger:
 
         self._current_file_path = file_path
         self._recent_files.remove_file(file_path)
-        # Pass the password only when provided; ``PDDocument.load`` rejects
-        # an empty bytes value on un-encrypted documents in some test
-        # corpora.
-        self._document = (
-            PDDocument.load(file_path, password)
-            if password
-            else PDDocument.load(file_path)
-        )
+        opener = self._document_opener(file_path, password)
+        self._document = opener.parse()
+        self._document_password = opener.password
 
         self._enable_document_actions()
         self.init_tree()
@@ -1754,8 +1849,6 @@ class PDFDebugger:
         """Open a remote PDF and rebuild the tree."""
         from urllib.parse import urlparse
         from urllib.request import urlopen
-
-        from pypdfbox.pdmodel import PDDocument
 
         parsed = urlparse(url_string)
         if not parsed.scheme:
@@ -1775,9 +1868,9 @@ class PDFDebugger:
         # ``RandomAccessReadBuffer.createBufferFromStream(url.openStream())``.
         with urlopen(url_string) as response:  # user-supplied URL
             data = response.read()
-        self._document = (
-            PDDocument.load(data, password) if password else PDDocument.load(data)
-        )
+        opener = self._document_opener(data, password)
+        self._document = opener.parse()
+        self._document_password = opener.password
 
         self._enable_document_actions()
         self.init_tree()
@@ -1916,36 +2009,33 @@ class PDFDebugger:
         :meth:`PDDocument.load` raises after exhausting password
         retries.
         """
+        return self._document_opener(source, password).parse()
+
+    def _document_opener(
+        self, source: str | Path | bytes, password: str | bytes
+    ) -> DocumentOpener:
+        """Build the :class:`DocumentOpener` for ``source`` (an anonymous
+        subclass per input type upstream)."""
         from pypdfbox.pdmodel import PDDocument
 
         opener = DocumentOpener(password=password, master=self._toplevel)
 
         def _open() -> PDDocument:
+            # An empty password is passed too, so that a document which needs
+            # one is rejected here and the user is asked for it.
             if isinstance(source, bytes):
-                return (
-                    PDDocument.load(source, opener.password)
-                    if opener.password
-                    else PDDocument.load(source)
-                )
+                return PDDocument.load(source, opener.password)
             text = str(source)
             if text.startswith(("http://", "https://", "file:")):
                 from urllib.request import urlopen
 
                 with urlopen(text) as response:  # user-supplied URL
                     data = response.read()
-                return (
-                    PDDocument.load(data, opener.password)
-                    if opener.password
-                    else PDDocument.load(data)
-                )
-            return (
-                PDDocument.load(text, opener.password)
-                if opener.password
-                else PDDocument.load(text)
-            )
+                return PDDocument.load(data, opener.password)
+            return PDDocument.load(text, opener.password)
 
         opener.open = _open  # type: ignore[method-assign]
-        return opener.parse()
+        return opener
 
     def flush_to_disk(
         self, target: str | Path, *, remove_security: bool = True
@@ -1953,10 +2043,9 @@ class PDFDebugger:
         """Save the current document to ``target`` on disk.
 
         Headless companion to :meth:`_save_as_menu_item_action_performed`
-        — the latter pops a Tk file-chooser, this one just writes. The
-        ``remove_security`` toggle mirrors upstream's
-        ``document.setAllSecurityToBeRemoved(true)`` call inside the
-        Save-as handler. No-op when no document is loaded.
+        — the latter pops a Tk file-chooser and asks what to do with the
+        encryption, this one just writes, without encryption unless
+        ``remove_security`` is ``False``. No-op when no document is loaded.
         """
         if self._document is None:
             return

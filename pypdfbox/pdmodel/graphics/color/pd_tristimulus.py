@@ -33,9 +33,11 @@ class PDTristimulus:
         return self._values
 
     def _read(self, idx: int) -> float:
-        entry = self._values.get(idx)
-        if isinstance(entry, COSNumber):
-            return entry.float_value()
+        # 0 if the value is missing or not a number
+        if idx < self._values.size():
+            entry = self._values.get_object(idx)
+            if isinstance(entry, COSNumber):
+                return entry.float_value()
         return 0.0
 
     def _write(self, idx: int, value: float) -> None:
@@ -64,6 +66,13 @@ class PDTristimulus:
     def set_z(self, z: float) -> None:
         """Set the Z value."""
         self._write(2, z)
+
+    def __str__(self) -> str:
+        return f"PDTristimulus{{{self.get_x()}, {self.get_y()}, {self.get_z()}}}"
+
+    def to_string(self) -> str:
+        """Mirror of upstream ``PDTristimulus.toString()``."""
+        return self.__str__()
 
 
 __all__ = ["PDTristimulus"]

@@ -7,11 +7,20 @@ on a name-keyed OTF being present on the host (mirrors the strategy in
 import io
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from fontTools.fontBuilder import FontBuilder
+from fontTools.misc.psCharStrings import T2CharString
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.ttLib import TTFont
 
+from pypdfbox.fontbox.cff._subr_limits import limited_glyph_set
 from pypdfbox.fontbox.cff.cff_font import CFFFont, read_charset, read_encoding
 from pypdfbox.fontbox.cff.cff_type1_font import CFFType1Font
+from pypdfbox.fontbox.cff.type2_char_string import Type2CharString
+from pypdfbox.fontbox.ttf.otf_parser import OTFParser
+from pypdfbox.fontbox.ttf.true_type_font import TrueTypeFont
 
 # Candidate locations for a name-keyed CFF font (Type 1 flavour).
 _TYPE1_OTF_CANDIDATES = [
@@ -295,3 +304,92 @@ def test_add_to_private_dict_layers_over_parsed_dict() -> None:
     # Overlay overrides on collision.
     f.add_to_private_dict("defaultWidthX", 999)
     assert f.get_private_dict()["defaultWidthX"] == 999
+
+
+# ---------- accented glyphs and invalid subroutine calls ----------
+
+
+def _otf_with_programs(**programs: list[object]) -> TrueTypeFont:
+    names = [".notdef", "A", "B", "acute", "Aacute"]
+
+    def program(name: str) -> T2CharString:
+        size = {"A": 100, "B": 50, "acute": 10}.get(name)
+        if size is None:
+            return T2CharString(program=["endchar"])
+        square = [0, 0, "rmoveto", size, "hlineto", size, "vlineto", -size, "hlineto"]
+        return T2CharString(program=[*square, "endchar"])
+
+    fb = FontBuilder(1000, isTTF=False)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap({65: "A"})
+    fb.setupCFF("T", {}, {name: program(name) for name in names}, {})
+    fb.setupHorizontalMetrics(dict.fromkeys(names, (500, 0)))
+    fb.setupHorizontalHeader()
+    fb.setupNameTable({"psName": "T"})
+    fb.setupOS2()
+    fb.setupPost()
+    # Set the programs last, as fontTools can't calculate the bounds of a
+    # glyph that refers to itself.
+    built = io.BytesIO()
+    fb.save(built)
+    built.seek(0)
+    font = TTFont(built, recalcBBoxes=False)
+    char_strings = font["CFF "].cff[0].CharStrings
+    for name, new_program in programs.items():
+        char_strings[name].decompile()
+        char_strings[name].program = new_program
+    out = io.BytesIO()
+    font.save(out)
+    return OTFParser().parse(out.getvalue())
+
+
+def _endchar_seac(base: int, accent: int) -> list[object]:
+    return [200, 300, base, accent, "endchar"]
+
+
+_BASE_START = ("moveto", 0.0, 0.0)
+_ACCENT_START = ("moveto", 200.0, 300.0)
+
+
+@pytest.mark.parametrize(
+    ("programs", "starts"),
+    [
+        ({"Aacute": _endchar_seac(65, 194)}, [_BASE_START, _ACCENT_START]),
+        # PDFBOX-6377: the base is an accented glyph itself
+        (
+            {"Aacute": _endchar_seac(65, 194), "A": _endchar_seac(66, 194)},
+            [_ACCENT_START],
+        ),
+        # the glyph is its own base
+        ({"Aacute": _endchar_seac(65, 194), "A": _endchar_seac(65, 194)}, [_ACCENT_START]),
+    ],
+    ids=["valid", "nested", "nested_self_reference"],
+)
+def test_accented_glyph(
+    programs: dict[str, list[object]], starts: list[tuple[object, ...]]
+) -> None:
+    font = _otf_with_programs(**programs)
+    cff = font.get_cff()
+    assert isinstance(cff, CFFType1Font)
+
+    def moves(path: list[tuple[object, ...]]) -> list[tuple[object, ...]]:
+        return [command for command in path if command[0] == "moveto"]
+
+    assert moves(cff.get_path("Aacute")) == starts
+    assert moves(cff.get_type1_char_string("Aacute").get_path()) == starts
+
+    # the glyph set used for rendering
+    glyph_set = limited_glyph_set(font._tt.getGlyphSet(), "T")
+    pen = DecomposingRecordingPen(glyph_set)
+    glyph_set["Aacute"].draw(pen)
+    drawn = [args[0] for op, args in pen.value if op == "moveTo"]
+    assert drawn == [start[1:] for start in starts]
+
+
+def test_negative_subroutine_index_draws_nothing() -> None:
+    # PDFBOX-6415: index -1 must not wrap around to the last subroutine.
+    subr = T2CharString(program=[10, 10, "rmoveto", 5, "hlineto", "return"])
+    glyph = T2CharString(program=[-108, "callsubr", "endchar"])
+    glyph.private = SimpleNamespace(Subrs=[subr], nominalWidthX=0, defaultWidthX=0)
+    glyph.globalSubrs = []
+    assert Type2CharString(None, "T", "A", 1, glyph).get_path() == []

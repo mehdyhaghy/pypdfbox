@@ -27,6 +27,7 @@ from pypdfbox.pdmodel.font.encoding import (
     StandardEncoding,
     WinAnsiEncoding,
 )
+from tests.fontbox.ttf._composite_font import create_triangle_font
 
 _TTF_FIXTURE = (
     Path(__file__).parent.parent.parent
@@ -294,3 +295,17 @@ def test_load_rejects_unrecognised_source_type() -> None:
     """A source we can't interpret raises TypeError with a clear message."""
     with pytest.raises(TypeError, match="cannot read font bytes"):
         PDTrueTypeFont.load(None, 12345)  # type: ignore[arg-type]
+
+
+def test_damaged_glyph_table_uses_a_substitute(caplog: pytest.LogCaptureFixture) -> None:
+    # PDFBOX-6398: the damage is noticed when the font is loaded
+    font = PDTrueTypeFont()
+    descriptor = PDFontDescriptor()
+    stream = COSStream()
+    stream.set_raw_data(create_triangle_font(True, 2))
+    descriptor.set_font_file2(stream)
+    font.set_font_descriptor(descriptor)
+    font.get_cos_object().set_name(COSName.get_pdf_name("BaseFont"), "Helvetica")
+    assert font.get_true_type_font() is None
+    assert "failed to parse /FontFile2" in caplog.text
+    assert font.get_glyph_path(65)

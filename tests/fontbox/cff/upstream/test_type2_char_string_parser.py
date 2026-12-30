@@ -1,7 +1,7 @@
 """Port of upstream ``Type2CharStringParserTest`` from
 ``fontbox/src/test/java/org/apache/fontbox/cff/Type2CharStringParserTest.java``
 (PDFBOX-6308: subroutine nesting limit; PDFBOX-6344: fixed point operand;
-PDFBOX-6356: subroutine byte limit)."""
+PDFBOX-6356: subroutine byte limit; PDFBOX-6415: invalid subroutine calls)."""
 
 import pytest
 
@@ -120,3 +120,24 @@ def test_subr_bytes_limit_per_glyph() -> None:
     # calling it twice within one glyph exceeds the limit
     with pytest.raises(OSError):
         parser.parse(call_twice, [], local_subr_index, "c")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [bytes([251, 0, 10]), bytes([33, 10]), bytes([10]), bytes([14, 10])],
+    ids=["negative_index", "index_too_large", "no_operand", "command_operand"],
+)
+def test_pdf_box6415(data: bytes) -> None:
+    """A subroutine call without an integer operand, or with an index that is
+    out of range."""
+    with pytest.raises(OSError, match="invalid-subr-test-font"):
+        Type2CharStringParser("invalid-subr-test-font").parse(data, [], [b"\x0b"], "")
+
+
+def test_empty_subroutine() -> None:
+    """PDFBOX-6415: an empty subroutine called with no other data on the
+    stack."""
+    parser = Type2CharStringParser("invalid-subr-test-font")
+    # 32 is the operand -107, i.e. subroutine 0
+    assert parser.parse(bytes([SUBR_0, CALLSUBR]), [], [b""], "") == []
+    assert parser.parse(bytes([SUBR_0, CALLGSUBR]), [b""], None, "") == []

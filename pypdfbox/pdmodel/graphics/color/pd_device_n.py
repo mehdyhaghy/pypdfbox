@@ -6,10 +6,11 @@ from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName
 
 from .pd_color import PDColor
 from .pd_color_space import PDColorSpace
-from .pd_special_color_space import PDSpecialColorSpace
+from .pd_special_color_space import PDSpecialColorSpace, nested_color_space_name
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.common.function import PDFunction
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 
 # ---------- Process / Attributes wrappers ----------
@@ -31,14 +32,21 @@ class PDDeviceNProcess:
         return self._dictionary
 
     def get_color_space(self) -> PDColorSpace | None:
-        """Return the process color space, or ``None`` if absent."""
+        """Return the process color space, or ``None`` if absent or
+        malformed. Raises :class:`OSError` for a special color space, "which
+        may be any device or CIE-based colour space" (PDFBOX-6421)."""
         cos_cs = self._dictionary.get_dictionary_object("ColorSpace")
         if cos_cs is None:
             return None
         try:
-            return PDColorSpace.create(cos_cs)
+            color_space = PDColorSpace.create(cos_cs)
         except (TypeError, ValueError, OSError):
             return None
+        if isinstance(color_space, PDSpecialColorSpace):
+            raise OSError(
+                f"Illegal DeviceN process colorspace: {color_space.get_name()}"
+            )
+        return color_space
 
     def set_color_space(self, color_space: PDColorSpace | None) -> None:
         """Set the process ``/ColorSpace``. Pass ``None`` to remove it."""
@@ -180,12 +188,16 @@ class PDDeviceNAttributes:
         """Remove the optional ``/Process`` dictionary."""
         self.set_process(None)
 
-    def get_colorants(self) -> dict[str, PDColorSpace]:
+    def get_colorants(
+        self, resources: PDResources | None = None
+    ) -> dict[str, PDColorSpace]:
         """Return the ``/Colorants`` map (colorant name → color space).
 
         Each value is created via :meth:`PDColorSpace.create`. Entries
         whose color space cannot be created are silently skipped — keep
-        the lite path tolerant of partial dictionaries.
+        the lite path tolerant of partial dictionaries. So are special color
+        spaces other than Separation, where upstream raises since
+        PDFBOX-6411: such a colorant could contain this DeviceN itself.
 
         Side effect (matches upstream ``getColorants(PDResources)``,
         ``PDDeviceNAttributes.java`` line 80): when ``/Colorants`` is
@@ -200,12 +212,15 @@ class PDDeviceNAttributes:
             self._dictionary.set_item("Colorants", COSDictionary())
             return out
         for key in cos_colorants.key_set():
-            value = cos_colorants.get_dictionary_object(key)
+            # don't dereference, for the resource cache
+            value = cos_colorants.get_item(key)
             if value is None:
                 continue
             try:
-                cs = PDColorSpace.create(value)
+                cs = PDColorSpace.create(value, resources)
             except (TypeError, ValueError, OSError):
+                continue
+            if isinstance(cs, PDSpecialColorSpace) and cs.get_name() != "Separation":
                 continue
             if cs is not None:
                 out[key.get_name()] = cs
@@ -326,7 +341,12 @@ class PDDeviceN(PDSpecialColorSpace):
     # 32-bit float value, which is what a COSFloat 0.9 evaluates to.
     WHITE_THRESHOLD = struct.unpack("<f", struct.pack("<f", 0.9))[0]
 
-    def __init__(self, array: COSArray | None = None) -> None:
+    def __init__(
+        self,
+        array: COSArray | None = None,
+        resources: PDResources | None = None,
+    ) -> None:
+        check = array is not None
         if array is None:
             array = COSArray()
             array.add(COSName.get_pdf_name(self.NAME))
@@ -349,6 +369,20 @@ class PDDeviceN(PDSpecialColorSpace):
         # Whether the attributes are used for the conversion instead of the
         # tint transform; calculated on first use (PDFBOX-5074).
         self._use_attributes: bool | None = None
+        self._alternate_entry: COSBase | None = None
+        self._alternate_color_space: PDColorSpace | None = None
+        if check:
+            self._check_alternate_color_space()
+            # A dictionary with a /ColorSpace entry is resolved on first use:
+            # it may lead back here.
+            if not isinstance(
+                self._get_array_object(self._ALTERNATE_CS), COSDictionary
+            ):
+                self._resolve_alternate_color_space(resources)
+            attributes = self.get_attributes()
+            process = attributes.get_process() if attributes is not None else None
+            if process is not None:
+                process.get_color_space()  # raises if the kind is not allowed
 
     # ---------- abstract surface ----------
 
@@ -398,11 +432,39 @@ class PDDeviceN(PDSpecialColorSpace):
         self._array.set(self._COLORANT_NAMES, COSArray.of_cos_names(names))
 
     def get_alternate_color_space(self) -> PDColorSpace | None:
+        return self._resolve_alternate_color_space()
+
+    def _check_alternate_color_space(self) -> None:
+        # The alternate color space may be any device or CIE-based color space
+        # but not another special color space.
         assert self._array is not None
-        entry = self._get_array_object(self._ALTERNATE_CS)
-        if entry is None:
+        if self._array.size() not in (4, 5):
+            raise OSError(
+                "The array of a DeviceN colorspace must have 4 or 5 elements"
+            )
+        name = nested_color_space_name(self._get_array_object(self._ALTERNATE_CS))
+        if name in ("Indexed", "Pattern", "Separation", "DeviceN"):
+            raise OSError(f"Illegal DeviceN alternate colorspace: {name}")
+
+    def _resolve_alternate_color_space(
+        self, resources: PDResources | None = None
+    ) -> PDColorSpace | None:
+        assert self._array is not None
+        if self._array.size() <= self._ALTERNATE_CS:
             return None
-        return PDColorSpace.create(entry)
+        # don't dereference, so that the resource cache can be used
+        entry = self._array.get(self._ALTERNATE_CS)
+        if self._alternate_color_space is None or entry is not self._alternate_entry:
+            alternate = PDColorSpace.create(entry, resources)
+            # also needed after the early check: the entry may be a name
+            if isinstance(alternate, PDSpecialColorSpace):
+                raise OSError(
+                    "Illegal DeviceN alternate colorspace: "
+                    f"{alternate.get_name()}"
+                )
+            self._alternate_entry = entry
+            self._alternate_color_space = alternate
+        return self._alternate_color_space
 
     def set_alternate_color_space(self, alternate: PDColorSpace) -> None:
         assert self._array is not None
@@ -602,9 +664,7 @@ class PDDeviceN(PDSpecialColorSpace):
           masks any same-named process component (PDF 32000-1
           §8.6.6.5).
 
-        ``resources`` is accepted for surface compatibility — pypdfbox's
-        :meth:`PDDeviceNAttributes.get_colorants` does not require a
-        :class:`PDResources` because color spaces are eagerly resolved.
+        ``resources`` is passed to :meth:`PDDeviceNAttributes.get_colorants`.
         """
         attrs = self.get_attributes()
         # Reset cache fields whether or not we have attributes — keeps
@@ -615,7 +675,6 @@ class PDDeviceN(PDSpecialColorSpace):
         self._spot_color_spaces = []
         if attrs is None:
             return
-        del resources  # accepted for parity, not consumed (see docstring)
         colorant_names = self.get_colorant_names()
         self._num_colorants = len(colorant_names)
         self._colorant_to_component = [-1] * self._num_colorants
@@ -631,7 +690,7 @@ class PDDeviceN(PDSpecialColorSpace):
                     self._colorant_to_component[c] = -1
             self._process_color_space = process.get_color_space()
         self._spot_color_spaces = [None] * self._num_colorants
-        spot_colorants = attrs.get_colorants()
+        spot_colorants = attrs.get_colorants(resources)
         is_nchannel = self.is_n_channel()
         for c in range(self._num_colorants):
             name = colorant_names[c]

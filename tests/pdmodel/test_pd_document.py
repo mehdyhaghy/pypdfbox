@@ -7,6 +7,7 @@ import pytest
 from pypdfbox import PDDocument, PDPage
 from pypdfbox.cos import COSDictionary, COSDocument, COSName
 from pypdfbox.pdmodel import PDDocumentCatalog, PDPageTree
+from pypdfbox.pdmodel.encryption import AccessPermission, StandardProtectionPolicy
 
 
 def _save_to_bytes(doc: PDDocument) -> bytes:
@@ -1422,3 +1423,35 @@ def test_prepare_visible_signature_raises_on_incomplete_template() -> None:
     with pytest.raises(ValueError, match="Template is missing required objects"):
         doc.prepare_visible_signature(widget, acro, template)
     doc.close()
+
+
+def test_protect_installs_security_handler() -> None:
+    policy = StandardProtectionPolicy("owner", "user", AccessPermission())
+    doc = PDDocument()
+    try:
+        doc.add_page(PDPage())
+        doc.protect(policy)
+        handler = doc.get_encryption().get_security_handler()
+        assert handler.get_protection_policy() is policy
+        doc.save(io.BytesIO())
+        handler = doc.get_encryption().get_security_handler()
+        assert handler.get_protection_policy() is policy
+        assert doc.get_encryption().get_filter() == "Standard"
+    finally:
+        doc.close()
+
+
+def test_document_id_gives_reproducible_trailer_id() -> None:
+    def saved_id(document_id: int | None) -> list[bytes]:
+        output = io.BytesIO()
+        with PDDocument() as doc:
+            doc.add_page(PDPage())
+            doc.set_document_id(document_id)
+            doc.save(output)
+        with PDDocument.load(output.getvalue()) as doc:
+            ids = doc.get_document().get_document_id()
+            return [ids.get_object(i).get_bytes() for i in range(2)]
+
+    assert saved_id(1) == saved_id(1)
+    assert saved_id(1) != saved_id(2)
+    assert saved_id(None) != saved_id(None)

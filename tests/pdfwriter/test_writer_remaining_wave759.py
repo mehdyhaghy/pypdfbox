@@ -6,7 +6,6 @@ from pypdfbox.cos import (
     COSArray,
     COSBase,
     COSDictionary,
-    COSDocument,
     COSInteger,
     COSName,
     COSObjectKey,
@@ -24,16 +23,6 @@ def test_write_object_alias_emits_indirect_object_frame() -> None:
     writer.write_object(COSInteger.get(7))
 
     assert b"1 0 obj\n7\nendobj\n" in sink.getvalue()
-
-
-def test_reject_signed_placeholder_skips_non_array_byte_range() -> None:
-    doc = COSDocument()
-    sig = COSDictionary()
-    sig.set_name(COSName.TYPE, "Sig")  # type: ignore[attr-defined]
-    sig.set_int("ByteRange", 1)
-    doc.get_object_from_pool(COSObjectKey(7, 0)).set_object(sig)
-
-    COSWriter(io.BytesIO())._reject_signed_with_byterange_placeholder(doc)
 
 
 def test_fill_gaps_adds_null_entry_when_no_free_numbers() -> None:

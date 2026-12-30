@@ -20,7 +20,10 @@ import io
 
 import pytest
 
+from pypdfbox.cos import COSDictionary, COSName
+from pypdfbox.pdmodel.graphics.image.pd_inline_image import PDInlineImage
 from pypdfbox.pdmodel.graphics.image.sampled_image_reader import (
+    SYSPROP_IMAGE_SIZE,
     MultipleInputStream,
     SampledImageReader,
     _BitReader,
@@ -510,3 +513,42 @@ def test_multiple_input_stream_close_tolerates_oserror() -> None:
     mis = MultipleInputStream([s])
     # Must not propagate even if a child's ``close`` raises.
     mis.close()
+
+
+# ---------- image size limit (PDFBOX-6410) ----------
+
+
+@pytest.mark.parametrize("override", [None, "x", "0", "-5"])
+@pytest.mark.parametrize("filter_name", [None, "DCTDecode"])
+def test_huge_image_is_rejected_before_decoding(
+    monkeypatch: pytest.MonkeyPatch, override: str | None, filter_name: str | None
+) -> None:
+    if override is not None:
+        monkeypatch.setenv(SYSPROP_IMAGE_SIZE, override)
+    dictionary = COSDictionary()
+    dictionary.set_int("W", 20000)
+    dictionary.set_int("H", 20000)
+    dictionary.set_int("BPC", 8)
+    dictionary.set_item("CS", COSName.get_pdf_name("DeviceRGB"))
+    image = PDInlineImage(dictionary, b"abc", None)
+    if filter_name is not None:
+        dictionary.set_item("F", COSName.get_pdf_name(filter_name))
+    message = r"Image storage size \(20000 x 20000 x 3\) larger than 1000000000"
+    with pytest.raises(OSError, match=message):
+        image.to_pil_image()
+    with pytest.raises(OSError, match=message):
+        SampledImageReader.get_rgb_image(image)
+
+
+def test_image_size_limit_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+    dictionary = COSDictionary()
+    dictionary.set_int("W", 2)
+    dictionary.set_int("H", 2)
+    dictionary.set_int("BPC", 8)
+    dictionary.set_item("CS", COSName.get_pdf_name("DeviceGray"))
+    image = PDInlineImage(dictionary, b"abcd", None)
+    monkeypatch.setenv(SYSPROP_IMAGE_SIZE, "4")
+    assert SampledImageReader.get_rgb_image(image).size == (2, 2)
+    monkeypatch.setenv(SYSPROP_IMAGE_SIZE, "3")
+    with pytest.raises(OSError, match="larger than 3"):
+        SampledImageReader.get_rgb_image(image)

@@ -15,6 +15,7 @@ from pypdfbox.cos import (
 from .pd_field_factory import PDFieldFactory
 
 if TYPE_CHECKING:
+    from pypdfbox.pdmodel.font import PDFont
     from pypdfbox.pdmodel.glyph_layout_processor_interface import (
         GlyphLayoutProcessorInterface,
     )
@@ -81,6 +82,9 @@ class PDAcroForm:
         # this as a ``ScriptingHandler`` instance — that interface is not
         # yet ported, so we accept any object the caller wants to pass.
         self._scripting_handler: object | None = None
+        # Fonts of /DR that are direct objects, shared by every
+        # ``get_default_resources`` result (PDFBOX-6404).
+        self._direct_font_cache: dict[COSName, PDFont] = {}
         # Optional pluggable text-shaping backend (PDFBOX-4951). ``None``
         # by default; propagated onto the appearance content streams the
         # form generates so a registered backend shapes field appearances.
@@ -439,7 +443,12 @@ class PDAcroForm:
 
         raw = self._dictionary.get_dictionary_object(_DR)
         if isinstance(raw, COSDictionary):
-            return PDResources(raw)
+            get_cache = getattr(self._document, "get_resource_cache", None)
+            return PDResources(
+                raw,
+                get_cache() if get_cache is not None else None,
+                direct_font_cache=self._direct_font_cache,
+            )
         return None
 
     def set_default_resources(self, resources: PDResources | None) -> None:
@@ -666,6 +675,13 @@ class PDAcroForm:
         delegates to :meth:`PDField.import_fdf`. Missing fields are
         silently ignored (matches upstream's ``if (docField != null)``
         guard).
+
+        The values and field flags of the FDF are applied as defined by the
+        PDF specification, also to fields which are read-only: ``/V`` sets the
+        value, ``/Ff`` replaces the field flags, and ``/SetFf`` and ``/ClrFf``
+        set and clear single flags if ``/Ff`` is not present, including the
+        read-only flag. Check or filter an FDF from an untrusted source before
+        importing it if its changes should not be applied as they are.
         """
         from pypdfbox.pdmodel.fdf.fdf_document import FDFDocument
 

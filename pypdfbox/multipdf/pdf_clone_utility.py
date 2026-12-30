@@ -186,6 +186,9 @@ class PDFCloneUtility:
         # ``OSError`` on an empty body, which would otherwise abort the
         # clone for a perfectly valid (header-only) stream object.
         if stream.has_data():
+            # Streams of an encrypted source are deciphered on first decode;
+            # the copy has no security handler, so undo the cipher now.
+            stream.ensure_decrypted()
             with (
                 stream.create_raw_input_stream() as src,
                 new_stream.create_raw_output_stream() as dst,

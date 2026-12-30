@@ -37,22 +37,22 @@ _OP_END_INLINE_IMAGE = "EI"
 # Each alternative matches only token shapes whose reference parse is plain
 # (no escapes, comments, recovery or lookahead quirks) and must be followed
 # by a byte the reference reader stops at; anything else (``%`` comments,
-# ``<<`` dictionaries, ``#`` name escapes, ``\`` / nested parentheses in
+# ``<<`` dictionaries, ``#`` name escapes, ``\``, CR or nested parentheses in
 # strings, ``+`` or doubled ``-`` signs, ``BI`` / ``ID`` inline images, the
 # ``d0`` / ``d1`` digit quirk, ...) fails to match and is handed to
 # :meth:`PDFStreamParser.parse_next_token` at the same offset.
 _FAST_NUMBER = rb"-?(?:[0-9]++(?:\.[0-9]*+)?|\.[0-9]++)(?![0-9.\-])"
-# A literal string without nested parentheses whose backslash escapes are all
+# A literal string without nested parentheses or unescaped CR whose backslash escapes are all
 # complete (``BaseParser._consume_escape``): a mapped or unknown escaped byte,
 # one to three octal digits, or a line continuation.
 _FAST_ESCAPED_STRING = (
-    rb"\((?P<estr>(?:[^()\\]++|\\(?:[0-7]{1,3}|\r\n?|\n|[^0-7\r\n]))*+)\)"
+    rb"\((?P<estr>(?:[^()\\\r]++|\\(?:[0-7]{1,3}|\r\n?|\n|[^0-7\r\n]))*+)\)"
 )
 _FAST_TOKEN_RE = re.compile(
     rb"[\x00\t\n\x0c\r ]*+(?:"
     rb"(?P<num>" + _FAST_NUMBER + rb")"
     rb"|/(?P<name>[^\x00\t\n\x0c\r ()<>\[\]/%#]*+)(?!#)"
-    rb"|\((?P<str>[^()\\]*+)\)"
+    rb"|\((?P<str>[^()\\\r]*+)\)"
     rb"|" + _FAST_ESCAPED_STRING + rb"|<(?P<hex>[0-9A-Fa-f]*+)>"
     rb"|(?P<op>[A-Za-z*]++)(?=[\x00\t\n\x0c\r \[<(/%]|\Z)"
     rb"|(?P<quote>['\"])"
@@ -71,9 +71,9 @@ _RAW_TOKEN_RE = re.compile(
     rb"[\x00\t\n\x0c\r ]*+)?(?P<op>[A-Za-z*]++)(?=[\x00\t\n\x0c\r \[<(/%]|\Z)"
     rb"|(?P<num>" + _FAST_NUMBER + rb")"
     rb"|/(?P<name>[^\x00\t\n\x0c\r ()<>\[\]/%#]*+)(?!#)"
-    rb"|\[(?P<aitems>(?:[\t\n\x0c\r ]*+(?:" + _FAST_NUMBER + rb"|\([^()\\]*+\)"
+    rb"|\[(?P<aitems>(?:[\t\n\x0c\r ]*+(?:" + _FAST_NUMBER + rb"|\([^()\\\r]*+\)"
     rb"|<[0-9A-Fa-f]*+>))*+)[\t\n\x0c\r ]*+\]"
-    rb"|\((?P<str>[^()\\]*+)\)"
+    rb"|\((?P<str>[^()\\\r]*+)\)"
     rb"|" + _FAST_ESCAPED_STRING + rb"|<(?P<hex>[0-9A-Fa-f]*+)>"
     rb"|(?P<quote>['\"])"
     rb"|(?P<array>\[)"
@@ -87,7 +87,7 @@ _RAW_TOKEN_SCAN = _RAW_TOKEN_RE.finditer
 _RAW_TOKEN = _RAW_TOKEN_RE.match
 # The elements of an ``aitems`` match: (number, plain string, hex digits).
 _RAW_ARRAY_ITEMS = re.compile(
-    rb"(" + _FAST_NUMBER + rb")|\(([^()\\]*+)\)|<([0-9A-Fa-f]*+)>"
+    rb"(" + _FAST_NUMBER + rb")|\(([^()\\\r]*+)\)|<([0-9A-Fa-f]*+)>"
 ).findall
 # A run of number characters too long for the comprehension in
 # ``_raw_array_items`` (it may be inside a string; that only costs the loop).
@@ -98,7 +98,7 @@ _RAW_LONG_RUN = re.compile(rb"[0-9.\-]{19}").search
 _FAST_ARRAY_ITEM = re.compile(
     rb"[\t\n\x0c\r ]*+(?:"
     rb"(?P<num>" + _FAST_NUMBER + rb")"
-    rb"|\((?P<str>[^()\\]*+)\)"
+    rb"|\((?P<str>[^()\\\r]*+)\)"
     rb"|" + _FAST_ESCAPED_STRING + rb"|<(?P<hex>[0-9A-Fa-f]*+)>"
     rb"|(?P<end>\])"
     rb")"
@@ -116,7 +116,7 @@ _FAST_DICT_ITEM = re.compile(
     rb"/(?P<key>[^\x00\t\n\x0c\r ()<>\[\]/%#]++)(?!#)[\t\n\x0c\r ]*+(?:"
     rb"(?P<num>" + _FAST_NUMBER + rb")(?![\t\n\x0c\r ]*+[0-9])"
     rb"|/(?P<name>[^\x00\t\n\x0c\r ()<>\[\]/%#]*+)(?!#)"
-    rb"|\((?P<str>[^()\\]*+)\)"
+    rb"|\((?P<str>[^()\\\r]*+)\)"
     rb"|" + _FAST_ESCAPED_STRING + rb"|<(?P<hex>[0-9A-Fa-f]*+)>"
     rb")"
     rb"|(?P<end>>>)"

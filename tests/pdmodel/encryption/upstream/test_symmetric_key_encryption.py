@@ -18,9 +18,17 @@ PDFBOX-4453 is the one upstream test that constructs its own input
 document in-line — we port that one here.
 """
 
+import io
 from pathlib import Path
 
 import pytest
+
+from pypdfbox.cos import COSName
+from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
+from pypdfbox.pdmodel.encryption.standard_protection_policy import StandardProtectionPolicy
+from pypdfbox.pdmodel.encryption.standard_security_handler import StandardSecurityHandler
+from pypdfbox.pdmodel.pd_document import PDDocument
+from pypdfbox.pdmodel.pd_page import PDPage
 
 # --------------------------------------------------------------------- #
 # testPermissions — needs PasswordSample-*-bit.pdf fixtures.
@@ -112,19 +120,8 @@ def test_pdf_box_4453_repeated_string_values_round_trip(tmp_path: Path) -> None:
     test stays well under the suite's per-test budget while still
     exercising the per-object-key derivation across many objects.
     """
-    import io
-
     from pypdfbox.cos.cos_dictionary import COSDictionary
-    from pypdfbox.cos.cos_name import COSName
     from pypdfbox.loader import Loader
-    from pypdfbox.pdmodel.encryption.access_permission import (
-        AccessPermission,
-    )
-    from pypdfbox.pdmodel.encryption.standard_protection_policy import (
-        StandardProtectionPolicy,
-    )
-    from pypdfbox.pdmodel.pd_document import PDDocument
-    from pypdfbox.pdmodel.pd_page import PDPage
 
     testcount = 50  # upstream uses 1000
 
@@ -176,3 +173,61 @@ def test_pdf_box_4453_repeated_string_values_round_trip(tmp_path: Path) -> None:
     "document (a Maven-downloaded AESV3 R=5 fixture); not bundled."
 )
 def test_pdf_box_5639() -> None: ...
+
+
+# --------------------------------------------------------------------- #
+# testPasswordCheckWithNonAsciiPasswords (PDFBOX-6394) and
+# testDefaultKeyLength (PDFBOX-6397).
+# --------------------------------------------------------------------- #
+
+
+def _protect(policy: StandardProtectionPolicy) -> bytes:
+    with PDDocument() as document:
+        document.add_page(PDPage())
+        document.protect(policy)
+        out = io.BytesIO()
+        document.save(out)
+        return out.getvalue()
+
+
+def test_password_check_with_non_ascii_passwords() -> None:
+    owner = "Eigent\u00fcmer\u20ac"
+    # the no-break space is mapped to a space by SASLprep
+    user = "Benutzer\u00a0\u00dc"
+    policy = StandardProtectionPolicy(owner, user, AccessPermission())
+    policy.set_encryption_key_length(256)
+    with PDDocument.load(_protect(policy), user) as document:
+        encryption = document.get_encryption()
+        assert encryption is not None
+        handler = StandardSecurityHandler()
+        args = (
+            encryption.get_user_key(),
+            encryption.get_owner_key(),
+            encryption.get_permissions(),
+            b"",
+            encryption.get_revision(),
+            32,
+            True,
+        )
+        assert handler.is_owner_password(owner, *args)
+        assert handler.is_user_password(user, *args)
+        assert not handler.is_owner_password(user, *args)
+        assert not handler.is_user_password(owner, *args)
+        # the (password, encryption, id) form encodes the password the same way
+        assert handler.is_owner_password(owner, encryption, b"")
+        assert handler.is_user_password(user, encryption, b"")
+
+
+@pytest.mark.parametrize("password", ["user", "owner"])
+def test_default_key_length(password: str) -> None:
+    policy = StandardProtectionPolicy("owner", "user", AccessPermission())
+    assert policy.get_encryption_key_length() == 256
+    with PDDocument.load(_protect(policy), password) as document:
+        encryption = document.get_encryption()
+        assert encryption is not None
+        assert encryption.get_version() == 5
+        assert encryption.get_revision() == 6
+        assert encryption.get_length() == 256
+        crypt_filter = encryption.get_std_crypt_filter_dictionary()
+        assert crypt_filter is not None
+        assert crypt_filter.get_crypt_filter_method() == COSName.get_pdf_name("AESV3")

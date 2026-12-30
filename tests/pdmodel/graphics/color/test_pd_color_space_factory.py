@@ -108,6 +108,7 @@ def test_create_separation() -> None:
     arr.add(_name("Separation"))
     arr.add(_name("MySpot"))
     arr.add(_name("DeviceGray"))
+    arr.add(_name("Identity"))  # tint transform, resolved on use
     cs = PDColorSpace.create(arr)
     assert isinstance(cs, PDSeparation)
 
@@ -120,6 +121,7 @@ def test_create_device_n() -> None:
     names.add(_name("Magenta"))
     arr.add(names)
     arr.add(_name("DeviceCMYK"))
+    arr.add(_name("Identity"))  # tint transform, resolved on use
     cs = PDColorSpace.create(arr)
     assert isinstance(cs, PDDeviceN)
 

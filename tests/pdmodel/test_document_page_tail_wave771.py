@@ -76,6 +76,7 @@ def test_pdfua_from_document_returns_none_for_broken_or_empty_metadata() -> None
 def test_javascript_name_tree_reads_stream_values_and_rejects_bad_shapes() -> None:
     tree = PDJavascriptNameTreeNode()
     action = COSDictionary()
+    action.set_name(COSName.get_pdf_name("S"), "JavaScript")
     stream = COSStream()
     stream.set_data(b"app.alert('hello')")
     action.set_item(COSName.get_pdf_name("JS"), stream)
@@ -86,6 +87,7 @@ def test_javascript_name_tree_reads_stream_values_and_rejects_bad_shapes() -> No
         tree.convert_cos_to_value(COSString("not an action"))
 
     bad_action = COSDictionary()
+    bad_action.set_name(COSName.get_pdf_name("S"), "JavaScript")
     bad_action.set_item(COSName.get_pdf_name("JS"), COSName.get_pdf_name("NotScript"))
     with pytest.raises(OSError, match="Expected /JS"):
         tree.convert_cos_to_value(bad_action)

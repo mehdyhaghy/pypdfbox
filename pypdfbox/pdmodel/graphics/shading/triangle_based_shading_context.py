@@ -73,7 +73,9 @@ class TriangleBasedShadingContext(ShadingContext):
         for tri in triangle_list:
             degree = tri.get_deg()
             if degree == 2:
-                self.add_line_points(tri.get_line(), array)
+                line = tri.get_line()
+                if line is not None:
+                    self.add_line_points(line.clip(device_bounds), array)
                 continue
             boundary = tri.get_boundary()
             boundary[0] = max(boundary[0], dx)
@@ -101,7 +103,7 @@ class TriangleBasedShadingContext(ShadingContext):
     def add_line_points(self, line: Line | None, array: list[list[int]]) -> None:
         if line is None:
             return
-        for p in line.line_points:
+        for p in line.get_line_points():
             self.add_value_to_array(
                 p, self.eval_function_and_convert_to_rgb(line.calc_color(p)), array
             )

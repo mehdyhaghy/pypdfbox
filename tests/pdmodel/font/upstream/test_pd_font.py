@@ -32,6 +32,9 @@ Listed below are the upstream methods and the per-test disposition:
   unreleased 3.0.9): ported below with its 4 KB fixture
   ``tests/fixtures/pdmodel/font/PDFBOX-5960-reduced1.pdf``.
 
+- ``testPDFBox6419`` (PDFBOX-6419, unreleased 3.0.9): ported below without
+  the Windows font.
+
 The cases in this file are the *base-class invariants* the upstream
 suite implies but does not assert directly: the COS surface of the
 abstract ``PDFont`` (type / subtype / descriptor / ``/ToUnicode`` cmap
@@ -44,9 +47,14 @@ from pathlib import Path
 
 import pytest
 
-from pypdfbox.cos import COSDictionary, COSName
+from pypdfbox.cos import COSArray, COSDictionary, COSName
 from pypdfbox.pdmodel import PDDocument
-from pypdfbox.pdmodel.font import PDTrueTypeFont, PDType1Font
+from pypdfbox.pdmodel.font import (
+    PDFontFactory,
+    PDTrueTypeFont,
+    PDType0Font,
+    PDType1Font,
+)
 
 
 def test_pd_font_get_type_returns_font_constant() -> None:
@@ -192,3 +200,50 @@ def test_pdfbox5960() -> None:
         assert font.code_to_gid(71) == 90
     finally:
         doc.close()
+
+
+def _non_embedded_japanese_font(encoding: str) -> PDType0Font:
+    info = COSDictionary()
+    info.set_string(COSName.get_pdf_name("Registry"), "Adobe")
+    info.set_string(COSName.get_pdf_name("Ordering"), "Japan1")
+    info.set_int(COSName.get_pdf_name("Supplement"), 6)
+    descriptor = COSDictionary()
+    descriptor.set_name(COSName.get_pdf_name("FontName"), "MS-Mincho")
+    descriptor.set_int(COSName.get_pdf_name("Flags"), 32)
+    cid_font = COSDictionary()
+    cid_font.set_name(COSName.get_pdf_name("Type"), "Font")
+    cid_font.set_name(COSName.get_pdf_name("Subtype"), "CIDFontType2")
+    cid_font.set_name(COSName.get_pdf_name("BaseFont"), "MS-Mincho")
+    cid_font.set_item(COSName.get_pdf_name("CIDSystemInfo"), info)
+    cid_font.set_item(COSName.get_pdf_name("FontDescriptor"), descriptor)
+    type0 = COSDictionary()
+    type0.set_name(COSName.get_pdf_name("Type"), "Font")
+    type0.set_name(COSName.get_pdf_name("Subtype"), "Type0")
+    type0.set_name(COSName.get_pdf_name("BaseFont"), "MS-Mincho")
+    type0.set_name(COSName.get_pdf_name("Encoding"), encoding)
+    type0.set_item(COSName.get_pdf_name("DescendantFonts"), COSArray([cid_font]))
+    font = PDFontFactory.create_font(type0)
+    assert isinstance(font, PDType0Font)
+    return font
+
+
+@pytest.mark.parametrize("code_point", [0x4E2D, 0x20B9F], ids=["bmp", "supplementary"])
+def test_pdf_box6419(code_point: int) -> None:
+    """Upstream ``testPDFBox6419``, which needs msmincho.ttc from Windows. The
+    encoding doesn't depend on the font used as a substitute."""
+    font = _non_embedded_japanese_font("UniJIS-UTF16-H")
+    text = chr(code_point)
+    encoded = font.encode(text)
+    assert encoded == text.encode("utf-16-be")
+    code, length = font.read_code(encoded, 0)
+    assert length == len(encoded)
+    assert font.to_unicode(code) == text
+
+
+def test_supplementary_code_point_with_ucs2_cmap_raises() -> None:
+    font = _non_embedded_japanese_font("UniJIS-UCS2-H")
+    with pytest.raises(ValueError, match=r"U\+20B9F can't be encoded"):
+        font.get_descendant_font().encode(0x20B9F)
+    # PDType0Font.encode() writes .notdef for what can't be encoded, instead
+    # of a code that decodes to another character (the low 16 bits, U+0B9F).
+    assert font.encode(chr(0x20B9F)) == b"\0\0"

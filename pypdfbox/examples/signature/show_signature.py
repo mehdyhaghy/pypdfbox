@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from cryptography.hazmat.primitives.serialization import pkcs7
 
+from pypdfbox.io import RandomAccessReadBufferedFile
+
 if TYPE_CHECKING:
     from pypdfbox.cos import COSArray
     from pypdfbox.pdmodel.interactive.digitalsignature.pd_signature import PDSignature
@@ -41,20 +43,23 @@ class ShowSignature:
             "usage: ShowSignature <password> <input-pdf>\n",
         )
 
-    def check_content_value_with_file(
-        self,
-        file_path: str | Path,
-        byte_range: list[int],
-        contents: bytes,
-    ) -> None:
-        """Validate hex /Contents against on-disk bytes (upstream 306)."""
-        from pathlib import Path as _Path
-
-        data = _Path(file_path).read_bytes()
-        slice_ = data[byte_range[0] + byte_range[1] + 1 : byte_range[2] - 1]
-        decoded = bytes.fromhex(slice_.decode("ascii", errors="ignore"))
-        if decoded[: len(contents)] != contents:
-            LOG.warning("Hex Contents do not match raw bytes")
+    def _check_byte_range(self, path: Path, signature: PDSignature) -> dict[str, bool]:
+        """Inline part of upstream ``showSignature``."""
+        with RandomAccessReadBufferedFile(path) as raf:
+            valid = signature.is_byte_range_valid(raf)
+            covers = signature.covers_whole_document(raf)
+        if not valid:
+            # the gap must contain exactly the /Contents value as a hex string,
+            # see https://stackoverflow.com/questions/55049270
+            LOG.warning("Signature byte range is invalid, possible manipulation")
+        elif covers:
+            LOG.info("Signature covers whole document")
+        else:
+            # a false result doesn't necessarily mean that the PDF is a fake
+            # see this answer why:
+            # https://stackoverflow.com/a/48185913/535646
+            LOG.info("Signature does not cover whole document")
+        return {"byte_range_valid": valid, "covers_whole_document": covers}
 
     def verify_ets_idot_rfc3161(
         self,
@@ -120,7 +125,9 @@ class ShowSignature:
         with path.open("rb") as fh, PDDocument.load(fh, password) as doc:
             self._results = []
             for signature in doc.get_signature_dictionaries():
-                self._results.append(self._summarize(signature))
+                self._results.append(
+                    self._summarize(signature) | self._check_byte_range(path, signature)
+                )
         return self._results
 
     def _summarize(self, signature: PDSignature) -> dict[str, Any]:

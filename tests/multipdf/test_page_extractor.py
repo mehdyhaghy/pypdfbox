@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from pypdfbox import PDDocument, PDPage
 from pypdfbox.multipdf import PageExtractor
 from pypdfbox.pdmodel.pd_rectangle import PDRectangle
@@ -186,3 +188,21 @@ def test_extract_pages_are_detached_from_source_tree() -> None:
     assert src.get_page(0).get_rotation() == 0
     src.close()
     result.close()
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        (0, 0, 0),
+        (-5, 0, 0),
+        (4, 9, 0),
+        (3, 2, 0),
+        (0, 2**31 - 1, 3),
+        (-(2**31), 2**31 - 1, 3),
+        (-5, 2, 2),
+    ],
+)
+def test_extract_of_out_of_range_pages(start: int, end: int, expected: int) -> None:
+    """PDFBOX-6321: only the part of the range inside the document counts."""
+    with _make_doc(3) as src, PageExtractor(src, start, end).extract() as out:
+        assert out.get_number_of_pages() == expected

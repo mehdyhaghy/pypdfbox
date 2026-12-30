@@ -363,7 +363,15 @@ class PDFunctionType0(PDFunction):
             else:
                 cos = stream.get_cos_object()
                 if isinstance(cos, COSStream):
-                    self._sample_bytes = cos.to_byte_array()
+                    try:
+                        self._sample_bytes = cos.to_byte_array()
+                    except OSError as exc:
+                        _LOG.error(
+                            "OSError while reading the sample values of this "
+                            "function: %s",
+                            exc,
+                        )
+                        self._sample_bytes = b""
                 else:  # pragma: no cover - PDStream always wraps COSStream
                     self._sample_bytes = b""
         return self._sample_bytes

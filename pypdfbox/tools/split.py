@@ -1,6 +1,6 @@
 """
 ``pypdfbox split -i in.pdf [-split N] [-startPage X -endPage Y]
-[--outputPrefix prefix] [-password PWD]`` — break a PDF into per-N-page
+[--outputPrefix prefix] [-password PWD] [-ownerPassword PWD]`` — break a PDF into per-N-page
 output files.
 
 Mirrors upstream ``org.apache.pdfbox.tools.PDFSplit``, which delegates to
@@ -20,10 +20,12 @@ Default behaviour matches upstream:
   chunked at every ``N`` pages.
 """
 import argparse
+import sys
 from pathlib import Path
 
 from pypdfbox.multipdf import Splitter
 from pypdfbox.pdmodel import PDDocument
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 
 def build_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
@@ -64,6 +66,12 @@ def build_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]
         metavar="PASSWORD",
         help="password to decrypt the document",
     )
+    p.add_argument(
+        "-ownerPassword", "--ownerPassword", dest="owner_password", default=None,
+        metavar="PASSWORD",
+        help="owner password of the document, which the output keeps as owner "
+        "password",
+    )
     p.set_defaults(func=run)
 
 
@@ -93,7 +101,21 @@ def run(args: argparse.Namespace) -> int:
     prefix = args.output_prefix or src_path.with_suffix("").name
     out_dir = src_path.parent
 
-    with PDDocument.load(src_path, password=args.password) as doc:
+    owner_password = args.owner_password
+    password = owner_password if owner_password is not None else args.password
+    with PDDocument.load(src_path, password=password or "") as doc:
+        if owner_password is not None and not OutputEncryption.is_owner(doc):
+            print("split: Error: The owner password is not correct.", flush=True)
+            return 1
+        if not doc.get_current_access_permission().can_assemble_document():
+            print(
+                "split: You do not have permission to split the document",
+                flush=True,
+            )
+            return 1
+        encryption = OutputEncryption(args.password, owner_password)
+        encryption.add_input(doc)
+
         total = doc.get_number_of_pages()
         # Resolve 1-based inclusive range, defaulting to the full document.
         start = args.start_page if args.start_page > 0 else 1
@@ -133,6 +155,7 @@ def run(args: argparse.Namespace) -> int:
         try:
             for ordinal, out_doc in enumerate(chunks, start=1):
                 out_path = out_dir / f"{prefix}-{ordinal}.pdf"
+                encryption.apply(out_doc, sys.stderr)
                 out_doc.save(out_path)
                 out_doc.close()
                 print(str(out_path))

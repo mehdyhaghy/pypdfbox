@@ -11,7 +11,7 @@ reflection-driven matrix to direct accessor calls per property.
 
 import pytest
 
-from pypdfbox.xmpbox import XMPMetadata, XMPRightsManagementSchema
+from pypdfbox.xmpbox import DomXmpParser, XMPMetadata, XMPRightsManagementSchema
 
 
 @pytest.fixture
@@ -118,3 +118,38 @@ def test_unset_initial_state(schema: XMPRightsManagementSchema) -> None:
     assert schema.get_owners_property() is None
     assert schema.get_usage_terms_property() is None
     assert schema.get_web_statement_property() is None
+
+
+def test_misc() -> None:
+    """Translated from upstream ``testMisc``."""
+    s = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n'
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta'
+        ' xmlns:x="adobe:ns:meta/">\n'
+        '    <rdf:RDF xmlns:iX="http://ns.adobe.com/iX/1.0/"'
+        ' xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+        "        <rdf:Description"
+        ' xmlns:xapRights="http://ns.adobe.com/xap/1.0/rights/" rdf:about="">\n'
+        "            <xapRights:Marked>True</xapRights:Marked>\n"
+        "            <xapRights:UsageTerms>\n"
+        "                <rdf:Alt>\n"
+        '                    <rdf:li xml:lang="en-US">licensed</rdf:li>\n'
+        '                    <rdf:li xml:lang="de-DE">lizenziert</rdf:li>\n'
+        "                </rdf:Alt>\n"
+        "            </xapRights:UsageTerms>            <xapRights:Owner>\n"
+        "                <rdf:Bag>\n"
+        "                    <rdf:li>The owner</rdf:li>\n"
+        "                </rdf:Bag>\n"
+        "            </xapRights:Owner>\n"
+        "            <xapRights:WebStatement>http://creativecommons.org/licenses/</xapR"
+        "ights:WebStatement>\n"
+        "        </rdf:Description>\n"
+        "    </rdf:RDF>\n"
+        '</x:xmpmeta><?xpacket end="r"?>'
+    )
+    rights = DomXmpParser().parse(s.encode("utf-8")).get_xmp_rights_management_schema()
+    assert rights.get_marked() is True
+    assert rights.get_usage_terms("en-US") == "licensed"
+    assert rights.get_usage_terms("de-DE") == "lizenziert"
+    assert rights.get_web_statement() == "http://creativecommons.org/licenses/"
+    assert rights.get_owners() == ["The owner"]

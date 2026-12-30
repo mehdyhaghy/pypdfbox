@@ -355,21 +355,19 @@ def test_type2_get_subr_bytes_returns_indexed_subr() -> None:
     assert result == b"\x0e"
 
 
-def test_type2_get_subr_bytes_out_of_range_returns_none() -> None:
+def test_type2_get_subr_bytes_out_of_range_raises() -> None:
     parser = Type2CharStringParser("Test")
     subrs: list[bytes] = [b"\x0e"]
     gd = _GlyphData(sequence=[100])  # 107 + 100 = 207, > 1
-    assert parser.get_subr_bytes(subrs, gd) is None
+    with pytest.raises(OSError, match=r"index 207 is out of range \[0, 1\)"):
+        parser.get_subr_bytes(subrs, gd)
 
 
 def test_type2_get_subr_bytes_empty_sequence_raises() -> None:
-    # Wave 1525: upstream getSubrBytes does an unguarded
-    # sequence.remove(size-1); on an empty stack that is remove(-1) ->
-    # IndexOutOfBoundsException. pypdfbox now mirrors that by popping
-    # unconditionally (IndexError) instead of returning None.
+    # PDFBOX-6415: upstream raises IOException for a missing operand.
     parser = Type2CharStringParser("Test")
     gd = _GlyphData()
-    with pytest.raises(IndexError):
+    with pytest.raises(OSError, match="without an integer operand"):
         parser.get_subr_bytes([b"\x0e"], gd)
 
 

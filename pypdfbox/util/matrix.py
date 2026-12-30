@@ -72,7 +72,9 @@ def _is_finite(values: list[float]) -> bool:
 
 def _check_float_values(values: list[float]) -> list[float]:
     if not _is_finite(values):
-        raise ValueError("Multiplying two matrices produces illegal values")
+        raise ValueError(
+            f"Multiplying two matrices produces illegal values: {values}"
+        )
     return values
 
 

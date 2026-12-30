@@ -234,7 +234,14 @@ class PublicKeySecurityHandler(SecurityHandler):
             digest.update(blob)
         if version >= 4 and not encrypt_metadata:
             digest.update(b"\xff\xff\xff\xff")
-        encryption_key = digest.digest()[:key_length_bytes]
+        md_result = digest.digest()
+        if key_length_bytes > len(md_result):
+            # Possibly unsupported encryption V6.
+            raise OSError(
+                f"Key length in bytes ({key_length_bytes}) is longer than message "
+                f"digest length ({len(md_result)}), encryptionVersion: {version}"
+            )
+        encryption_key = md_result[:key_length_bytes]
 
         self.set_encryption_key(encryption_key)
         self.set_key_length(key_length_bits)
@@ -449,6 +456,7 @@ class PublicKeySecurityHandler(SecurityHandler):
         # Attach the encryption dictionary to the document if it exposes the
         # standard PDFBox setter (mirrors StandardSecurityHandler.prepare_document).
         if hasattr(document, "set_encryption_dictionary"):
+            encryption.set_security_handler(self)
             document.set_encryption_dictionary(encryption)
 
     # ------------------------------------------------------------ helpers

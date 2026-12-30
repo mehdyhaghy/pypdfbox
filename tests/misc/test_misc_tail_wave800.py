@@ -116,10 +116,6 @@ def test_wave800_decrypt_in_place_invalid_password_from_save_path_returns_one(
     src = tmp_path / "encrypted.pdf"
     src.write_bytes(b"%PDF-1.4\n")
 
-    class _Permission:
-        def is_owner_permission(self) -> bool:
-            return True
-
     class _Probe:
         def __enter__(self) -> _Probe:
             return self
@@ -130,13 +126,11 @@ def test_wave800_decrypt_in_place_invalid_password_from_save_path_returns_one(
         def is_encrypted(self) -> bool:
             return True
 
-        def get_current_access_permission(self) -> _Permission:
-            return _Permission()
-
     def _raise_invalid_password(*args: object, **kwargs: object) -> None:
         raise InvalidPasswordException("still locked")
 
     monkeypatch.setattr(decrypt.PDDocument, "load", lambda *a, **k: _Probe())
+    monkeypatch.setattr(decrypt.OutputEncryption, "is_owner", lambda document: True)
     monkeypatch.setattr(decrypt, "decrypt_pdf", _raise_invalid_password)
 
     rc = decrypt.run(_decrypt_args(src))

@@ -3,7 +3,9 @@ import io
 import pytest
 
 from pypdfbox import PDDocument, PDPage
+from pypdfbox.cos import COSName
 from pypdfbox.multipdf import Splitter
+from pypdfbox.pdmodel.interactive.annotation import PDAnnotationText
 
 
 def _make_doc(n_pages: int) -> PDDocument:
@@ -327,3 +329,29 @@ def test_clone_structure_tree_overridable_via_underscore_alias() -> None:
     for chunk in chunks:
         chunk.close()
     src.close()
+
+
+def test_split_fixes_in_reply_to() -> None:
+    """PDFBOX-6283: /IRT points to the cloned annotation of the same page and
+    is removed when it points anywhere else."""
+    irt = COSName.get_pdf_name("IRT")
+    with _make_doc(2) as src:
+        original, reply = PDAnnotationText(), PDAnnotationText()
+        reply.set_in_reply_to(original)
+        other_page_reply = PDAnnotationText()
+        other_page_reply.set_in_reply_to(original)
+        src.get_page(0).set_annotations([reply, original])
+        src.get_page(1).set_annotations([other_page_reply])
+
+        first, second = Splitter().split(src)
+        with first, second:
+            new_reply, new_original = first.get_page(0).get_annotations()
+            assert (
+                new_reply.get_cos_object().get_dictionary_object(irt)
+                is new_original.get_cos_object()
+            )
+            (orphan,) = second.get_page(0).get_annotations()
+            assert not orphan.get_cos_object().contains_key(irt)
+        # the source is unchanged
+        assert reply.get_in_reply_to() is original.get_cos_object()
+        assert other_page_reply.get_in_reply_to() is original.get_cos_object()

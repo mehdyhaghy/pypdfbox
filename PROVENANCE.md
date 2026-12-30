@@ -1335,7 +1335,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `tests/multipdf/test_merger_struct_tree.py` | 3.0.x | hand-written; structure-tree edge-case coverage for `pdfbox/src/main/java/org/apache/pdfbox/multipdf/PDFMergerUtility.java` — RoleMap conflict, MCID-indexed parent-tree leaves, /Pg rewriting, destination /Info / /Metadata override, AcroFormMergeMode dispatch, IDTree collision (synthetic equivalents to upstream `PDFMergerUtilityTest.testStructureTreeMerge*` cases that depend on `input/PDFA-1b.pdf` fixture) |
 | `tests/xmpbox/upstream/test_pdfa_identification_schema.py` | 3.0.x | `xmpbox/src/test/java/org/apache/xmpbox/schema/PDFAIdentificationOthersTest.java` + `PDFAIdentificationTest.java` (parameterised value channel and typed-field property round-trip covered; XmpSerializer round-trip uses a hand-rolled XMP packet because pypdfbox does not yet ship an upstream-shaped serializer) |
 | `tests/pdmodel/graphics/color/upstream/test_pd_output_intent.py` | 3.0.x | parity-shaped tests for `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/graphics/color/PDOutputIntent.java` — upstream PDFBox 3.0 ships no dedicated `PDOutputIntentTest.java`, so coverage targets the documented Java API contract (subtype + flate-compressed `/DestOutputProfile` + `/N` + string accessors) |
-| `tests/pdmodel/interactive/digitalsignature/upstream/test_pd_signature.py` | 3.0.x | placeholder — upstream has no `PDSignatureTest.java` (verified 2026-04-27 against `apache/pdfbox` `3.0` branch); coverage in hand-written `tests/pdmodel/interactive/digitalsignature/test_pd_signature.py` |
+| `tests/pdmodel/interactive/digitalsignature/upstream/test_pd_signature.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/digitalsignature/PDSignatureTest.java` |
 | `tests/pdmodel/interactive/digitalsignature/upstream/test_pd_prop_build.py` | 3.0.x | placeholder — upstream has no `PDPropBuild*Test.java` (verified 2026-04-27); coverage in hand-written `tests/pdmodel/interactive/digitalsignature/test_pd_prop_build.py` |
 | `tests/pdmodel/interactive/digitalsignature/upstream/test_signature_verification.py` | 3.0.x | placeholder — upstream has no JUnit class for the verify pipeline (exercised via `pdfbox-examples`'s `ShowSignatureTest.java`); coverage in hand-written `tests/pdmodel/interactive/digitalsignature/test_signature_verification.py` |
 | `tests/pdmodel/interactive/digitalsignature/upstream/test_cos_filter_input_stream.py` | 3.0.x | placeholder — upstream has no standalone `COSFilterInputStreamTest.java` (verified against PDFBox 3.0); behaviour exercised via signing-roundtrip integration upstream, and via this hand-written port of the public `read` / `to_byte_array` / `calculate_ranges` / `get_remaining` / `next_range` surface |
@@ -1352,7 +1352,7 @@ The Type 1 PFB-style and CFF (Type1C) parsing internals are NOT ported from upst
 | `pypdfbox/pdmodel/interactive/action/pd_action_go_to_3d_view.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/action/PDActionGoTo3DView.java` |
 | `pypdfbox/pdmodel/interactive/action/pd_uri_dictionary.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/action/PDURIDictionary.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_printer_mark.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationPrinterMark.java` |
-| `pypdfbox/pdmodel/interactive/annotation/pd_annotation_redact.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationRedact.java` |
+| `pypdfbox/pdmodel/interactive/annotation/pd_annotation_redaction.py` | 3.0 branch | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationRedaction.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_three_d.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotation3D.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_trap_net.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationTrapNet.java` |
 | `pypdfbox/pdmodel/interactive/annotation/pd_annotation_watermark.py` | 3.0.x | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationWatermark.java` |
@@ -4872,3 +4872,19 @@ License: SIL Open Font License 1.1 (permissive; on the project allow-list)
 | `tests/fontbox/ttf/test_gsub_limits_pdfbox6369.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
 | `tests/fontbox/ttf/test_cmap_mapping_limits_pdfbox6370.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
 | `tests/fontbox/ttf/test_kerning_subtable_apple_pdfbox6380.py` | 3.0 branch | hand-written: wave 1629 fontbox limit regression tests |
+| `pypdfbox/pdmodel/interactive/annotation/pd_annotation_projection.py` | 3.0 branch | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/PDAnnotationProjection.java` |
+| `pypdfbox/pdmodel/interactive/annotation/handlers/pd_redaction_appearance_handler.py` | 3.0 branch | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/handlers/PDRedactionAppearanceHandler.java` |
+| `pypdfbox/pdmodel/interactive/annotation/handlers/pd_screen_appearance_handler.py` | 3.0 branch | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/handlers/PDScreenAppearanceHandler.java` |
+| `pypdfbox/pdmodel/interactive/annotation/handlers/pd_projection_appearance_handler.py` | 3.0 branch | `pdfbox/src/main/java/org/apache/pdfbox/pdmodel/interactive/annotation/handlers/PDProjectionAppearanceHandler.java` |
+| `tests/xmpbox/xml/upstream/test_xmp_serializer.py` | 3.0 branch | `xmpbox/src/test/java/org/apache/xmpbox/xml/XmpSerializerTest.java` |
+| `tests/fixtures/xmpbox/org/apache/xmpbox/xml/PDFBOX-5835.xml` | 3.0 branch | `xmpbox/src/test/resources/org/apache/xmpbox/xml/PDFBOX-5835.xml` |
+| `pypdfbox/tools/output_encryption.py` | 3.0 branch | `tools/src/main/java/org/apache/pdfbox/tools/OutputEncryption.java` |
+| `tests/tools/upstream/test_encrypted_document.py` | 3.0 branch | `tools/src/test/java/org/apache/pdfbox/tools/EncryptedDocumentTest.java` |
+| `tests/pdmodel/interactive/digitalsignature/upstream/test_document_signing.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/interactive/digitalsignature/DocumentSigningTest.java` |
+| `tests/pdmodel/encryption/upstream/test_aes256_permissions.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/encryption/TestAES256Permissions.java` |
+| `tests/io/upstream/test_random_access_read_peek_rewind.py` | 3.0 branch | `io/src/test/java/org/apache/pdfbox/io/RandomAccessReadPeekRewindTest.java` |
+| `tests/pdfwriter/upstream/test_cos_writer_signature.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/pdfwriter/COSWriterSignatureTest.java` |
+| `tests/pdmodel/graphics/color/upstream/test_pd_tristimulus.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/pdmodel/graphics/color/PDTristimulusTest.java` |
+| `tests/rendering/upstream/test_page_drawer.py` | 3.0 branch | `pdfbox/src/test/java/org/apache/pdfbox/rendering/PageDrawerTest.java` |
+| `tests/fontbox/cff/upstream/test_type1_char_string_seac.py` | 3.0 branch | `fontbox/src/test/java/org/apache/fontbox/cff/Type1CharStringSeacTest.java` |
+| `tests/fontbox/ttf/upstream/test_glyph_table.py` | 3.0 branch | `fontbox/src/test/java/org/apache/fontbox/ttf/GlyphTableTest.java` |

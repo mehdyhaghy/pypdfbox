@@ -196,6 +196,9 @@ def test_documents_closed_on_normal_exit(
     closed: list[bool] = []
 
     class _FakeChunkDoc:
+        def is_encrypted(self) -> bool:
+            return False
+
         def save(self, _path: str) -> None:
             pass
 

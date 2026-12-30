@@ -6,6 +6,8 @@ should pick out the well-known top-level keys and the FontInfo dict
 contents without choking on intervening operators.
 """
 
+import pytest
+
 from pypdfbox.fontbox.type1.type1_font_util import Type1FontUtil
 from pypdfbox.fontbox.type1.type1_parser import (
     TOKEN_END_ARRAY,
@@ -366,3 +368,9 @@ def test_read_char_strings_populates_glyph_map() -> None:
     parser.read_char_strings(len_iv=0)
     cs = parser.font_dict["CharStrings"]
     assert cs == {"A": b"AAA", "B": b"BB"}
+
+
+def test_parse_ascii_empty_after_start_raises() -> None:
+    # PDFBOX-6437: only a comment, no token
+    with pytest.raises(OSError, match="ASCII segment of type 1 font is empty after start"):
+        Type1Parser().parse_ascii(b"%!PS-AdobeFont-1.0: Test\n")

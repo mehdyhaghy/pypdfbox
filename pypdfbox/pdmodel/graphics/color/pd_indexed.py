@@ -1,11 +1,12 @@
 import contextlib
 import math
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pypdfbox.cos import (
     COSArray,
     COSBase,
+    COSDictionary,
     COSInteger,
     COSName,
     COSNull,
@@ -15,7 +16,10 @@ from pypdfbox.cos import (
 
 from .pd_color import PDColor
 from .pd_color_space import PDColorSpace, java_round_byte, trunc_byte
-from .pd_special_color_space import PDSpecialColorSpace
+from .pd_special_color_space import PDSpecialColorSpace, nested_color_space_name
+
+if TYPE_CHECKING:
+    from pypdfbox.pdmodel.pd_resources import PDResources
 
 
 class PDIndexed(PDSpecialColorSpace):
@@ -33,7 +37,9 @@ class PDIndexed(PDSpecialColorSpace):
 
     NAME: str = "Indexed"
 
-    def __init__(self, array: COSArray) -> None:
+    def __init__(
+        self, array: COSArray, resources: PDResources | None = None
+    ) -> None:
         """Wrap an existing ``[/Indexed <base CS> <hival> <lookup>]``
         array. Mirrors upstream ``PDIndexed(COSArray)``, which stays
         public in 4.0.
@@ -56,6 +62,22 @@ class PDIndexed(PDSpecialColorSpace):
         self._color_table_cache: list[list[float]] | None = None
         self._actual_max_index_cache: int | None = None
         self._rgb_color_table_cache: list[tuple[int, int, int]] | None = None
+        self._base_entry: COSBase | None = None
+        self._base_color_space: PDColorSpace | None = None
+        self._check_color_space()
+        # A dictionary with a /ColorSpace entry is resolved on first use: it
+        # may lead back here.
+        if not isinstance(self._get_array_object(1), COSDictionary):
+            self._resolve_base_color_space(resources)
+
+    def _check_color_space(self) -> None:
+        # The base color space shall not be a Pattern or another Indexed space.
+        assert self._array is not None
+        if self._array.size() < 4:
+            raise OSError("The array of an indexed colorspace must have 4 elements")
+        name = nested_color_space_name(self._get_array_object(1))
+        if name in ("Indexed", "Pattern"):
+            raise OSError(f"illegal indexed base colour space: {name}")
 
     # ---------- factory ----------
 
@@ -80,6 +102,7 @@ class PDIndexed(PDSpecialColorSpace):
         :param lookup_data: raw palette bytes — must not be ``None`` and
             must be at least ``(hival + 1) * base.get_number_of_components()``
             bytes long.
+        :raises OSError: when ``base`` is an Indexed or Pattern space.
         :raises ValueError: when any of the above constraints is
             violated. Upstream throws ``IllegalArgumentException``; we
             map that to :class:`ValueError` per the project's Java→Python
@@ -91,6 +114,8 @@ class PDIndexed(PDSpecialColorSpace):
             raise ValueError("lookupData must not be null")
         if hival < 0 or hival > 255:
             raise ValueError(" hival has to be a positive value <= 255")
+        if base.get_name() in ("Indexed", "Pattern"):
+            raise OSError(f"illegal indexed base colour space: {base.get_name()}")
         expected = (hival + 1) * base.get_number_of_components()
         if len(lookup_data) < expected:
             raise ValueError(
@@ -105,7 +130,9 @@ class PDIndexed(PDSpecialColorSpace):
         arr.add(base_cos)
         arr.add(COSInteger.get(hival))
         arr.add(COSString(bytes(lookup_data)))
-        return PDIndexed(arr)
+        indexed = PDIndexed(arr)
+        indexed._base_color_space = base
+        return indexed
 
     # ---------- abstract surface ----------
 
@@ -132,11 +159,26 @@ class PDIndexed(PDSpecialColorSpace):
             self._array.add(COSNull.NULL)
 
     def get_base_color_space(self) -> PDColorSpace | None:
+        return self._resolve_base_color_space()
+
+    def _resolve_base_color_space(
+        self, resources: PDResources | None = None
+    ) -> PDColorSpace | None:
         assert self._array is not None
-        base = self._get_array_object(1)
-        if base is None:
+        if self._array.size() <= 1:
             return None
-        return PDColorSpace.create(base)
+        # don't dereference, so that the resource cache can be used
+        entry = self._array.get(1)
+        if self._base_color_space is None or entry is not self._base_entry:
+            base = PDColorSpace.create(entry, resources)
+            # also needed after the early check: the entry may be a name
+            if base is not None and base.get_name() in ("Indexed", "Pattern"):
+                raise OSError(
+                    f"illegal indexed base colour space: {base.get_name()}"
+                )
+            self._base_entry = entry
+            self._base_color_space = base
+        return self._base_color_space
 
     # Upstream's ``setBaseColorSpace`` is ``@Deprecated ... will be
     # removed in 4.0`` in 3.0.x and is deleted outright on trunk.

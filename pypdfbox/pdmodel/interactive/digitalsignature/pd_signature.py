@@ -10,6 +10,8 @@ from .signature_validation_result import SignatureValidationResult
 if TYPE_CHECKING:  # pragma: no cover — typing only
     from cryptography.x509 import Certificate
 
+    from pypdfbox.io import RandomAccessRead
+
 # --------------------------------------------------------------------- DER helpers
 #
 # Wave 1286: closes the upstream-parity TODO at the bottom of
@@ -898,6 +900,11 @@ class PDSignature:
     def get_signed_content(self, pdf_file: bytes) -> bytes:
         """Return the bytes of ``pdf_file`` covered by ``/ByteRange``.
 
+        The byte range is taken from the signature dictionary as it is. Use
+        :meth:`is_byte_range_valid` to check it before verifying the signature,
+        and :meth:`covers_whole_document` to check whether the file was changed
+        after signing.
+
         Mirrors upstream ``PDSignature.getSignedContent(byte[])`` — which
         feeds the *whole* ``getByteRange()`` array (any length) through a
         ``COSFilterInputStream`` whose monotonic forward cursor over a
@@ -934,6 +941,64 @@ class PDSignature:
             # zero-range filter stream → empty result (no exception).
             byte_range = []
         return _filter_byte_range(pdf_file, byte_range)
+
+    def is_byte_range_valid(self, pdf_file: RandomAccessRead) -> bool:
+        """Check whether the byte range of this signature is well-formed for
+        the given file: it has 4 entries, the first range starts at the
+        beginning of the file, the gap between the two ranges contains exactly
+        the ``/Contents`` value of this signature as a hex string, and the
+        second range starts after the gap and ends within the file. Check this
+        before verifying the signature with the bytes returned by
+        :meth:`get_signed_content`.
+
+        A signature with a valid byte range doesn't necessarily cover the whole
+        file, because incremental updates may have been appended after signing.
+        Use :meth:`covers_whole_document` to check this. The position of
+        ``pdf_file`` is changed by this method.
+        """
+        byte_range = self.get_byte_range()
+        if byte_range is None or len(byte_range) != 4:
+            return False
+        start, gap_start, gap_end, length = byte_range
+        if start != 0 or gap_start <= 0 or length < 0:
+            return False
+        contents = self.get_contents()
+        # the gap is the hex string "<...>" with 2 hex digits for each byte
+        if (
+            not contents
+            or gap_end - gap_start != 2 * len(contents) + 2
+            or gap_end + length > pdf_file.length()
+        ):
+            return False
+        gap = bytearray(gap_end - gap_start)
+        pdf_file.seek(gap_start)
+        offset = 0
+        while offset < len(gap):
+            read = pdf_file.read_into(gap, offset, len(gap) - offset)
+            if read <= 0:
+                return False
+            offset += read
+        # bytes.hex() is lower case, so an exact match also proves that the gap
+        # contains nothing but hex digits
+        return (
+            gap[:1] == b"<"
+            and gap[-1:] == b">"
+            and gap[1:-1].lower() == contents.hex().encode("ascii")
+        )
+
+    def covers_whole_document(self, pdf_file: RandomAccessRead) -> bool:
+        """Check whether the byte range of this signature is valid as described
+        in :meth:`is_byte_range_valid` and covers the whole file. A signature
+        with a valid byte range that doesn't cover the whole file was followed
+        by incremental updates, which have to be checked separately, e.g.
+        whether they are allowed by the signature. The position of ``pdf_file``
+        is changed by this method.
+        """
+        if not self.is_byte_range_valid(pdf_file):
+            return False
+        byte_range = self.get_byte_range()
+        assert byte_range is not None  # checked by is_byte_range_valid
+        return byte_range[2] + byte_range[3] == pdf_file.length()
 
     def get_contents_from_bytes(self, pdf_file: bytes) -> bytes:
         """Return the raw ``/Contents`` placeholder slice extracted from

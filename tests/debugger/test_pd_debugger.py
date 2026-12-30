@@ -9,6 +9,7 @@ import contextlib
 import tkinter as tk
 from collections.abc import Iterator
 from pathlib import Path
+from tkinter import ttk
 
 import pytest
 
@@ -18,11 +19,16 @@ from pypdfbox.cos import (
     COSStream,
     COSString,
 )
-from pypdfbox.debugger.pd_debugger import PDFDebugger
+from pypdfbox.debugger.pd_debugger import DocumentOpener, PDFDebugger
 from pypdfbox.debugger.ui.map_entry import MapEntry
 from pypdfbox.debugger.ui.tree_view_menu import TreeViewMenu
 from pypdfbox.debugger.ui.view_menu import ViewMenu
 from pypdfbox.pdmodel import PDDocument, PDPage
+from pypdfbox.pdmodel.encryption import (
+    AccessPermission,
+    InvalidPasswordException,
+    StandardProtectionPolicy,
+)
 
 # ----------------------------------------------------------------------
 # Fixtures (mirrors tests/debugger/ui/conftest.py)
@@ -1150,6 +1156,113 @@ def test_save_as_cancel_short_circuits(
                 debugger.get_document().close()
         with contextlib.suppress(tk.TclError):
             debugger._main_frame.destroy()
+
+
+def _encrypted(path: Path, user: str = "user") -> Path:
+    ap = AccessPermission()
+    ap.set_can_print(False)
+    with PDDocument() as doc:
+        page = PDPage()
+        contents = COSStream()
+        contents.set_raw_data(b"0 0 10 10 re f")
+        page.get_cos_object().set_item(COSName.get_pdf_name("Contents"), contents)
+        doc.add_page(page)
+        policy = StandardProtectionPolicy("owner", user, ap)
+        policy.set_encryption_key_length(128)
+        doc.protect(policy)
+        doc.save(path)
+    return path
+
+
+def _save_as(debugger: PDFDebugger, target: Path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "pypdfbox.debugger.pd_debugger.filedialog.asksaveasfilename",
+        lambda **_kw: str(target),
+    )
+    debugger._save_as_menu_item_action_performed()
+
+
+def _access(path: Path, password: str) -> tuple[bool, bool, bool]:
+    """Return whether the file is encrypted, was opened by its owner, and
+    whether the document itself allows printing."""
+    with PDDocument.load(path, password) as doc:
+        contents = doc.get_page(0).get_cos_object().get_dictionary_object("Contents")
+        assert contents.to_byte_array().strip() == b"0 0 10 10 re f"
+        encrypted = doc.is_encrypted()
+        ap = doc.get_current_access_permission()
+        owner = not ap.is_read_only()
+        if encrypted:
+            ap = AccessPermission(doc.get_encryption().get_permissions())
+        return encrypted, owner, ap.can_print()
+
+
+def test_save_as_user_keeps_encryption(
+    tk_root: tk.Tk, tmp_path: Path, monkeypatch
+) -> None:
+    """PDFBOX-6395: only the owner may remove the encryption. The password
+    typed into the password dialog is kept for saving."""
+    monkeypatch.setattr(DocumentOpener, "_prompt_password", lambda _self: "user")
+    debugger = PDFDebugger(tk_root)
+    try:
+        debugger.open_document(_encrypted(tmp_path / "in.pdf"))
+        monkeypatch.setattr(debugger, "_ask_keep_encryption", None)  # not asked
+        # saving twice must work too
+        for name in ("one.pdf", "two.pdf"):
+            target = tmp_path / name
+            _save_as(debugger, target, monkeypatch)
+            assert _access(target, "user") == (True, False, False)
+            with pytest.raises(InvalidPasswordException):
+                PDDocument.load(target, "owner")
+    finally:
+        debugger.get_document().close()
+        debugger._main_frame.destroy()
+
+
+@pytest.mark.parametrize("option", ["keep", "remove", "cancel"])
+def test_save_as_owner_is_asked(
+    tk_root: tk.Tk, tmp_path: Path, monkeypatch, option: str
+) -> None:
+    debugger = PDFDebugger(tk_root)
+    try:
+        debugger.open_document(_encrypted(tmp_path / "in.pdf"), "owner")
+        monkeypatch.setattr(debugger, "_ask_keep_encryption", lambda: (option, "new"))
+        target = tmp_path / "copy.pdf"
+        _save_as(debugger, target, monkeypatch)
+        if option == "keep":
+            assert _access(target, "owner") == (True, True, False)
+            assert _access(target, "new") == (True, False, False)
+        elif option == "remove":
+            assert _access(target, "") == (False, True, True)
+        else:
+            assert not target.exists()
+    finally:
+        debugger.get_document().close()
+        debugger._main_frame.destroy()
+
+
+@pytest.mark.parametrize(
+    ("button", "expected"),
+    [("Keep encryption", "keep"), ("Remove encryption", "remove"), ("Cancel", "cancel")],
+    ids=["keep", "remove", "cancel"],
+)
+def test_ask_keep_encryption_dialog(
+    tk_root: tk.Tk, monkeypatch, button: str, expected: str
+) -> None:
+    def _press(dialog: tk.Toplevel) -> None:
+        widgets = [w for child in dialog.winfo_children() for w in child.winfo_children()]
+        (entry,) = [w for w in widgets if isinstance(w, ttk.Entry)]
+        entry.insert(0, "secret")
+        (chosen,) = [
+            w for w in widgets if isinstance(w, ttk.Button) and w.cget("text") == button
+        ]
+        chosen.invoke()
+
+    monkeypatch.setattr(tk.Toplevel, "wait_window", _press)
+    debugger = PDFDebugger(tk_root)
+    try:
+        assert debugger._ask_keep_encryption() == (expected, "secret")
+    finally:
+        debugger._main_frame.destroy()
 
 
 def test_save_decoded_stream_no_selection(tk_root: tk.Tk) -> None:

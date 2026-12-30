@@ -664,6 +664,8 @@ class PDType0Font(PDFont):
         Delegates to the active CMap's ``read_code`` when one is parsed;
         otherwise falls back to a single-byte read (Adobe Reader's
         behavior when no CMap is available).
+
+        :raises OSError: if the CMap has no codespace range.
         """
         if offset < 0 or offset >= len(input_bytes):
             return (0, 0)
@@ -674,6 +676,16 @@ class PDType0Font(PDFont):
         before = stream.tell()
         code = cmap.read_code(stream)
         consumed = stream.tell() - before
+        if consumed == 1:
+            min_length = cmap.get_min_code_length()
+            max_length = cmap.get_max_code_length()
+            if min_length > max_length:
+                # PDFBOX-6435: the CMap has no codespace range. Checked here
+                # and not in CMap.read_code, which keeps a one-byte fallback
+                # for a /ToUnicode CMap without codespace ranges.
+                raise OSError(
+                    f"Can't read {min_length} bytes into {max_length}-sized buffer"
+                )
         if consumed <= 0:
             consumed = 1
         return (code, consumed)
@@ -2014,7 +2026,9 @@ class PDType0Font(PDFont):
         """
         del doc  # signature parity only; unused.
         ttf_bytes = _read_font_bytes(source)
-        font = _build_type0_from_ttf(ttf_bytes, fallback_name="EmbeddedTTF")
+        # Built on ``cls`` so that a subclass loads itself (PDFBOX-6306).
+        built = _build_type0_from_ttf(ttf_bytes, fallback_name="EmbeddedTTF")
+        font = cls(built.get_cos_object())
         font._will_be_subset = bool(embed_subset)
         font._embedded_from_font_file = True
         return font
@@ -2059,7 +2073,9 @@ class PDType0Font(PDFont):
         """
         del doc  # signature parity only; unused.
         ttf_bytes = _read_font_bytes(source)
-        font = _build_type0_from_ttf(ttf_bytes, fallback_name="EmbeddedTTF")
+        # Built on ``cls`` so that a subclass loads itself (PDFBOX-6306).
+        built = _build_type0_from_ttf(ttf_bytes, fallback_name="EmbeddedTTF")
+        font = cls(built.get_cos_object())
         font._will_be_subset = bool(embed_subset)
         font._embedded_from_font_file = True
         # Upgrade the encoding to Identity-V so ``is_vertical`` reports
@@ -2094,7 +2110,9 @@ class PDType0Font(PDFont):
         """
         del doc  # signature parity only; unused.
         otf_bytes = _read_font_bytes(source)
-        font = _build_type0_from_ttf(otf_bytes, fallback_name="EmbeddedOTF")
+        # Built on ``cls`` so that a subclass loads itself (PDFBOX-6306).
+        built = _build_type0_from_ttf(otf_bytes, fallback_name="EmbeddedOTF")
+        font = cls(built.get_cos_object())
         font._will_be_subset = bool(embed_subset)
         font._embedded_from_font_file = True
         return font
@@ -2142,12 +2160,14 @@ def _build_type0_from_ttf(ttf_bytes: bytes, *, fallback_name: str) -> PDType0Fon
     handing the assembled dict back to ``PDType0Font.load``.
     """
     from pypdfbox.fontbox.ttf import TrueTypeFont
+    from pypdfbox.fontbox.ttf.glyph_table import GlyphTable
 
     from .pd_cid_font_type2 import PDCIDFontType2
     from .pd_cid_system_info import PDCIDSystemInfo
     from .pd_font_descriptor import PDFontDescriptor
 
     ttf = TrueTypeFont.from_bytes(ttf_bytes)
+    GlyphTable.check_last_glyph(ttf)
     base_font = _ps_name_from_ttf(ttf, fallback_name)
 
     # --- descendant CIDFontType2 -----------------------------------------

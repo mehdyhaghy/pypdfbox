@@ -140,6 +140,15 @@ class RandomAccessReadView(RandomAccessRead):
             self._random_access_read is None or self._random_access_read.is_closed()
         )
 
+    def peek(self) -> int:
+        # One positioning of the parent instead of the two of a read and a
+        # rewind.
+        if self.is_eof():
+            return self.EOF
+        self.restore_position()
+        assert self._random_access_read is not None
+        return self._random_access_read.peek()
+
     def rewind(self, bytes_count: int) -> None:
         # Upstream rewind(int) (line 165): checkClosed, restorePosition, then
         # delegate rewind to the parent and adjust currentPosition. Java's

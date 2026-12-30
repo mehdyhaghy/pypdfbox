@@ -1,6 +1,6 @@
 import pytest
 
-from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName
+from pypdfbox.cos import COSArray, COSDictionary, COSFloat, COSName, COSNull
 from pypdfbox.pdmodel.graphics.color.pd_cal_gray import PDCalGray
 from pypdfbox.pdmodel.graphics.color.pd_cal_rgb import PDCalRGB
 from pypdfbox.pdmodel.graphics.color.pd_device_n import (
@@ -82,7 +82,7 @@ def test_wave726_cal_rgb_invalid_slot_flags_and_short_paths() -> None:
         COSName.get_pdf_name("WhitePoint"),
         COSArray.of_cos_floats([1.0, 1.0]),
     )
-    assert cs.is_white_point() is False
+    assert cs.is_white_point() is True
 
     with pytest.raises(TypeError, match="CalRGB array index 1"):
         PDCalRGB(_cie_array("CalRGB", COSName.get_pdf_name("Bad"))).get_gamma()
@@ -116,7 +116,7 @@ def test_wave726_lab_invalid_slot_flags_and_fallback_decode() -> None:
         COSArray.of_cos_floats([1.0, 1.0]),
     )
     params.set_item(COSName.get_pdf_name("Range"), COSArray.of_cos_floats([-5.0]))
-    assert cs.is_white_point() is False
+    assert cs.is_white_point() is True
     assert cs.get_default_decode(8) == [
         0.0,
         100.0,
@@ -167,6 +167,8 @@ def test_wave726_device_n_colorants_skip_none_and_string_separates_entries() -> 
 def test_wave726_device_n_initial_color_refresh_and_short_array_slots() -> None:
     arr = COSArray()
     arr.add(COSName.get_pdf_name("DeviceN"))
+    for _ in range(3):
+        arr.add(COSNull.NULL)
     cs = PDDeviceN(arr)
     assert cs.get_alternate_color_space() is None
     assert cs.get_tint_transform_cos() is None

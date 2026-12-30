@@ -32,7 +32,7 @@ _SYSTEM_FONT_DIRS = {
 
 def _font_with_broken_full_name() -> bytes:
     """Family, sub-family and PostScript name are fine; the full name
-    (nameID 4) string runs past the end of the file."""
+    (nameID 4) string runs past the end of the table."""
     family = _u16("Fam")
     sub_family = _u16("Bold")
     ps_name = _u16("Fam-Bold")
@@ -46,10 +46,13 @@ def _font_with_broken_full_name() -> bytes:
     return build_font(build_name(records, storage))
 
 
-def test_headers_skip_records_the_full_parse_fails_on() -> None:
+def test_unreadable_full_name_is_skipped() -> None:
     font = _font_with_broken_full_name()
-    with pytest.raises((OSError, EOFError)):
-        TTFParser().parse(font)
+    # PDFBOX-6398: a string outside of the table doesn't fail the parse
+    naming = TTFParser().parse(font).get_naming()
+    assert naming is not None
+    assert naming.get_name(_FULL, WIN, BMP, EN_US) is None
+    assert naming.get_font_family() == "Fam"
     headers = TTFParser().parse_table_headers(font)
     assert headers.get_error() is None
     assert headers.get_name() == "Fam-Bold"

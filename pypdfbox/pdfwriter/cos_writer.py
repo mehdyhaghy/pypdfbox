@@ -44,6 +44,7 @@ from .cos_writer_xref_entry import COSWriterXRefEntry
 # document undecryptable.
 _ID_NAME: COSName = COSName.get_pdf_name("ID")
 _FLATE_DECODE_NAME: COSName = COSName.get_pdf_name("FlateDecode")
+_BYTE_RANGE: COSName = COSName.get_pdf_name("ByteRange")
 _VERSION_NAME: COSName = COSName.get_pdf_name("Version")
 
 _logger = logging.getLogger(__name__)
@@ -408,13 +409,10 @@ class COSWriter(ICOSVisitor):
         # with the PDF marker cannot be reloaded by PDFBox.
         self._fdf: bool = fdf
         self._incremental_input = incremental_input
-        # When True, skip the safety guard that normally rejects re-saving a
-        # source-side signature with a ``[0 0 0 0]`` ByteRange placeholder.
-        # The signing pipeline (``PDDocument.add_signature`` /
-        # ``save_incremental_for_external_signing``) sets this because it owns
-        # the placeholder + post-write splice and will compute the digest
-        # itself; everyone else stays protected.
-        self._allow_signing_placeholders: bool = allow_signing_placeholders
+        # ``allow_signing_placeholders`` is accepted for existing callers and
+        # has no effect: other signature dictionaries with a placeholder are
+        # written as they are, only the one given to
+        # ``set_signature_dictionary`` is filled.
         # PDF 32000-1 §7.5.8 — when True, replace the traditional ``xref``
         # table + ``trailer`` pair with a single ``/Type /XRef`` stream.
         self._xref_stream: bool = xref_stream
@@ -572,14 +570,17 @@ class COSWriter(ICOSVisitor):
         # external callers may inspect the set, so we expose a stable
         # storage attribute and an accessor.
         self._started_streams: set[Any] = set()
-        # Signature-detection flag — set by ``detect_possible_signature``
-        # when ``visit_from_dictionary`` walks past a signature dict in
-        # incremental mode. Mirrors upstream's private
-        # ``reachedSignature`` field. The actual signing pipeline
-        # (offset capture, byte-range stamp) is coordinated at the
-        # pdmodel layer; the flag exists here for PDFBox-style
-        # subclasses that override the writer-level hook.
+        # The signature dictionary to be filled, see
+        # ``set_signature_dictionary``, and the flag raised while it is being
+        # written. The positions of its placeholders are absolute offsets in
+        # the written file; ``PDDocument`` fills them in after writing.
+        self._signature_dictionary: COSDictionary | None = None
+        # ``PDDocument.get_document_id()``: replaces the current time when a
+        # new /ID value is created; ``None`` for a unique one.
+        self._document_id_seed: int | None = None
         self._reached_signature: bool = False
+        self._signature_offset: int = 0
+        self._byte_range_offset: int = 0
 
     # ---------- public API ----------
 
@@ -953,15 +954,13 @@ class COSWriter(ICOSVisitor):
             return False
 
     def detect_possible_signature(self, obj: COSDictionary) -> None:
-        """Set the writer's ``reached_signature`` flag when ``obj`` is a
-        signature dictionary in incremental-update mode.
+        """Set the writer's ``reached_signature`` flag when ``obj`` is the
+        signature dictionary to be filled (see
+        :meth:`set_signature_dictionary`) and has a placeholder.
 
         Mirrors upstream ``COSWriter.detectPossibleSignature(COSDictionary)``.
-        We track the flag on ``self._reached_signature`` for parity with
-        the upstream private field; the regular emit pipeline doesn't
-        consult it yet (signing is coordinated at the pdmodel layer),
-        but exposing the hook lets PDFBox-style subclasses override the
-        decision the same way they would against Java upstream.
+        Other signature dictionaries are never touched, and the added one is
+        filled only once.
 
         ``obj`` must be a ``COSDictionary``. Non-dictionary input is a
         no-op rather than a hard error so callers can pass any
@@ -970,7 +969,9 @@ class COSWriter(ICOSVisitor):
             return
         if not self._incremental_update:
             return
-        if getattr(self, "_reached_signature", False):
+        if self._reached_signature or obj is not self._signature_dictionary:
+            return
+        if self._signature_offset != 0 or self._byte_range_offset != 0:
             return
         type_name = obj.get_dictionary_object(COSName.TYPE)
         if not isinstance(type_name, COSName):
@@ -995,6 +996,17 @@ class COSWriter(ICOSVisitor):
         )
         if third.value > source_length:
             self._reached_signature = True
+
+    def set_signature_dictionary(
+        self, signature_dictionary: COSDictionary | None
+    ) -> None:
+        """Set the signature dictionary that gets the signature when saving
+        incrementally: the one added with ``PDDocument.add_signature``. Has to
+        be called before writing; ``None`` if no signature is to be created.
+
+        Mirrors upstream ``COSWriter.setSignatureDictionary(COSDictionary)``.
+        """
+        self._signature_dictionary = signature_dictionary
 
     def do_write_header(self, doc: COSDocument) -> None:
         """Emit the ``%PDF-x.y`` header + binary marker. Mirrors upstream
@@ -1273,6 +1285,9 @@ class COSWriter(ICOSVisitor):
                 raise TypeError(
                     "PDDocument.get_document() did not return a COSDocument"
                 )
+            self._document_id_seed = getattr(
+                document, "_document_id_seed", self._document_id_seed
+            )
         else:
             raise TypeError(
                 f"COSWriter.write expects a COSDocument or PDDocument; got "
@@ -1333,8 +1348,6 @@ class COSWriter(ICOSVisitor):
                     "incremental save requires either incremental_input= or "
                     "a COSDocument carrying a source (Loader.load_pdf populates this)"
                 )
-            if not self._allow_signing_placeholders:
-                self._reject_signed_with_byterange_placeholder(cos_document)
             # /ID synthesis: skip in incremental mode — the trailer must
             # preserve the source's /ID array verbatim (PDF 32000-1 §14.4).
             self._refresh_encrypt_dict_id(cos_document)
@@ -1578,60 +1591,6 @@ class COSWriter(ICOSVisitor):
 
     # ---------- incremental save ----------
 
-    def _reject_signed_with_byterange_placeholder(self, doc: COSDocument) -> None:
-        """Refuse to re-save a signed document while a ``/ByteRange``
-        placeholder is still in flight.
-
-        ISO 32000-1 §12.8 reserves a ``/ByteRange [0 0 0 0]`` placeholder
-        inside the signature dict during the signing pipeline; touching
-        the file before the digest is recomputed silently corrupts the
-        signature. We raise here rather than emit a busted document.
-
-        An *already-signed* PDF (whose ``/ByteRange`` honestly brackets
-        the existing file end-to-end) is fine to incrementally append
-        to — that's how PAdES-LTV stamps work (PDF 32000-2 §12.8.4).
-        We detect a true placeholder vs a valid byterange by inspecting
-        the third entry: a placeholder's ``br[2]`` is either zero
-        (the ``[0 0 0 0]`` sentinel) or points past the input source's
-        end (the post-render placeholder). Either way, the file content
-        clearly isn't in agreement with the byterange yet.
-        """
-        input_length: int | None = (
-            self._incremental_input.length()
-            if self._incremental_input is not None
-            else None
-        )
-        for cos_obj in doc.get_objects():
-            resolved = cos_obj.get_object()
-            if not isinstance(resolved, COSDictionary):
-                continue
-            type_name = resolved.get_dictionary_object(COSName.TYPE)
-            if not isinstance(type_name, COSName):
-                continue
-            if type_name.name not in ("Sig", "DocTimeStamp"):
-                continue
-            byte_range = resolved.get_dictionary_object(
-                COSName.get_pdf_name("ByteRange")
-            )
-            if not isinstance(byte_range, COSArray) or byte_range.size() != 4:
-                continue
-            ints = byte_range.to_cos_number_integer_list()
-            if any(i is None for i in ints):
-                continue
-            br = [int(i) for i in ints]  # type: ignore[arg-type]
-            # Canonical placeholder shapes: all zeros, or br[2] beyond
-            # the input source's end (mirrors PDFBox's
-            # ``br[2] > inputData.length()`` detection).
-            is_zero_placeholder = br == [0, 0, 0, 0]
-            is_past_eof_placeholder = (
-                input_length is not None and br[2] > input_length
-            )
-            if is_zero_placeholder or is_past_eof_placeholder:
-                raise NotImplementedError(
-                    "re-signing with PDFBox-style ByteRange placeholders "
-                    "requires the security cluster"
-                )
-
     def _do_write_increment(self, doc: COSDocument) -> None:
         """Append-only path: copy original bytes verbatim, then emit only
         the dirty objects + a fresh xref section chained via ``/Prev``.
@@ -1693,6 +1652,13 @@ class COSWriter(ICOSVisitor):
         # ``_do_write_object`` are absolute because the standard output
         # position is seeded with the source length.
         self._do_write_objects()
+        if self._signature_dictionary is not None and (
+            self._signature_offset == 0 or self._byte_range_offset == 0
+        ):
+            raise OSError(
+                "The signature dictionary wasn't written "
+                "or doesn't have a valid placeholder for the signature"
+            )
 
         # 4/5. Emit the new cross-reference + trailer. Mirrors upstream
         # ``COSWriter.doWriteXRefInc``: a source whose most-recent
@@ -3466,14 +3432,10 @@ class COSWriter(ICOSVisitor):
         if isinstance(existing, COSArray) and existing.size() == 2:
             return
         # Generate two identical 32-byte halves. Upstream COSWriter
-        # (PDFBox 3.0.7) feeds current time + file size + Info-dict entries
-        # into a SHA-256 MessageDigest and uses the full, untruncated 32-byte
-        # digest() for both /ID halves. We seed differently (wall-clock + a
-        # random nonce) — the value is time-based either way — but must match
-        # the *length*: emit the full SHA-256 digest, not a 16-byte slice, so
-        # the synthesised /ID is structurally identical to PDFBox's.
-        seed = f"{time.time_ns()}".encode("ascii") + secrets.token_bytes(16)
-        digest = hashlib.sha256(seed).digest()
+        # feeds the document id or the current time and the Info-dict entries
+        # into SHA-256 and uses the full, untruncated 32-byte digest for both
+        # /ID halves.
+        digest = self._new_id_digest(trailer)
         first = COSString(digest)
         first.set_force_hex_form(True)
         second = COSString(digest)
@@ -3481,6 +3443,19 @@ class COSWriter(ICOSVisitor):
         new_arr = COSArray([first, second])
         new_arr.set_direct(True)
         trailer.set_item(COSName.get_pdf_name("ID"), new_arr)
+
+    def _new_id_digest(self, trailer: COSDictionary | None) -> bytes:
+        """SHA-256 over the document id and the Info values, or over the
+        current time and a random nonce when no document id was set."""
+        if self._document_id_seed is None:
+            seed = f"{time.time_ns()}".encode("ascii") + secrets.token_bytes(16)
+            return hashlib.sha256(seed).digest()
+        digest = hashlib.sha256(str(self._document_id_seed).encode("ascii"))
+        info = None if trailer is None else trailer.get_dictionary_object(COSName.INFO)
+        if isinstance(info, COSDictionary):
+            for value in info.get_values():
+                digest.update(repr(value).encode("utf-8"))
+        return digest.digest()
 
     def _regenerate_changing_id(
         self, doc: COSDocument, first: COSBase | None
@@ -3494,10 +3469,7 @@ class COSWriter(ICOSVisitor):
         emits a fresh SHA-256 digest for ``/ID[1]``.
 
         ``first`` is the source ``/ID[0]``; it is preserved byte-for-byte.
-        The new ``/ID[1]`` is a 32-byte SHA-256 over the document state (size
-        + the existing identifier + a wall-clock seed and random nonce). The
-        exact digest input differs from upstream's MD5 recipe — only the
-        contract (stable first, changed second) is load-bearing here."""
+        See :meth:`_new_id_digest` for the new ``/ID[1]``."""
         if isinstance(first, COSString):
             first_string: COSString = COSString(first.get_bytes())
         else:
@@ -3507,20 +3479,7 @@ class COSWriter(ICOSVisitor):
             first_string = COSString(secrets.token_bytes(16))
         first_string.set_force_hex_form(True)
 
-        trailer = doc.get_trailer()
-        size = 0
-        if trailer is not None:
-            size_obj = trailer.get_dictionary_object(COSName.SIZE)
-            if isinstance(size_obj, COSInteger):
-                size = size_obj.value
-        seed = (
-            f"{size}".encode("ascii")
-            + first_string.get_bytes()
-            + f"{time.time_ns()}".encode("ascii")
-            + secrets.token_bytes(16)
-        )
-        changing = hashlib.sha256(seed).digest()
-        second = COSString(changing)
+        second = COSString(self._new_id_digest(doc.get_trailer()))
         second.set_force_hex_form(True)
         return COSArray([first_string, second])
 
@@ -3829,6 +3788,10 @@ class COSWriter(ICOSVisitor):
 
     def visit_from_dictionary(self, obj: COSDictionary) -> Any:
         out = self._standard_output
+        signing = False
+        if self._signature_dictionary is not None:
+            self.detect_possible_signature(obj)
+            signing = self._reached_signature and obj is self._signature_dictionary
         out.write(DICT_OPEN)
         out.write_eol()
         # PDFBOX-6289: an incremental update of an encrypted document leaves
@@ -3882,6 +3845,7 @@ class COSWriter(ICOSVisitor):
             kind = kind_cache.get(type(value))
             if kind is None:
                 kind = _kind_of(type(value))
+            start = out.get_pos() if signing else 0
             if kind == _KIND_DICTIONARY:
                 if not self._incremental_update:
                     # PDFBOX-3684: on a full save, write a nested /XObject or
@@ -3905,7 +3869,14 @@ class COSWriter(ICOSVisitor):
                 self.write_string(cast("COSString", value), out)
             else:
                 value.accept(self)
+            if signing:
+                if key == COSName.CONTENTS:
+                    self._signature_offset = start
+                elif key == _BYTE_RANGE and kind == _KIND_ARRAY:
+                    self._byte_range_offset = start
             out.write_eol()
+        if signing:
+            self._reached_signature = False
         out.write(DICT_CLOSE)
         out.write_eol()
         return None

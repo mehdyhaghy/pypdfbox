@@ -68,7 +68,7 @@ class ShadedTriangle:
             )
         if self._degree == 2 and self._line is not None:
             tp = (round(p[0]), round(p[1]))
-            return tp in self._line.line_points
+            return self._line.contains(tp)
 
         pv0 = self.edge_equation_value(p, self.corner[1], self.corner[2])
         if pv0 * self._v0 < 0:

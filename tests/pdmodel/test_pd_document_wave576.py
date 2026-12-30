@@ -155,6 +155,8 @@ def test_wave576_render_placeholder_error_paths(
 ) -> None:
     class Writer:
         data = b""
+        _signature_offset = 0
+        _byte_range_offset = 0
 
         def __init__(self, sink: io.BytesIO, *_args: object, **_kwargs: object) -> None:
             self.sink = sink
@@ -163,6 +165,9 @@ def test_wave576_render_placeholder_error_paths(
             return self
 
         def __exit__(self, *_args: object) -> None:
+            pass
+
+        def set_signature_dictionary(self, _signature: object) -> None:
             pass
 
         def write(self, _document: COSDocument) -> None:
@@ -180,7 +185,8 @@ def test_wave576_render_placeholder_error_paths(
             doc._render_incremental_with_placeholder()
 
         zero_run = b"<" + b"0" * doc._CONTENTS_PLACEHOLDER_HEX_LEN + b">"
-        Writer.data = b"/ByteRange [1 2 3 4] " + zero_run
+        Writer.data = b"[1 2 3 4] " + zero_run
+        Writer._signature_offset = 10
         with pytest.raises(RuntimeError, match="ByteRange placeholder not found"):
             doc._render_incremental_with_placeholder()
     finally:
@@ -200,8 +206,13 @@ def test_wave576_render_placeholder_rejects_byte_range_that_exceeds_slot(
         def __exit__(self, *_args: object) -> None:
             pass
 
+        def set_signature_dictionary(self, _signature: object) -> None:
+            pass
+
         def write(self, _document: COSDocument) -> None:
             zero_run = b"<" + b"0" * doc._CONTENTS_PLACEHOLDER_HEX_LEN + b">"
+            self._signature_offset = 7
+            self._byte_range_offset = 7 + len(zero_run) + 1
             self.sink.write(b"prefix " + zero_run + b" [0 9 9 9]")
 
     from pypdfbox import pdfwriter

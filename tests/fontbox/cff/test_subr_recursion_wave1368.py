@@ -69,40 +69,30 @@ def test_nested_subr_calls_inline_both_bodies() -> None:
 
 
 def test_subr_call_with_no_pending_operand_raises() -> None:
-    # Wave 1525: callgsubr with no operand on the stack. Upstream
-    # getSubrBytes does an unguarded sequence.remove(size-1) -> remove(-1)
-    # -> IndexOutOfBoundsException; pypdfbox now mirrors that by popping
-    # the empty stack (IndexError) instead of short-circuiting to None.
+    # PDFBOX-6415: upstream raises IOException for a missing operand.
     gsi = [b"\xc8\x0b"]  # Must not be reached.
     main = b"\x1d\x0e"  # callgsubr (no operand), then endchar
     parser = Type2CharStringParser("F")
-    with pytest.raises(IndexError):
+    with pytest.raises(OSError):
         parser.parse(main, gsi, None, "")
 
 
 def test_subr_call_with_float_operand_raises() -> None:
-    # Wave 1525: sole top-of-stack is a fixed-point float (b0=255) followed
-    # by callgsubr. Upstream casts the popped operand to (Integer), which
-    # throws ClassCastException for a Double; pypdfbox now raises TypeError
-    # instead of returning None and leaving the float on the stack.
+    # PDFBOX-6415: the operand is a fixed-point number (b0=255).
     gsi = [b"\xc8\x0b"]
     # Push 1.0 (b0=255, 0x00010000 → 1 + 0/65536) then callgsubr.
     main = b"\xff\x00\x01\x00\x00\x1d\x0e"
     parser = Type2CharStringParser("F")
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError):
         parser.parse(main, gsi, None, "")
 
 
 def test_subr_call_out_of_range_index_raises() -> None:
-    # Wave 1525: single gsubr → bias 107. Push operand=200 → subr_number =
-    # 307; 307 >= len(gsi)==1 so getSubrBytes returns null upstream, which
-    # is then fed unguarded into processSubr -> new DataInputByteArray(null)
-    # -> NullPointerException. pypdfbox now propagates the None as TypeError
-    # (bytes(None)) instead of swallowing it via a null guard.
+    # PDFBOX-6415: single gsubr, so the bias is 107 and the index 307.
     gsi = [b"\xc8\x0b"]
     main = b"\xf7\x5c\x1d\x0e"  # push 200 (b0=247, b1=92), callgsubr, endchar
     parser = Type2CharStringParser("F")
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError):
         parser.parse(main, gsi, None, "")
 
 

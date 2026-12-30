@@ -36,7 +36,7 @@ inherits from `PDAnnotationMarkup`, etc.
 | `PDAnnotationTrapNet` | `/TrapNet`. |
 | `PDAnnotationWatermark` | `/Watermark`. |
 | `PDAnnotation3D` | `/3D`. |
-| `PDAnnotationRedact` | `/Redact`. |
+| `PDAnnotationRedaction` | `/Redact`. |
 | `PDAnnotationWidget` | `/Widget` (forms). |
 | `PDAnnotationUnknown` | Fallback wrapper for non-standard `/Subtype` values. |
 | `AnnotationFilter` | Protocol to filter `PDPage.get_annotations()`. |

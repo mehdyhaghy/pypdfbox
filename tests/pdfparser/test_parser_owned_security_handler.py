@@ -161,3 +161,39 @@ def test_explicit_decrypt_with_other_password_derives_again(
         assert document.get_document_information().get_title() == "Secret title"
     finally:
         document.close()
+
+
+# ---------- full trailer rebuild (PDFBOX-6396) ----------
+
+
+@pytest.mark.parametrize("compress", [False, True], ids=["table", "xref_stream"])
+def test_rebuilt_document_opens_with_blank_user_password(compress: bool) -> None:
+    data = _encrypted(256, True, compress, user="").replace(b"startxref", b"startxxef")
+    with PDDocument(Loader.load_pdf(data)) as document:
+        assert document.is_encrypted()
+        assert document.get_number_of_pages() == 1
+        assert document.get_document_information().get_title() == "Secret title"
+
+
+@pytest.mark.parametrize("compress", [False, True], ids=["table", "xref_stream"])
+def test_rebuilt_document_rejects_wrong_password(compress: bool) -> None:
+    data = _encrypted(256, True, compress).replace(b"startxref", b"startxxef")
+    with pytest.raises(ssh.InvalidPasswordException):
+        Loader.load_pdf(data, "wrong")
+
+
+def test_rebuilt_document_without_password() -> None:
+    # The pages are in an encrypted object stream, so nothing can be read.
+    data = _encrypted(256, True, True).replace(b"startxref", b"startxxef")
+    with pytest.raises(ssh.InvalidPasswordException):
+        Loader.load_pdf(data)
+
+
+@pytest.mark.parametrize("compress", [False, True], ids=["table", "xref_stream"])
+def test_rebuilt_document_is_not_decrypted_twice(compress: bool) -> None:
+    data = _encrypted(128, False, compress).replace(b"startxref", b"startxxef")
+    parser = PDFParser(RandomAccessReadBuffer(data))
+    parser.set_password("user")
+    with PDDocument(parser.parse()) as document:
+        document.decrypt("user")
+        assert document.get_document_information().get_title() == "Secret title"

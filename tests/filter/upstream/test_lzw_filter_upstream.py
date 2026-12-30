@@ -20,7 +20,7 @@ from io import BytesIO
 
 import pytest
 
-from pypdfbox.cos import COSName
+from pypdfbox.cos import COSDictionary, COSName
 from pypdfbox.filter import FilterFactory, LZWDecode
 
 
@@ -61,3 +61,38 @@ def test_filter_factory_resolves_lzw_decode() -> None:
     """Mirror of upstream's ``FilterFactory.INSTANCE.getFilter(COSName.LZW_DECODE)``."""
     inst = FilterFactory.get(COSName.get_pdf_name("LZWDecode"))
     assert isinstance(inst, LZWDecode)
+
+
+def _create_run_stream(early_change: bool, repeats: int) -> bytes:
+    """An LZW stream of a run of ``a``: its code followed by the codes 258 to
+    4095, each of them adds an entry one byte longer than the previous one, so
+    that the table is full. Then the last code is repeated without a clear
+    table code."""
+    bits = f"{ord('a'):09b}"
+    chunk = 9
+    for table_size, code in enumerate(range(258, 4096), 259):
+        bits += f"{code:0{chunk}b}"
+        chunk = LZWDecode.calculate_chunk(table_size, early_change)
+    bits += f"{4095:0{chunk}b}" * repeats + f"{LZWDecode.EOD:0{chunk}b}"
+    bits += "0" * (-len(bits) % 8)
+    return int(bits, 2).to_bytes(len(bits) // 8)
+
+
+@pytest.mark.parametrize("early_change", [True, False])
+def test_full_code_table(early_change: bool) -> None:
+    """Port of ``LZWFilterTest.testFullCodeTable`` (PDFBOX-6400): a stream
+    which fills the code table and continues without a clear table code uses
+    the existing entries."""
+    parameters = COSDictionary()
+    parameters.set_item("Filter", COSName.get_pdf_name("LZWDecode"))
+    if not early_change:
+        decode_params = COSDictionary()
+        decode_params.set_int("EarlyChange", 0)
+        parameters.set_item("DecodeParms", decode_params)
+    decoded = BytesIO()
+    encoded = _create_run_stream(early_change, 100)
+    FilterFactory.get("LZWDecode").decode(BytesIO(encoded), decoded, parameters, 0)
+
+    last_entry_length = 4095 - 256
+    expected = last_entry_length * (last_entry_length + 1) // 2 + 100 * last_entry_length
+    assert decoded.getvalue() == b"a" * expected

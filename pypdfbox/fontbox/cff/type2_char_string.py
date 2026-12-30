@@ -1,46 +1,6 @@
 from typing import Any
 
-
-def _make_path_pen() -> Any:
-    """Build a fontTools BasePen subclass that records draw commands as
-    the simple list-of-tuples format used elsewhere in pypdfbox
-    (mirrors ``cff_font._make_path_pen``).
-    """
-    from fontTools.pens.basePen import BasePen  # type: ignore[import-untyped]
-
-    class _PathPen(BasePen):  # type: ignore[misc]
-        def __init__(self) -> None:
-            super().__init__(glyphSet=None)
-            self.commands: list[tuple[Any, ...]] = []
-
-        def _moveTo(self, pt: tuple[float, float]) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("moveto", float(pt[0]), float(pt[1])))
-
-        def _lineTo(self, pt: tuple[float, float]) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("lineto", float(pt[0]), float(pt[1])))
-
-        def _curveToOne(  # noqa: N802 (fontTools BasePen hook)
-            self,
-            pt1: tuple[float, float],
-            pt2: tuple[float, float],
-            pt3: tuple[float, float],
-        ) -> None:
-            self.commands.append(
-                (
-                    "curveto",
-                    float(pt1[0]),
-                    float(pt1[1]),
-                    float(pt2[0]),
-                    float(pt2[1]),
-                    float(pt3[0]),
-                    float(pt3[1]),
-                )
-            )
-
-        def _closePath(self) -> None:  # noqa: N802 (fontTools BasePen hook)
-            self.commands.append(("closepath",))
-
-    return _PathPen()
+from .type1_char_string import _make_path_pen
 
 
 class _Type2Private:
@@ -253,7 +213,7 @@ class Type2CharString:
             return list(self._cached_path)
         from ._subr_limits import SubrLimitError, draw_type2
 
-        pen = _make_path_pen()
+        pen = _make_path_pen(self._font)
         try:
             draw_type2(self._t2, pen, self._font_name)
         except SubrLimitError:

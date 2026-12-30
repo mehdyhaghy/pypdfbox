@@ -1292,3 +1292,18 @@ def test_get_indirect_resource_objects_missing_kind_returns_empty() -> None:
         page.get_indirect_resource_objects(resources, COSName.get_pdf_name("XObject"))
         == []
     )
+
+
+def test_get_contents_skips_malformed_streams() -> None:
+    def stream(data: bytes, filter_name: str | None = None) -> COSStream:
+        result = COSStream()
+        result.set_raw_data(data)
+        if filter_name is not None:
+            result.set_name("Filter", filter_name)
+        return result
+
+    page = PDPage()
+    page.set_contents([stream(b"q"), stream(b"x", "Unknown"), stream(b"Q")])
+    assert page.get_contents().split() == [b"q", b"Q"]
+    page.set_contents(stream(b"x", "Unknown"))
+    assert page.get_contents() == b"\n"

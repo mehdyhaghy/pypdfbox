@@ -17,6 +17,7 @@ from pypdfbox.cos.cos_stream import COSStream
 from pypdfbox.loader import Loader
 from pypdfbox.pdmodel.common.pd_stream import PDStream
 from pypdfbox.pdmodel.pd_document import PDDocument
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 
 @contextlib.contextmanager
@@ -50,7 +51,12 @@ class WriteDecodedDoc:
         skip_images: bool,
     ) -> None:
         """Mirror of ``WriteDecodedDoc.doIt`` (upstream WriteDecodedDoc.java:82)."""
-        with _open_doc(in_path, password) as doc:
+        with _open_doc(in_path, password or "") as doc:
+            if not OutputEncryption.is_owner(doc):
+                raise OSError(
+                    "You are only allowed to decode an encrypted document with "
+                    "the owner password"
+                )
             doc.set_all_security_to_be_removed(True)
             cos_doc = doc.get_document()
             try:

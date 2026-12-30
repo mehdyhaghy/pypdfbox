@@ -305,12 +305,9 @@ def test_incremental_without_input_raises() -> None:
         w.write(doc)
 
 
-def test_incremental_signed_byterange_placeholder_rejected() -> None:
-    """A ``/Sig`` dict with a ``/ByteRange [0 0 0 0]`` placeholder must
-    cause incremental save to bail out — actual digest computation lives
-    with the security cluster."""
-    # Hand-craft a source PDF with a signature dict carrying the
-    # placeholder so we can exercise the detection path.
+def test_incremental_save_leaves_other_signature_placeholder_alone() -> None:
+    """An unsigned ``/Sig`` dict with a ``/ByteRange [0 0 0 0]`` placeholder
+    doesn't prevent an incremental save (PDFBOX-5660)."""
     header = b"%PDF-1.4\n"
     obj1 = b"1 0 obj\n<<\n/Type /Catalog\n>>\nendobj\n"
     obj2 = b"2 0 obj\n<<\n/Type /Sig\n/ByteRange [0 0 0 0]\n>>\nendobj\n"
@@ -330,9 +327,9 @@ def test_incremental_signed_byterange_placeholder_rejected() -> None:
     parsed = Loader.load_pdf(src)
     try:
         sink = io.BytesIO()
-        with pytest.raises(NotImplementedError), COSWriter(
-            sink, incremental=True
-        ) as w:
+        with COSWriter(sink, incremental=True) as w:
             w.write(parsed)
+        assert sink.getvalue().startswith(src)
+        assert b"/Sig" not in sink.getvalue()[len(src) :]
     finally:
         parsed.close()

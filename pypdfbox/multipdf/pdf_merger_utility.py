@@ -94,6 +94,7 @@ def _hash_cos(
         hasher.update(b"}")
         if value.has_data():
             try:
+                value.ensure_decrypted()
                 with value.create_raw_input_stream() as body:
                     while True:
                         chunk = body.read(64 * 1024)
@@ -246,6 +247,14 @@ class PDFMergerUtility:
     raises if neither is set). Page-tree concatenation is performed by
     deep-cloning each source into the destination via :class:`PDFCloneUtility`,
     so the resulting object graph is fully self-contained.
+
+    The content of the source documents is taken over as it is, including
+    active content: the document-level JavaScript of the name dictionary, the
+    open action if the destination document has none, and the actions of pages,
+    annotations and form fields. When documents from different sources are
+    merged, the active content of one source applies to the whole merged
+    document. Remove it from a source document before merging if that is not
+    wanted.
 
     **Scope notes** (see ``CHANGES.md`` for upstream divergences):
 

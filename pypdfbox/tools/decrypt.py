@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 
 from pypdfbox.pdmodel import PDDocument
 from pypdfbox.pdmodel.encryption import InvalidPasswordException
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only
     from pypdfbox.pdmodel.encryption import PublicKeyDecryptionMaterial
@@ -188,8 +189,7 @@ def run(args: argparse.Namespace) -> int:
                 # return 1;``
                 print("decrypt: Error: Document is not encrypted.", flush=True)
                 return 1
-            ap = probe.get_current_access_permission()
-            if not ap.is_owner_permission():
+            if not OutputEncryption.is_owner(probe):
                 print(
                     "decrypt: Error: You are only allowed to decrypt a "
                     "document with the owner password.",

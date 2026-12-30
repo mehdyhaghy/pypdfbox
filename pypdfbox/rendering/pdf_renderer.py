@@ -4669,7 +4669,10 @@ class PDFRenderer(PDFStreamEngine):
                     region_mask=mask,
                     pattern_matrix=self._pattern_matrix(pattern),
                 )
-                return
+            else:
+                # upstream paints a transparent color (PDFBOX-6420)
+                _log.error("shadingPattern ignored, shading is null")
+            return
         # Unknown / unsupported — fall back to solid fill.
         _log.debug(
             "rendering: unsupported pattern type %s; falling back to solid",
@@ -4720,7 +4723,10 @@ class PDFRenderer(PDFStreamEngine):
                     region_mask=mask,
                     pattern_matrix=self._pattern_matrix(pattern),
                 )
-                return
+            else:
+                # upstream paints a transparent color (PDFBOX-6420)
+                _log.error("shadingPattern ignored, shading is null")
+            return
         _log.debug(
             "rendering: unsupported stroke pattern type %s; falling back "
             "to solid",
@@ -5050,7 +5056,13 @@ class PDFRenderer(PDFStreamEngine):
         prev_current_point = self._current_point
         prev_pending_clip = self._pending_clip
         prev_resources = self._resources
+        prev_ignore_color = self._type3_ignore_color
 
+        # Color operators and images other than stencil masks are ignored in
+        # an uncolored tiling pattern (PDF 32000-1 8.7.3.3).
+        self._type3_ignore_color = (
+            hasattr(pattern, "get_paint_type") and pattern.get_paint_type() == 2
+        )
         self._image = tile_image
         self._draw = aggdraw.Draw(tile_image)
         self._draw.setantialias(True)
@@ -5102,6 +5114,7 @@ class PDFRenderer(PDFStreamEngine):
             self._current_point = prev_current_point
             self._pending_clip = prev_pending_clip
             self._resources = prev_resources
+            self._type3_ignore_color = prev_ignore_color
 
         return tile_image
 
@@ -6791,6 +6804,9 @@ class PDFRenderer(PDFStreamEngine):
                 except Exception as exc:
                     _log.debug("rendering: cannot paint stencil mask: %s", exc)
                 return
+            # only stencil masks are painted where the color is set outside
+            if self._type3_ignore_color:
+                return
             try:
                 pil_image = self._decode_image_xobject(xobject)
             except Exception as exc:
@@ -6848,7 +6864,7 @@ class PDFRenderer(PDFStreamEngine):
                 interpolate = bool(xobject.get_interpolate())
             except Exception:
                 interpolate = False
-            self._paste_image(pil_image, interpolate=interpolate)
+            self._paste_image(pil_image, interpolate=interpolate, pd_image=xobject)
             return
 
         if isinstance(xobject, PDFormXObject):
@@ -8610,7 +8626,7 @@ class PDFRenderer(PDFStreamEngine):
         r, g, b = self._gs.fill_rgb
         rgba = Image.new("RGBA", (width, height), (r, g, b, 0))
         rgba.putalpha(alpha)
-        self._paste_image(rgba, interpolate=interpolate)
+        self._paste_image(rgba, interpolate=interpolate, pd_image=image)
 
     def _unit_square_device_bounds(self) -> tuple[int, int, int, int]:
         """Device-pixel bounds ``(x0, y0, width, height)`` of the image unit
@@ -8809,12 +8825,36 @@ class PDFRenderer(PDFStreamEngine):
             return Image.new("L", size, _java_round(255.0 * ca))
         return alpha.point(lambda v, _a=ca: _java_round(v * _a))
 
+    def get_scaled_image(
+        self, pd_image: Any, image: Image.Image, width: int, height: int
+    ) -> Image.Image:
+        """Return ``image`` scaled down to ``width`` x ``height`` pixels.
+
+        Called for an image that is drawn smaller than
+        :meth:`get_image_downscaling_optimization_threshold` allows. Override
+        it to use your own strategy, e.g. to cache the result when the same
+        image is drawn on several pages (PDFBOX-6432). ``pd_image`` is the
+        image being drawn. ``image`` is what would be drawn without scaling,
+        e.g. a stencil mask filled with the current color. The result must
+        have the requested size.
+
+        The default resamples like all other images are drawn: bicubic if
+        ``pd_image`` has ``/Interpolate true``, else nearest neighbor.
+        """
+        return image.resize(
+            (width, height),
+            Image.Resampling.BICUBIC
+            if pd_image.get_interpolate()
+            else Image.Resampling.NEAREST,
+        )
+
     def _paste_image(
         self,
         pil_image: Image.Image,
         interpolate: bool = True,
         *,
         apply_transfer: bool = True,
+        pd_image: Any = None,
     ) -> None:
         """Paste ``pil_image`` onto the canvas honouring the current CTM.
 
@@ -8866,12 +8906,19 @@ class PDFRenderer(PDFStreamEngine):
         # smoothing branch. The previous BILINEAR diverged from PDFBox on
         # aggressive upscales of low-resolution rasters (MAD ~14 on a 4×4 →
         # ~92×92pt upscale); a bicubic kernel lands inside the parity gate.
-        resample = (
-            Image.Resampling.BICUBIC
-            if interpolate
-            else Image.Resampling.NEAREST
-        )
-        flipped = pil_image.resize((target_w, target_h), resample)
+        threshold = self._image_downscaling_optimization_threshold
+        if pd_image is not None and (
+            target_w < pil_image.width * threshold
+            or target_h < pil_image.height * threshold
+        ):
+            flipped = self.get_scaled_image(pd_image, pil_image, target_w, target_h)
+        else:
+            resample = (
+                Image.Resampling.BICUBIC
+                if interpolate
+                else Image.Resampling.NEAREST
+            )
+            flipped = pil_image.resize((target_w, target_h), resample)
 
         # If the source image carries an alpha channel (e.g. an SMask
         # was applied upstream), split it off and use it as the paste
@@ -8993,6 +9040,12 @@ class PDFRenderer(PDFStreamEngine):
         data = op.get_image_data()
         if params is None or data is None:
             return
+        # Only stencil masks are painted where the color is set outside; skip
+        # other images before decoding them (PDFBOX-6409).
+        if self._type3_ignore_color and not params.get_boolean(
+            "IM", "ImageMask", False
+        ):
+            return
         from pypdfbox.pdmodel.graphics.image.pd_inline_image import (
             PDInlineImage,
         )
@@ -9001,6 +9054,8 @@ class PDFRenderer(PDFStreamEngine):
             inline_image = PDInlineImage(params, data, self._resources)
         except Exception as exc:
             _log.debug("rendering: cannot construct inline image: %s", exc)
+            return
+        if inline_image.is_empty():
             return
         self.show_inline_image(inline_image)
 
@@ -9064,7 +9119,7 @@ class PDFRenderer(PDFStreamEngine):
             interpolate = bool(inline_image.get_interpolate())
         except Exception:
             interpolate = False
-        self._paste_image(pil_image, interpolate=interpolate)
+        self._paste_image(pil_image, interpolate=interpolate, pd_image=inline_image)
 
     def _decode_inline_image(
         self, params: COSDictionary | None = None, data: bytes | None = None

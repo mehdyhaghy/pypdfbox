@@ -357,10 +357,9 @@ def to_calendar_strict(date_string: str | None) -> datetime | None:
     than collapsing them. The xmpbox variant is markedly stricter:
 
     * It strips a leading ``D:`` prefix but then runs a *pure numeric* parse:
-      after ``date.replaceAll("[-:T]", "")`` it indexes fixed substrings, so the
-      PDF apostrophe time-zone form (``D:YYYYMMDDhhmmss+hh'mm'``) fails on the
-      apostrophes (``Integer.parseInt`` raises → ``IOException`` →
-      :class:`OSError`).
+      it removes the date and time separators and the apostrophes of a PDF
+      time zone, keeps the sign of the time zone offset (PDFBOX-6418), and
+      indexes fixed substrings.
     * It does NOT walk the SimpleDateFormat tables — locale-named shapes
       (``"Friday, January 11, 2115"``) and slash dates are rejected.
     * A ``T`` separator is only legal at position 10 (``posOfT != 10 &&
@@ -395,8 +394,14 @@ def to_calendar_strict(date_string: str | None) -> datetime | None:
         if pos_of_t != 10 and pos_of_t != -1:
             raise OSError(f"Error converting date:{date}")
 
-        # Line 115: collapse the separators.
-        date = re.sub(r"[\-:T]", "", date)
+        # PDFBOX-6418: remove the separators of the date and the time (PDF
+        # dates also quote the offset minutes: -05'30'), but keep the sign of
+        # the time zone offset.
+        if date[4:5] == "-":
+            date = date[:4] + date[5:]
+            if date[6:7] == "-":
+                date = date[:6] + date[7:]
+        date = re.sub(r"[:T']", "", date)
 
         # Lines 117-120.
         if len(date) < 4:
@@ -437,20 +442,17 @@ def to_calendar_strict(date_string: str | None) -> datetime | None:
             if sign == "Z":
                 zone = timezone(timedelta(0))
             else:
+                if sign not in "+-":
+                    raise OSError(f"Error converting date:{date}")
                 hours = 0
                 minutes = 0
                 if len(date) >= (time_zone_pos + 3):
-                    if sign == "+":
-                        # parseInt cannot handle the + sign (line 161-162).
-                        hours = int(date[time_zone_pos + 1 : time_zone_pos + 3])
-                    else:
-                        hours = -int(date[time_zone_pos : time_zone_pos + 2])
-                if sign == "+":
-                    if len(date) >= (time_zone_pos + 5):
-                        minutes = int(date[time_zone_pos + 3 : time_zone_pos + 5])
-                else:
-                    if len(date) >= (time_zone_pos + 4):
-                        minutes = int(date[time_zone_pos + 2 : time_zone_pos + 4])
+                    hours = int(date[time_zone_pos + 1 : time_zone_pos + 3])
+                if len(date) >= (time_zone_pos + 5):
+                    minutes = int(date[time_zone_pos + 3 : time_zone_pos + 5])
+                if sign == "-":
+                    hours = -hours
+                    minutes = -minutes
                 offset_millis = hours * 60 * 60 * 1000 + minutes * 60 * 1000
                 zone = timezone(timedelta(milliseconds=offset_millis))
     except ValueError as exc:

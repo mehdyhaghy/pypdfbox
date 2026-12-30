@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
-from pypdfbox.io.io_utils import close_and_log_exception
+from pypdfbox.io.io_utils import close_and_log_exception, close_quietly
 
 if TYPE_CHECKING:
     from pypdfbox.cos import COSDocument
@@ -57,7 +57,8 @@ class SignatureOptions:
     ) -> None:
         """Mirrors the three ``setVisualSignature`` overloads (Java lines
         80 / 91 / 111). The Python port collapses them into one method
-        that branches on argument type."""
+        that branches on argument type. A visual signature set by an earlier
+        call is closed first."""
         # The ``PDVisibleSigProperties`` overload forwards to the input-
         # stream form. We detect it ducktype-style to avoid the import-
         # cycle with the ``visible`` subpackage.
@@ -99,15 +100,21 @@ class SignatureOptions:
     def _init_from_input(self, handle: BinaryIO) -> None:
         # Use the existing PDF parser to read the visual signature
         # document. Import lazily to avoid a cycle at module-load.
+        from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
         from pypdfbox.pdfparser.pdf_parser import PDFParser
 
+        try:
+            buffer = RandomAccessReadBuffer(handle)
+            # Release a visual signature set by an earlier call, otherwise its
+            # COSDocument and source (e.g. an open file handle) would leak.
+            self.close()
+            # PDFParser.parse() returns the COSDocument upstream reaches via
+            # PDDocument.getDocument().
+            self._visual_signature = PDFParser(buffer).parse()
+        except BaseException:
+            close_quietly(handle)
+            raise
         self._pdf_source = handle
-        from pypdfbox.io.random_access_read_buffer import RandomAccessReadBuffer
-
-        parser = PDFParser(RandomAccessReadBuffer(handle))
-        # PDFParser.parse() returns the COSDocument upstream reaches via
-        # PDDocument.getDocument().
-        self._visual_signature = parser.parse()
 
     def get_visual_signature(self) -> COSDocument | None:
         """Mirrors ``getVisualSignature`` (Java line 121)."""
@@ -132,7 +139,10 @@ class SignatureOptions:
         if the first fails, failures are logged, and the first one is
         re-raised afterwards (PDFBOX-6321)."""
         first_exception: BaseException | None = None
-        for resource in (self._visual_signature, self._pdf_source):
+        resources = (self._visual_signature, self._pdf_source)
+        self._visual_signature = None
+        self._pdf_source = None
+        for resource in resources:
             if resource is not None and getattr(resource, "close", None) is not None:
                 first_exception = close_and_log_exception(
                     cast("Any", resource), _LOG, "SignatureOptions", first_exception

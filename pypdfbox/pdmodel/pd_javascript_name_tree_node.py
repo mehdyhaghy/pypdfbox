@@ -21,12 +21,16 @@ class PDJavascriptNameTreeNode(PDNameTreeNode[str]):
     def __init__(self, node: COSDictionary | None = None) -> None:
         super().__init__(node)
 
-    def convert_cos_to_value(self, base: COSBase) -> str:
+    def convert_cos_to_value(  # type: ignore[override]
+        self, base: COSBase
+    ) -> str | None:
         if not isinstance(base, COSDictionary):
             raise OSError(
                 f"Error creating Javascript object, expected a COSDictionary "
                 f"and not {type(base).__name__}"
             )
+        if base.get_name_as_string(_S) != _JAVASCRIPT.name:
+            return None  # PDFBOX-6440: invalid tree entry
         js = base.get_dictionary_object(_JS)
         if isinstance(js, COSString):
             return js.get_string()
@@ -37,7 +41,9 @@ class PDJavascriptNameTreeNode(PDNameTreeNode[str]):
             f"Expected /JS to be a string or stream, got {type(js).__name__}"
         )
 
-    def convert_cos_to_pd(self, base: COSBase) -> str:
+    def convert_cos_to_pd(  # type: ignore[override]
+        self, base: COSBase
+    ) -> str | None:
         """Mirror upstream ``PDJavascriptNameTreeNode.convertCOSToPD``.
 
         Snake_case alias for upstream's typed factory
@@ -46,7 +52,8 @@ class PDJavascriptNameTreeNode(PDNameTreeNode[str]):
         :meth:`convert_cos_to_value`, but we override here so PDFBox-trained
         callers see the upstream return type pinned to the JavaScript body
         (upstream returns ``PDActionJavaScript``; pypdfbox exposes the raw
-        ``str`` JS body per ``CHANGES.md``)."""
+        ``str`` JS body per ``CHANGES.md``). ``None`` when the entry is not a
+        JavaScript action."""
         return self.convert_cos_to_value(base)
 
     def convert_value_to_cos(self, value: str) -> COSBase:

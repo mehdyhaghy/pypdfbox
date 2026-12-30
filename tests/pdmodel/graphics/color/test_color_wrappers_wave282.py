@@ -1,6 +1,6 @@
 import pytest
 
-from pypdfbox.cos import COSArray, COSDictionary, COSName, COSStream
+from pypdfbox.cos import COSArray, COSBase, COSDictionary, COSName, COSNull, COSStream
 from pypdfbox.pdmodel.graphics.color.pd_cal_gray import PDCalGray
 from pypdfbox.pdmodel.graphics.color.pd_cal_rgb import PDCalRGB
 from pypdfbox.pdmodel.graphics.color.pd_device_n import (
@@ -22,14 +22,16 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 
-def _color_space_array(name: str) -> COSArray:
+def _color_space_array(name: str, *entries: COSBase) -> COSArray:
     array = COSArray()
     array.add(COSName.get_pdf_name(name))
+    for entry in entries:
+        array.add(entry)
     return array
 
 
 def test_indexed_malformed_array_getters_are_lenient_and_setters_repair() -> None:
-    cs = PDIndexed(_color_space_array("Indexed"))
+    cs = PDIndexed(_color_space_array("Indexed", *[COSNull.NULL] * 3))
 
     assert cs.get_base_color_space() is None
     assert not cs.has_base_color_space()
@@ -58,7 +60,7 @@ def test_indexed_malformed_array_getters_are_lenient_and_setters_repair() -> Non
 
 
 def test_separation_malformed_array_is_lenient_and_clearable() -> None:
-    cs = PDSeparation(_color_space_array("Separation"))
+    cs = PDSeparation(_color_space_array("Separation", *[COSNull.NULL] * 3))
 
     assert cs.get_colorant_name() is None
     assert cs.get_alternate_color_space() is None
@@ -77,7 +79,7 @@ def test_separation_malformed_array_is_lenient_and_clearable() -> None:
 
 
 def test_device_n_malformed_array_helpers_repair_and_clear() -> None:
-    cs = PDDeviceN(_color_space_array("DeviceN"))
+    cs = PDDeviceN(_color_space_array("DeviceN", *[COSNull.NULL] * 3))
 
     assert cs.get_colorant_names() == []
     assert cs.get_alternate_color_space() is None

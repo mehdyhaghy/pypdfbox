@@ -68,8 +68,9 @@ def test_get_string() -> None:
     line_feed_string = COSString(test_str)
     assert line_feed_string.get_string() == test_str
 
-    fourty_two = COSString.parse_hex(" 3432 ")
-    assert fourty_two.get_string() == "42"
+    # an odd number of digits is padded, also after leading whitespace (PDFBOX-6425)
+    for text in ("7830", " 7830 ", "  7830  ", "783", " 783", "  783", "   783"):
+        assert COSString.parse_hex(text).get_string() == "x0"
 
 
 def test_get_bytes() -> None:

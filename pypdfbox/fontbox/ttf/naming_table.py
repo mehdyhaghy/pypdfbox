@@ -1,3 +1,4 @@
+import logging
 from typing import TYPE_CHECKING
 
 from .name_record import NameRecord
@@ -7,6 +8,8 @@ if TYPE_CHECKING:
     from .true_type_font import TrueTypeFont
     from .ttf_data_stream import TTFDataStream
     from .ttf_parser import FontHeaders
+
+_log = logging.getLogger(__name__)
 
 
 class NamingTable(TTFTable):
@@ -61,7 +64,16 @@ class NamingTable(TTFTable):
     ) -> None:
         data.read_unsigned_short()  # format selector
         number_of_name_records = data.read_unsigned_short()
-        data.read_unsigned_short()  # declared string-storage offset — unused upstream
+        offset_to_start_of_string_storage = data.read_unsigned_short()
+        # PDFBOX-6398: each name record has 12 bytes, after a header of 6 bytes
+        max_number_of_name_records = max(0, (self.get_length() - 6) // 12)
+        if number_of_name_records > max_number_of_name_records:
+            _log.warning(
+                "The naming table declares %d name records, but has only space for %d",
+                number_of_name_records,
+                max_number_of_name_records,
+            )
+            number_of_name_records = max_number_of_name_records
 
         self._name_records = []
         for _i in range(number_of_name_records):
@@ -70,36 +82,40 @@ class NamingTable(TTFTable):
             if not only_headers or self.is_useful_for_only_headers(nr):
                 self._name_records.append(nr)
 
+        # Several name records may refer to the same string, it is read only
+        # once, and the length of all strings read is limited to a multiple of
+        # the table length (PDFBOX-6398).
+        strings: dict[tuple[int, int, str], str] = {}
+        remaining_length = 4 * self.get_length()
         for nr in self._name_records:
-            # Don't try to read invalid offsets — see PDFBOX-2608. Upstream
-            # guards ONLY the record's raw string offset against the table
-            # length (NamingTable.java line 93); it does not clamp
-            # offset+length, so a string that starts inside the table but
-            # runs past its end is read from whatever file bytes follow,
-            # and a read past EOF propagates (``OSError``, mirroring the
-            # Java ``IOException`` that fails the whole parse).
-            if nr.get_string_offset() > self.get_length():
+            # Don't try to read strings outside of the table, see PDFBOX-2608
+            string_start = offset_to_start_of_string_storage + nr.get_string_offset()
+            string_length = nr.get_string_length()
+            if string_start + string_length > self.get_length():
                 nr.set_string(None)
                 continue
-
-            # The string storage base is COMPUTED as the end of the record
-            # array — 6 header bytes + 12 bytes per declared record — from
-            # the table start (NamingTable.java line 99). The header's
-            # declared storage offset is ignored, even when it differs
-            # (oracle-verified against PDFBox 3.0.7, wave 1598).
-            data.seek(
-                self.get_offset()
-                + 2 * 3
-                + number_of_name_records * 2 * 6
-                + nr.get_string_offset()
-            )
             charset = self._charset_for(nr)
-            raw = data.read_bytes(nr.get_string_length())
-            try:
-                string = self._decode_string(raw, charset)
-            except LookupError:
-                # best-effort fallback for monkeypatched unknown codec names
-                string = raw.decode("latin-1")
+            key = (string_start, string_length, charset)
+            string = strings.get(key)
+            if string is None:
+                if 0 <= remaining_length < string_length:
+                    _log.warning(
+                        "The strings of the naming table are longer than the "
+                        "table allows, the remaining strings are skipped"
+                    )
+                    remaining_length = -1
+                if remaining_length < 0:
+                    nr.set_string(None)
+                    continue
+                remaining_length -= string_length
+                data.seek(self.get_offset() + string_start)
+                raw = data.read_bytes(string_length)
+                try:
+                    string = self._decode_string(raw, charset)
+                except LookupError:
+                    # best-effort fallback for monkeypatched unknown codec names
+                    string = raw.decode("latin-1")
+                strings[key] = string
             nr.set_string(string)
 
         self._lookup_table = {}

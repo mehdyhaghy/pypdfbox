@@ -1093,6 +1093,16 @@ class PDCIDFontType2(PDCIDFont):
             # done below for the general case) produces a code that decodes
             # to a wrong character once the CID/Unicode round trip in
             # code_to_gid or PDType0Font.to_unicode is applied to it.
+            if unicode_codepoint > 0xFFFF:
+                # PDFBOX-6419: a supplementary code point is a surrogate pair
+                # in a UTF-16 CMap and can't be written with a UCS-2 one;
+                # encode_glyph_id would keep only its low 16 bits.
+                cmap_name = parent.get_cmap().get_name()  # type: ignore[union-attr]
+                if cmap_name is not None and "UTF16" in cmap_name:
+                    return chr(unicode_codepoint).encode("utf-16-be")
+                raise ValueError(
+                    f"U+{unicode_codepoint:04X} can't be encoded with {cmap_name}"
+                )
             cid = unicode_codepoint
         else:
             # a non-embedded font always has a cmap (otherwise we wouldn't

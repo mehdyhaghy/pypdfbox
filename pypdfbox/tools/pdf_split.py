@@ -9,6 +9,7 @@ output files with the configured prefix.
 """
 import argparse
 import contextlib
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from pypdfbox.cos import COSDocument
 from pypdfbox.loader import Loader
 from pypdfbox.multipdf.splitter import Splitter
 from pypdfbox.pdmodel.pd_document import PDDocument
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 
 @contextlib.contextmanager
@@ -47,6 +49,7 @@ class PDFSplit:
 
     def __init__(self) -> None:
         self.password: str | None = None
+        self.owner_password: str | None = None
         self.split: int = -1
         self.start_page: int = -1
         self.end_page: int = -1
@@ -59,9 +62,24 @@ class PDFSplit:
         splitter = Splitter()
         if self.output_prefix is None:
             self.output_prefix = str(Path(self.infile).resolve().with_suffix(""))
+        password = (
+            self.owner_password if self.owner_password is not None else self.password
+        )
         documents: list[Any] = []
         try:
-            with _open_doc(self.infile, self.password) as document:
+            with _open_doc(self.infile, password or "") as document:
+                if self.owner_password is not None and not OutputEncryption.is_owner(
+                    document
+                ):
+                    sys.stderr.write("Error: The owner password is not correct.\n")
+                    return 1
+                if not document.get_current_access_permission().can_assemble_document():
+                    sys.stderr.write(
+                        "You do not have permission to split the document\n"
+                    )
+                    return 1
+                encryption = OutputEncryption(self.password, self.owner_password)
+                encryption.add_input(document)
                 start_end_page_set = False
                 if self.start_page != -1:
                     splitter.set_start_page(self.start_page)
@@ -80,9 +98,9 @@ class PDFSplit:
                         splitter.set_split_at_page(1)
                 documents = splitter.split(document)
                 for i, doc in enumerate(documents):
+                    encryption.apply(doc, sys.stderr)
                     doc.save(f"{self.output_prefix}-{i + 1}.pdf")
         except OSError as ioe:
-            import sys
             sys.stderr.write(
                 f"Error splitting document [{type(ioe).__name__}]: {ioe}\n"
             )
@@ -99,7 +117,14 @@ class PDFSplit:
             prog="pdfsplit",
             description="Splits a PDF document into number of new documents",
         )
-        parser.add_argument("-password", default=None)
+        parser.add_argument(
+            "-password", default=None, help="the password to decrypt the document",
+        )
+        parser.add_argument(
+            "-ownerPassword", dest="ownerPassword", default=None,
+            help="the owner password of the document, which the output keeps as "
+            "owner password",
+        )
         parser.add_argument("-split", type=int, default=-1)
         parser.add_argument("-startPage", dest="startPage", type=int, default=-1)
         parser.add_argument("-endPage", dest="endPage", type=int, default=-1)
@@ -110,6 +135,7 @@ class PDFSplit:
         ns = parser.parse_args(args)
         runner = PDFSplit()
         runner.password = ns.password
+        runner.owner_password = ns.ownerPassword
         runner.split = ns.split
         runner.start_page = ns.startPage
         runner.end_page = ns.endPage
@@ -119,5 +145,4 @@ class PDFSplit:
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(PDFSplit.main(sys.argv[1:]))

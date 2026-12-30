@@ -31,15 +31,19 @@ class RandomAccessReadBufferedFile(RandomAccessRead):
         self._path = Path(path)
         self._length = self._path.stat().st_size
         raw = io.FileIO(os.fspath(self._path), "rb")
-        self._buf = io.BufferedReader(raw, buffer_size=buffer_size)
-        self._fd = raw.fileno()
+        try:
+            self._buf = io.BufferedReader(raw, buffer_size=buffer_size)
+            self._fd = raw.fileno()
+            self._mtime_ns = os.fstat(self._fd).st_mtime_ns
+        except BaseException:
+            raw.close()
+            raise
         # Window cache state, see ``_read_window``: page number -> page
         # bytes (oldest first), and the size / mtime the pages are valid for.
         # A file that fits the ``BufferedReader`` buffer never uses it.
         self._pages: dict[int, bytes] = {}
         self._window_fh: io.FileIO | None = None
         self._window_cache = self._length > buffer_size
-        self._mtime_ns = os.fstat(self._fd).st_mtime_ns
         self._closed = False
 
     @property

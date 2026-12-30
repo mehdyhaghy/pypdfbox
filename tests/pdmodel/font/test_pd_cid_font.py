@@ -286,3 +286,28 @@ def test_cid_font_inheritance_chain() -> None:
     assert issubclass(PDCIDFont, PDFont)
     assert issubclass(PDCIDFontType0, PDCIDFont)
     assert issubclass(PDCIDFontType2, PDCIDFont)
+
+
+def _w2(*items: object) -> COSArray:
+    return COSArray(
+        [_w2(*item) if isinstance(item, tuple) else COSInteger.get(item) for item in items]  # type: ignore[arg-type]
+    )
+
+
+def _vertical_displacements(w2: COSArray, *cids: int) -> list[float]:
+    font = PDCIDFontType0()
+    font.set_w2(w2)
+    return [font.get_vertical_displacement_vector_y(cid) for cid in cids]
+
+
+def test_w2_mixed_entries_and_truncated_end() -> None:
+    # PDFBOX-6319: arrays and ranges in any order, and an incomplete range at
+    # the end, are read in a single pass.
+    w2 = _w2(10, (-1, 0, 0, -2, 0, 0), 20, 22, -3, 0, 0, 30, (-4, 0, 0), 40, 41, -5)
+    assert _vertical_displacements(w2, 10, 11, 20, 22, 30, 40) == [-1, -2, -3, -3, -4, -1000]
+
+
+def test_w2_single_cid_and_first_range_win() -> None:
+    # a single CID before a range, whatever their order, then the first range
+    w2 = _w2(5, (-1, 0, 0), 0, 10, -2, 0, 0, 8, 9000, -3, 0, 0, 9, 12, -4, 0, 0)
+    assert _vertical_displacements(w2, 5, 6, 9, 11, 9000) == [-1, -2, -2, -3, -3]

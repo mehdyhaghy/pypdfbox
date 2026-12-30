@@ -284,19 +284,19 @@ def test_callsubr_empty_index_is_noop() -> None:
     assert _names(seq) == [5, "ENDCHAR"]
 
 
-def test_callsubr_out_of_range_returns_none_then_typeerror() -> None:
+def test_callsubr_out_of_range_raises() -> None:
     lsi = [_op(1) + bytes([RET])]
-    # subr number 5 (operand -102) -> 5 < 1, out of range high -> None -> TypeError
+    # subr number 5 (operand -102) -> 5 < 1, out of range high (PDFBOX-6415)
     body = _op(-102) + bytes([CALLSUBR, ENDCHAR])
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError):
         Type2CharStringParser("F").parse(body, None, lsi, "g")
 
 
-def test_callsubr_float_operand_raises_typeerror() -> None:
+def test_callsubr_float_operand_raises() -> None:
     lsi = [_op(1) + bytes([RET])]
-    # push a 16.16 fixed (float) then callsubr -> (Integer) cast analogue raises.
+    # push a 16.16 fixed (float) then callsubr (PDFBOX-6415).
     body = bytes([255, 0x00, 0x01, 0x80, 0x00]) + bytes([CALLSUBR, ENDCHAR])
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError):
         Type2CharStringParser("F").parse(body, None, lsi, "g")
 
 

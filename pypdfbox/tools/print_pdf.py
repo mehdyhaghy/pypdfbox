@@ -28,6 +28,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from pypdfbox.pdmodel.pd_document import PDDocument
+
 logger = logging.getLogger(__name__)
 
 
@@ -52,6 +54,8 @@ class Duplex(enum.Enum):
 
 
 class PrintPDF:
+    _LOW_QUALITY_DPI = 150
+
     def __init__(self) -> None:
         self.password: str | None = None
         self.silent_print: bool = False
@@ -144,24 +148,29 @@ class PrintPDF:
             sys.stderr.write(f"PrintPDF: file not found: {pdf_path}\n")
             return 4
 
-        # Optional sanity check — upstream calls Loader.loadPDF and
-        # consults ``can_print`` on the access permission. We do the same
-        # so an encrypted/permission-restricted PDF fails fast rather
-        # than handing protected bytes to the spooler.
+        # Open the document first, as upstream does, so that a document which
+        # must not be printed never reaches the spooler.
         try:
-            from pypdfbox.loader import Loader
-
-            with Loader.load_pdf(pdf_path, self.password or "") as document:
-                # A bare ``COSDocument`` lacks this; the AttributeError is handled below.
-                ap = document.get_current_access_permission()  # type: ignore[attr-defined]
-                if ap is not None and not ap.can_print():
-                    sys.stderr.write("You do not have permission to print\n")
-                    return 4
-        except (OSError, AttributeError) as exc:
-            # AttributeError covers COSDocument vs PDDocument surface
-            # mismatch — the spooler can still print the bytes even when
-            # the lite access-permission probe isn't wired up.
-            logger.debug("permission probe skipped: %s", exc)
+            with PDDocument.load(pdf_path, self.password or "") as document:
+                ap = document.get_current_access_permission()
+                if not ap.can_print():
+                    raise OSError("You do not have permission to print")
+                # bit 12 is only meaningful since revision 3 of the standard
+                # security handler
+                if (
+                    document.is_encrypted()
+                    and document.get_encryption().get_revision() >= 3
+                    and not ap.can_print_faithful()
+                    and (self.dpi <= 0 or self.dpi > self._LOW_QUALITY_DPI)
+                ):
+                    # only a low-level representation may be printed, possibly
+                    # of degraded quality
+                    self.dpi = self._LOW_QUALITY_DPI
+        except OSError as exc:
+            sys.stderr.write(
+                f"Error printing document [{type(exc).__name__}]: {exc}\n"
+            )
+            return 4
 
         if not self.silent_print:
             logger.warning(

@@ -25,21 +25,18 @@ class PDFontSetting:
 
     def __init__(self, font_setting: COSBase | None = None) -> None:
         if font_setting is None:
-            arr = COSArray()
-            arr.add(COSNull.NULL)
-            # Upstream's no-arg constructor seeds the size slot with
-            # COSFloat(1) — match that so a freshly-built setting reports
-            # ``get_font_size() == 1.0`` (parity).
-            arr.add(COSFloat(1.0))
-            self._array: COSArray = arr
-            return
-        if isinstance(font_setting, COSArray):
-            self._array = font_setting
-            return
-        raise TypeError(
-            f"PDFontSetting expects COSArray or None, "
-            f"got {type(font_setting).__name__}"
-        )
+            font_setting = COSArray()
+        if not isinstance(font_setting, COSArray):
+            raise TypeError(
+                f"PDFontSetting expects COSArray or None, "
+                f"got {type(font_setting).__name__}"
+            )
+        self._array: COSArray = font_setting
+        # add default values if missing
+        if font_setting.size() == 0:
+            font_setting.add(COSNull.NULL)
+        if font_setting.size() == 1:
+            font_setting.add(COSFloat(1.0))
 
     # ---------- COS surface ----------
 
@@ -73,12 +70,12 @@ class PDFontSetting:
     # ---------- size (slot 1) ----------
 
     def get_font_size(self) -> float:
-        if self._array.size() < 2:
-            return 0.0
-        entry = self._array.get_object(1)
-        if isinstance(entry, COSNumber):
-            return entry.float_value()
-        return 0.0
+        """Return the size of the font or the default 1."""
+        if self._array.size() >= 2:
+            entry = self._array.get_object(1)
+            if isinstance(entry, COSNumber):
+                return entry.float_value()
+        return 1.0
 
     def set_font_size(self, size: float) -> None:
         self._array.grow_to_size(2)

@@ -23,6 +23,7 @@ from pathlib import Path
 from pypdfbox.cos import COSName, COSStream
 from pypdfbox.pdmodel import PDDocument
 from pypdfbox.pdmodel.encryption import InvalidPasswordException
+from pypdfbox.tools.output_encryption import OutputEncryption
 
 # /DecodeParms must be cleared alongside /Filter — leaving it on a now-
 # unfiltered stream is technically legal (a non-conformant reader may just
@@ -120,6 +121,11 @@ def write_decoded(
     """
     doc = PDDocument.load(input_path, password=password)
     try:
+        if not OutputEncryption.is_owner(doc):
+            raise OSError(
+                "You are only allowed to decode an encrypted document with the "
+                "owner password"
+            )
         # Drop encryption — once we rewrite the streams, the original
         # ciphertext-derived raw bytes no longer match the (now plaintext)
         # /Length, so the only safe thing is to emit unencrypted.

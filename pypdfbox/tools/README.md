@@ -32,7 +32,7 @@ dispatcher (`cli.py`):
 | `info` | Print catalog / info-dict metadata for a PDF (title, author, producer, page count, version, encryption status). |
 | `merge` | Combine multiple PDFs into one. Page ranges and bookmark preservation. |
 | `split` | Split one PDF into N output files by page range or by page-count chunk. |
-| `decrypt` | Strip the security handler from an encrypted PDF given owner / user password. |
+| `decrypt` | Remove the encryption from a PDF. Needs the owner password. |
 | `encrypt` | Apply a Standard Security Handler (RC4 40/128, AES 128/256) with permission flags. |
 | `decode` | `WriteDecodedDoc` — round-trip a PDF with every stream's filter chain applied, producing an uncompressed copy. |
 | `extracttext` | Drive `PDFTextStripper` against a PDF. Page-range, sort-by-position, encoding flags. |
@@ -42,6 +42,12 @@ dispatcher (`cli.py`):
 | `pdfdebugger` | Launch the Tk debugger GUI (see `pypdfbox.debugger.README.md`). |
 | `writedecodedstream` | Dump a single decoded object stream's bytes to disk. |
 | `version` | Print the installed pypdfbox version. |
+
+Tools that write a PDF from encrypted input keep the encryption
+(AES-256) and the document permissions. `merge`, `split`, `overlay` and
+the form imports accept `-password` for the input and `-ownerPassword`
+for the output. `decrypt`, `decode`, `writedecodedstream` and
+`decompress` remove the encryption, so they need the owner password.
 
 The aggregate `PDFBox` dispatcher (`pdf_box.py`, the port of
 upstream's PicoCLI shell) additionally exposes:

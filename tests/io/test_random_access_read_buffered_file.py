@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 
 import pytest
@@ -148,3 +149,18 @@ def test_create_view_on_closed_parent_raises(sample_file: Path) -> None:
     rab.close()
     with pytest.raises(OSError, match="RandomAccessReadBufferedFile already closed"):
         rab.create_view(0, 5)
+
+
+def test_failed_construction_closes_the_file(
+    sample_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raws: list[io.FileIO] = []
+
+    def broken_reader(raw: io.FileIO, buffer_size: int = 0) -> None:
+        raws.append(raw)
+        raise OSError("failed")
+
+    monkeypatch.setattr(io, "BufferedReader", broken_reader)
+    with pytest.raises(OSError, match="failed"):
+        RandomAccessReadBufferedFile(sample_file)
+    assert raws[0].closed

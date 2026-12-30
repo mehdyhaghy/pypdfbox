@@ -21,6 +21,7 @@ from unittest import mock
 import pytest
 
 from pypdfbox.pdmodel import PDDocument, PDPage
+from pypdfbox.pdmodel.encryption import AccessPermission, StandardProtectionPolicy
 from pypdfbox.tools.print_pdf import Duplex, PrintPDF
 
 
@@ -182,62 +183,57 @@ def test_get_media_sizes_from_print_service_empty() -> None:
 # ---------- call() additional branches ----------------------------------
 
 
-def test_call_returns_4_when_permission_denied(sample_pdf: Path) -> None:
-    """Loader probe reports ``can_print() is False`` — call returns 4
-    without ever touching the spooler."""
+def _encrypted_pdf(path: Path, permission: AccessPermission) -> Path:
+    with PDDocument() as doc:
+        doc.add_page(PDPage())
+        policy = StandardProtectionPolicy("owner", "user", permission)
+        policy.set_encryption_key_length(256)
+        doc.protect(policy)
+        doc.save(path)
+    return path
+
+
+def _print(path: Path, password: str, dpi: int = 0) -> tuple[int, bool, int]:
+    """Run the tool; return its exit code, whether it spooled, and the dpi."""
     runner = PrintPDF()
-    runner.infile = sample_pdf
+    runner.infile = path
+    runner.password = password
     runner.silent_print = True
-
-    fake_ap = mock.MagicMock()
-    fake_ap.can_print.return_value = False
-    fake_doc = mock.MagicMock()
-    fake_doc.__enter__.return_value = fake_doc
-    fake_doc.__exit__.return_value = False
-    fake_doc.get_current_access_permission.return_value = fake_ap
-
-    fake_loader = mock.MagicMock()
-    fake_loader.load_pdf.return_value = fake_doc
-
+    runner.dpi = dpi
     with (
-        mock.patch.dict(sys.modules, {"pypdfbox.loader": mock.MagicMock(Loader=fake_loader)}),
-        mock.patch("pypdfbox.tools.print_pdf.subprocess.run") as run_mock,
-    ):
-        rc = runner.call()
-
-    assert rc == 4
-    assert not run_mock.called
-
-
-def test_call_proceeds_when_can_print_returns_true(sample_pdf: Path) -> None:
-    """A document with permitted printing falls through to the spooler."""
-    runner = PrintPDF()
-    runner.infile = sample_pdf
-    runner.silent_print = True
-
-    fake_ap = mock.MagicMock()
-    fake_ap.can_print.return_value = True
-    fake_doc = mock.MagicMock()
-    fake_doc.__enter__.return_value = fake_doc
-    fake_doc.__exit__.return_value = False
-    fake_doc.get_current_access_permission.return_value = fake_ap
-
-    fake_loader = mock.MagicMock()
-    fake_loader.load_pdf.return_value = fake_doc
-
-    with (
-        mock.patch.dict(sys.modules, {"pypdfbox.loader": mock.MagicMock(Loader=fake_loader)}),
         mock.patch.object(sys, "platform", "linux"),
         mock.patch(
             "pypdfbox.tools.print_pdf.shutil.which", return_value="/usr/bin/lpr"
         ),
         mock.patch("pypdfbox.tools.print_pdf.subprocess.run") as run_mock,
     ):
-        run_mock.return_value = subprocess.CompletedProcess(args=[], returncode=0)
         rc = runner.call()
+    return rc, run_mock.called, runner.dpi
 
-    assert rc == 0
-    assert run_mock.called
+
+def test_call_returns_4_when_permission_denied(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A document which must not be printed never reaches the spooler."""
+    ap = AccessPermission()
+    ap.set_can_print(False)
+    path = _encrypted_pdf(tmp_path / "noprint.pdf", ap)
+    assert _print(path, "user") == (4, False, 0)
+    assert "You do not have permission to print" in capsys.readouterr().err
+    assert _print(path, "owner") == (0, True, 0)
+    # the document can't be opened
+    assert _print(path, "wrong")[:2] == (4, False)
+
+
+def test_call_limits_dpi_without_faithful_print_permission(tmp_path: Path) -> None:
+    """PDFBOX-6395: only a low quality print is allowed."""
+    ap = AccessPermission()
+    ap.set_can_print_faithful(False)
+    path = _encrypted_pdf(tmp_path / "lowres.pdf", ap)
+    assert _print(path, "user") == (0, True, 150)
+    assert _print(path, "user", dpi=300) == (0, True, 150)
+    assert _print(path, "user", dpi=72) == (0, True, 72)
+    assert _print(path, "owner", dpi=300) == (0, True, 300)
 
 
 def test_call_windows_startfile_oserror_returns_4(sample_pdf: Path) -> None:

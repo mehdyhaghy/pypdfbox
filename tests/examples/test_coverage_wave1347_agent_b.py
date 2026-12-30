@@ -294,15 +294,12 @@ def test_overlay_pdf_close_oserror_branch(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Force ``Overlay.close`` to raise ``OSError`` from the ``finally``
-    cleanup path so lines 67-71 are exercised."""
-    from pypdfbox.multipdf import overlay as overlay_mod
-
+    """An ``OSError`` while closing the documents is reported (exit 4)."""
     src = _build_simple_pdf(tmp_path / "in.pdf")
     overlay_doc = _build_simple_pdf(tmp_path / "ov.pdf")
     out = tmp_path / "out.pdf"
 
-    original_close = overlay_mod.Overlay.close
+    original_close = PDDocument.close
 
     def _raises(self):
         # Run the real close to keep handles tidy, then raise so the
@@ -312,7 +309,7 @@ def test_overlay_pdf_close_oserror_branch(
         finally:
             raise OSError("simulated close failure")
 
-    monkeypatch.setattr(overlay_mod.Overlay, "close", _raises)
+    monkeypatch.setattr(PDDocument, "close", _raises)
 
     rc = overlay_pdf_mod.OverlayPDF.main([
         "-i", str(src),

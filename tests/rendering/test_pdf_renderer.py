@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 
 from pypdfbox.pdmodel import PDDocument, PDPage, PDRectangle
+from pypdfbox.pdmodel.font import PDFontFactory
 from pypdfbox.pdmodel.pd_page_content_stream import PDPageContentStream
 from pypdfbox.rendering import PDFRenderer
 
@@ -870,3 +871,22 @@ def test_standard14_symbol_renders_through_dejavu_substitute(
         "Symbol should resolve through the bundled DejaVu Sans TTF, "
         f"not the placeholder log path: {[r.getMessage() for r in standard14_msgs]}"
     )
+
+
+def test_text_matrix_overflow_does_not_stop_the_page() -> None:
+    """PDFBOX-6434: later content is still painted."""
+    doc, page = _make_doc()
+    try:
+        with PDPageContentStream(doc, page) as cs:
+            cs.begin_text()
+            cs.set_font(PDFontFactory.create_default_font(), 12)
+            cs.append_raw_commands("3e38 0 0 3e38 0 0 Tm ")
+            cs.show_text("ABC")
+            cs.end_text()
+            cs.set_non_stroking_color(0.0, 0.0, 1.0)
+            cs.add_rect(20, 20, 40, 40)
+            cs.fill()
+        image = PDFRenderer(doc).render_image(0).convert("RGB")
+        assert image.getpixel((40, 60)) == (0, 0, 255)
+    finally:
+        doc.close()

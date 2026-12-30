@@ -134,10 +134,8 @@ class Type2CharStringParser:
 
         Upstream only short-circuits when the local subr index is null/empty;
         once it decides to call, it feeds ``getSubrBytes``'s result straight
-        into ``processSubr`` with **no** null guard. A malformed operand
-        (empty stack, non-integer, or out-of-range subr number) therefore
-        propagates as the same kind of runtime error Java raises rather than
-        being silently swallowed.
+        into ``processSubr``. A malformed operand (empty stack, non-integer,
+        or out-of-range subr number) raises ``OSError`` (PDFBOX-6415).
         """
         if lsi:
             subr_bytes = self.get_subr_bytes(lsi, glyph_data)
@@ -152,8 +150,7 @@ class Type2CharStringParser:
         """Mirrors upstream ``processCallGSubr`` (Type2CharStringParser.java:130).
 
         Like ``process_call_subr``, upstream forwards ``getSubrBytes``'s result
-        into ``processSubr`` unconditionally once the global subr index is
-        non-empty (no null guard).
+        into ``processSubr`` once the global subr index is non-empty.
         """
         if gsi:
             subr_bytes = self.get_subr_bytes(gsi, glyph_data)
@@ -163,16 +160,10 @@ class Type2CharStringParser:
         self,
         gsi: list[bytes | bytearray],
         lsi: list[bytes | bytearray],
-        subr_bytes: bytes | bytearray | None,
+        subr_bytes: bytes | bytearray,
         glyph_data: _GlyphData,
     ) -> None:
         """Mirrors upstream ``processSubr`` (Type2CharStringParser.java:140).
-
-        Upstream takes the raw subr bytes with no null check: an out-of-range
-        subr number yields ``null`` from ``getSubrBytes`` and the subsequent
-        ``new DataInputByteArray(null)`` / ``hasRemaining()`` throws a
-        ``NullPointerException``. We mirror that by letting ``bytes(None)``
-        raise ``TypeError`` rather than silently no-op'ing.
 
         PDFBOX-6308: a call that would nest deeper than
         :data:`MAX_SUBR_NESTING` raises ``OSError`` (upstream
@@ -187,11 +178,6 @@ class Type2CharStringParser:
                 f"levels deep in font {self._font_name}"
             )
             raise OSError(msg)
-        if subr_bytes is None:
-            # Upstream dereferences ``subrBytes.length`` here and throws a
-            # NullPointerException; TypeError is the closest analogue.
-            msg = "out-of-range subr index resolved to no bytes"
-            raise TypeError(msg)
         glyph_data.subr_bytes += len(subr_bytes)
         if glyph_data.subr_bytes > MAX_SUBR_BYTES:
             msg = (
@@ -214,40 +200,27 @@ class Type2CharStringParser:
         self,
         subr_index: list[bytes | bytearray],
         glyph_data: _GlyphData,
-    ) -> bytes | bytearray | None:
-        """Mirrors upstream ``getSubrBytes`` (Type2CharStringParser.java:112).
+    ) -> bytes | bytearray:
+        """Mirrors upstream ``getSubrBytes``.
 
-        Upstream is deliberately unguarded:
-
-        * ``(Integer) sequence.remove(sequence.size() - 1)`` on an empty stack
-          calls ``remove(-1)`` -> ``IndexOutOfBoundsException``; we mirror that
-          by popping unconditionally so an empty sequence raises ``IndexError``.
-        * the cast to ``Integer`` throws ``ClassCastException`` when the popped
-          operand is a ``Double`` (the ``255`` 16.16 fixed encoding); we raise
-          ``TypeError`` for any non-``int`` operand.
-        * ``if (subrNumber < array.length) return array[subrNumber]`` indexes
-          with no lower bound, so a negative post-bias subr number throws
-          ``ArrayIndexOutOfBoundsException``; we guard ``subr_number < 0``
-          explicitly to raise ``IndexError`` (and to avoid Python's silent
-          negative-index wrap, which would return the *wrong* subr).
+        :raises OSError: if the stack is empty or its top is not an integer,
+            or if the subroutine index is out of range (PDFBOX-6415).
         """
-        # remove(size-1) on an empty list raises IndexOutOfBoundsException
-        # upstream; pop() on an empty list raises IndexError here.
-        operand = glyph_data.sequence.pop()
+        operand = glyph_data.sequence.pop() if glyph_data.sequence else None
         if isinstance(operand, bool) or not isinstance(operand, int):
-            # Upstream's (Integer) cast throws ClassCastException for a Double
-            # operand (e.g. a 255 fixed value left on the stack).
-            msg = f"subr operand is not an integer: {operand!r}"
-            raise TypeError(msg)
+            msg = (
+                "Subroutine call without an integer operand in font "
+                f"{self._font_name}"
+            )
+            raise OSError(msg)
         subr_number = self.calculate_subr_number(operand, len(subr_index))
-        if 0 <= subr_number < len(subr_index):
-            return subr_index[subr_number]
-        if subr_number < 0:
-            # Mirror upstream's array[negativeIndex] ->
-            # ArrayIndexOutOfBoundsException; never wrap to the list tail.
-            msg = f"negative subr index {subr_number}"
-            raise IndexError(msg)
-        return None
+        if not 0 <= subr_number < len(subr_index):
+            msg = (
+                f"Subroutine index {subr_number} is out of range "
+                f"[0, {len(subr_index)}) in font {self._font_name}"
+            )
+            raise OSError(msg)
+        return subr_index[subr_number]
 
     @staticmethod
     def calculate_subr_number(operand: int, subr_index_length: int) -> int:

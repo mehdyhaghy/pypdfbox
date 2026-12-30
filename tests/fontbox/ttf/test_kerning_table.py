@@ -1,5 +1,9 @@
+import io
 import pathlib
+import struct
 from typing import Any
+
+import pytest
 
 from pypdfbox.fontbox.ttf.kerning_subtable import KerningSubtable
 from pypdfbox.fontbox.ttf.kerning_table import KerningTable
@@ -202,3 +206,48 @@ def test_horizontal_kerning_subtable_from_real_font() -> None:
     gid_v = glyph_order.index("V")
     # A,V is a textbook kerning pair — must be a non-zero adjustment.
     assert sub.get_kerning(gid_a, gid_v) != 0
+
+
+def _kern_font(kern: bytes) -> TrueTypeFont:
+    from fontTools.ttLib import TTFont
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+
+    font = TTFont(FIXTURE)
+    table = DefaultTable("kern")
+    table.data = kern
+    font["kern"] = table
+    out = io.BytesIO()
+    font.save(out)
+    return TrueTypeFont.from_bytes(out.getvalue())
+
+
+@pytest.mark.parametrize(
+    ("header", "subtable", "expected"),
+    [
+        # An unknown subtable format of length 0 used to be read as often as
+        # declared.
+        (struct.pack(">II", 0x00010000, 10_000_000), struct.pack(">IHH", 0, 5, 0), 1),
+        (struct.pack(">HH", 0, 0xFFFF), struct.pack(">HHH", 0, 0, 0x0500), 1),
+    ],
+    ids=["apple", "microsoft"],
+)
+def test_subtable_count_larger_than_table(
+    header: bytes, subtable: bytes, expected: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    """PDFBOX-6392: the number of subtables is limited to those that fit."""
+    kerning_table = _kern_font(header + subtable).get_kerning_table()
+    assert kerning_table is not None
+    assert len(kerning_table.get_subtables()) == expected
+    assert "but has only space for 1" in caplog.text
+
+
+def test_subtable_count_larger_than_table_keeps_valid_subtable() -> None:
+    pair = struct.pack(">HHHH", 1, 6, 0, 0) + struct.pack(">HHh", 1, 2, -50)
+    subtable = struct.pack(">HHH", 0, 6 + len(pair), 1) + pair
+    # The subtable has room for 3 headers, the 2 after the first are empty.
+    data = struct.pack(">HH", 0, 0xFFFF) + subtable + struct.pack(">HHH", 0, 0, 0x0500)
+    kerning_table = _kern_font(data).get_kerning_table()
+    assert kerning_table is not None
+    sub = kerning_table.get_horizontal_kerning_subtable()
+    assert sub is not None
+    assert sub.get_kerning(1, 2) == -50

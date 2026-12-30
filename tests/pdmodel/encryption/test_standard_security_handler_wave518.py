@@ -125,7 +125,7 @@ def test_wave518_prepare_for_decryption_revision5_user_warns_on_bad_perms(
         )
 
     assert handler.get_encryption_key() == file_key
-    assert "Verification of /Perms failed" in caplog.text
+    assert "Verification of permissions failed" in caplog.text
     current = handler.get_current_access_permission()
     assert current is not None
     assert current.is_read_only() is True

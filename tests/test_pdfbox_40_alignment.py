@@ -38,6 +38,7 @@ PDIndexed: no-arg ctor + 2 methods removed   pinned: ADOPTED in 2.0.0
 import annotationlib
 import inspect
 import logging
+from annotationlib import Format
 from pathlib import Path
 from typing import Any
 
@@ -312,12 +313,11 @@ def test_pd_indexed_no_arg_construction_is_gone() -> None:
     with pytest.raises(TypeError, match="array"):
         PDIndexed()  # type: ignore[call-arg]
 
-    params = list(inspect.signature(PDIndexed.__init__).parameters)
-    assert params == ["self", "array"]
-    assert (
-        inspect.signature(PDIndexed.__init__).parameters["array"].default
-        is inspect.Parameter.empty
-    )
+    params = inspect.signature(
+        PDIndexed.__init__, annotation_format=Format.STRING
+    ).parameters
+    assert list(params) == ["self", "array", "resources"]
+    assert params["array"].default is inspect.Parameter.empty
 
 
 def test_pd_indexed_set_base_color_space_and_set_high_value_are_gone() -> None:

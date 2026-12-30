@@ -11,7 +11,8 @@ that exercise only the read path (PDFBOX-5976 and PDFBOX-5649) are translated.
 
 import pytest
 
-from pypdfbox.xmpbox import DomXmpParser, XmpParsingException
+from pypdfbox.xmpbox import DomXmpParser, ExifSchema, XmpParsingException
+from pypdfbox.xmpbox.type import CFAPatternType
 
 PDFBOX_5976_PACKET = (
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n"
@@ -410,3 +411,232 @@ def test_pdfbox6334() -> None:
     assert str(info.value) == (
         "Expected xpacket 'end' attribute with value 'r' or 'w'"
     )
+
+
+def test_structure_with_field_attributes() -> None:
+    """Translated from upstream ``testStructureWithFieldAttributes``."""
+    s = (
+        '<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+        '  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+        '    <rdf:Description rdf:about=""\n'
+        '        xmlns:xmpTPg="http://ns.adobe.com/xap/1.0/t/pg/"\n'
+        '        xmlns:stDim="http://ns.adobe.com/xap/1.0/sType/Dimensions#"\n'
+        '        xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"\n'
+        '        xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#">\n'
+        '      <xmpTPg:MaxPageSize stDim:w="8.5" stDim:h="11.0" stDim:unit="inch"/>\n'
+        "      <xmpMM:DerivedFrom"
+        ' stRef:instanceID="xmp.iid:21F0677BA22168118A6D9A879C818256"\n'
+        '          stRef:documentID="xmp.did:01801174072068118A6D9A879C818256"/>\n'
+        "    </rdf:Description>\n"
+        "  </rdf:RDF>\n"
+        "</x:xmpmeta>\n"
+        '<?xpacket end="w"?>'
+    )
+    xmp = DomXmpParser().parse(s.encode("utf-8"))
+    max_page_size = xmp.get_page_text_schema().get_max_page_size_property()
+    assert str(max_page_size) == "DimensionsType{8.5 x 11.0 inch}"
+    derived_from = xmp.get_xmp_media_management_schema().get_derived_from_property()
+    assert derived_from.get_instance_id() == "xmp.iid:21F0677BA22168118A6D9A879C818256"
+    assert derived_from.get_document_id() == "xmp.did:01801174072068118A6D9A879C818256"
+
+
+def test_structure_with_unknown_field_attribute() -> None:
+    """The ``stRef:originalDocumentID`` part of upstream ``testPDFBox3882_2``:
+    Photoshop writes it in ``xmpMM:DerivedFrom``, but it is not a
+    ResourceRef field."""
+    s = (
+        "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'"
+        " xmlns:xmpMM='http://ns.adobe.com/xap/1.0/mm/'"
+        " xmlns:stRef='http://ns.adobe.com/xap/1.0/sType/ResourceRef#'>"
+        "<rdf:Description rdf:about=''>"
+        "<xmpMM:DerivedFrom stRef:instanceID='xmp.iid:1'"
+        " stRef:documentID='xmp.did:2' stRef:originalDocumentID='xmp.did:3'/>"
+        "</rdf:Description></rdf:RDF>"
+    )
+    xmp_parser = DomXmpParser()
+    with pytest.raises(XmpParsingException) as info:
+        xmp_parser.parse(s)
+    assert str(info.value) == (
+        "No type defined for "
+        "{http://ns.adobe.com/xap/1.0/sType/ResourceRef#}originalDocumentID"
+    )
+    xmp_parser.set_strict_parsing(False)
+    derived_from = (
+        xmp_parser.parse(s).get_xmp_media_management_schema().get_derived_from_property()
+    )
+    assert derived_from.get_instance_id() == "xmp.iid:1"
+    assert derived_from.get_document_id() == "xmp.did:2"
+    assert (
+        str(derived_from.get_property("originalDocumentID"))
+        == "[originalDocumentID=TextType:xmp.did:3]"
+    )
+
+
+def test_structure_with_invalid_field_value() -> None:
+    s = (
+        "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'"
+        " xmlns:exif='http://ns.adobe.com/exif/1.0/'>"
+        "<rdf:Description rdf:about=''><exif:Flash exif:Fired='True' exif:Mode='x'/>"
+        "</rdf:Description></rdf:RDF>"
+    )
+    with pytest.raises(XmpParsingException) as info:
+        DomXmpParser().parse(s)
+    assert info.value.get_error_type() is XmpParsingException.ErrorType.FORMAT
+    flash = (
+        DomXmpParser().parse(s.replace("'x'", "'2'")).get_schema(ExifSchema).get_property("Flash")
+    )
+    assert flash.get_fired() is True
+    assert flash.get_mode() == 2
+
+
+def test_structure_with_own_default_ns() -> None:
+    """Translated from upstream ``testStructureWithOwnDefaultNS``."""
+    s = (
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"\n'
+        '         xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#">\n'
+        '  <rdf:Description rdf:about="">\n'
+        '    <DerivedFrom xmlns="http://ns.adobe.com/xap/1.0/mm/"'
+        ' rdf:parseType="Resource">\n'
+        "      <stRef:instanceID>1</stRef:instanceID>\n"
+        "    </DerivedFrom>\n"
+        "  </rdf:Description>\n"
+        "</rdf:RDF>\n"
+        '<?xpacket end="w"?>'
+    )
+    xmp = DomXmpParser().parse(s.encode("utf-8"))
+    schema = xmp.get_xmp_media_management_schema()
+    assert schema.get_derived_from_property().get_instance_id() == "1"
+
+
+def test_pdfbox6447() -> None:
+    """Translated from upstream ``testPDFBox6447``."""
+    s = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+        ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+        '  <rdf:Description rdf:about=""\n'
+        '    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"\n'
+        '    xmlns:stVer="http://ns.adobe.com/xap/1.0/sType/Version#"\n'
+        '    xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"\n'
+        '    xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
+        "   <xmpMM:Versions>\n"
+        "    <rdf:Seq>\n"
+        '     <rdf:li rdf:parseType="Resource">\n'
+        '      <stVer:event rdf:parseType="Resource">\n'
+        "        <stEvt:action>saved</stEvt:action>\n"
+        "        <dc:title>injected</dc:title>\n"
+        "      </stVer:event>\n"
+        "     </rdf:li>\n"
+        "    </rdf:Seq>\n"
+        "   </xmpMM:Versions>\n"
+        "  </rdf:Description>\n"
+        " </rdf:RDF>\n"
+        '</x:xmpmeta><?xpacket end="w"?>'
+    )
+    xmp_parser = DomXmpParser()
+    with pytest.raises(XmpParsingException) as info:
+        xmp_parser.parse(s.encode("utf-8"))
+    assert str(info.value) == "Property 'title' is not a structured type"
+    xmp_parser.set_strict_parsing(False)
+    xmp = xmp_parser.parse(s.encode("utf-8"))
+    version = xmp.get_xmp_media_management_schema().get_versions()[0]
+    event = version.get_event()
+    assert event.get_action() == "saved"
+    assert str(event.get_property("title")) == "[title=TextType:injected]"
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        (
+            "<stEvt:foo>x</stEvt:foo>",
+            "No type defined for {http://ns.adobe.com/xap/1.0/sType/ResourceEvent#}foo",
+        ),
+        (
+            "<z:foo xmlns:z='urn:z'>x</z:foo>",
+            "Cannot find a definition for the namespace urn:z, property: z:foo",
+        ),
+    ],
+    ids=["unknown_field", "unknown_namespace"],
+)
+def test_undefined_field_in_nested_structure(field: str, message: str) -> None:
+    s = (
+        "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'"
+        " xmlns:xmpMM='http://ns.adobe.com/xap/1.0/mm/'"
+        " xmlns:stVer='http://ns.adobe.com/xap/1.0/sType/Version#'"
+        " xmlns:stEvt='http://ns.adobe.com/xap/1.0/sType/ResourceEvent#'>"
+        "<rdf:Description rdf:about=''><xmpMM:Versions><rdf:Seq><rdf:li>"
+        "<rdf:Description><stVer:event><rdf:Description>"
+        f"<stEvt:action>saved</stEvt:action>{field}"
+        "</rdf:Description></stVer:event></rdf:Description>"
+        "</rdf:li></rdf:Seq></xmpMM:Versions></rdf:Description></rdf:RDF>"
+    )
+    xmp_parser = DomXmpParser()
+    with pytest.raises(XmpParsingException) as info:
+        xmp_parser.parse(s)
+    assert str(info.value) == message
+    xmp_parser.set_strict_parsing(False)
+    schema = xmp_parser.parse(s).get_xmp_media_management_schema()
+    event = schema.get_versions()[0].get_event()
+    assert event.get_action() == "saved"
+    assert event.get_property_value_as_string("foo") == "x"
+
+
+def test_text_instead_of_array_in_structure() -> None:
+    """Translated from upstream ``testTextInsteadOfArrayInStructure``."""
+    s = (
+        '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+        '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"\n'
+        '         xmlns:exif="http://ns.adobe.com/exif/1.0/">\n'
+        '  <rdf:Description rdf:about="">\n'
+        '    <exif:CFAPattern rdf:parseType="Resource">\n'
+        "      <exif:Values>1</exif:Values>\n"
+        "    </exif:CFAPattern>\n"
+        "  </rdf:Description>\n"
+        "</rdf:RDF>\n"
+        '<?xpacket end="w"?>'
+    )
+    xmp_parser = DomXmpParser()
+    with pytest.raises(XmpParsingException) as info:
+        xmp_parser.parse(s.encode("utf-8"))
+    assert str(info.value) == (
+        "Invalid array definition, expecting Seq and found Text "
+        "[prefix=exif; name=Values]"
+    )
+    xmp_parser.set_strict_parsing(False)
+    cfa = xmp_parser.parse(s.encode("utf-8")).get_schema(ExifSchema).get_cfa_pattern_property()
+    assert str(cfa.get_property(CFAPatternType.VALUES)) == "[Values=TextType:1]"
+
+    array = "<rdf:Seq><rdf:li>1</rdf:li><rdf:li>2</rdf:li></rdf:Seq>"
+    s = s.replace("<exif:Values>1<", f"<exif:Values>{array}<")
+    cfa = DomXmpParser().parse(s.encode("utf-8")).get_schema(ExifSchema).get_cfa_pattern_property()
+    assert cfa.get_values() == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("text", "found"), [("oops", "Text"), ("", "nothing")], ids=["text", "empty"]
+)
+def test_extension_schema_property_without_array(text: str, found: str) -> None:
+    s = (
+        "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'"
+        " xmlns:pdfaExtension='http://www.aiim.org/pdfa/ns/extension/'"
+        " xmlns:pdfaSchema='http://www.aiim.org/pdfa/ns/schema#'>"
+        "<rdf:Description rdf:about=''><pdfaExtension:schemas><rdf:Bag>"
+        "<rdf:li rdf:parseType='Resource'>"
+        "<pdfaSchema:namespaceURI>urn:x</pdfaSchema:namespaceURI>"
+        "<pdfaSchema:prefix>x</pdfaSchema:prefix>"
+        f"<pdfaSchema:property>{text}</pdfaSchema:property>"
+        "</rdf:li></rdf:Bag></pdfaExtension:schemas></rdf:Description></rdf:RDF>"
+    )
+    xmp_parser = DomXmpParser()
+    with pytest.raises(XmpParsingException) as info:
+        xmp_parser.parse(s)
+    assert str(info.value) == (
+        f"Invalid array definition, expecting Seq and found {found} "
+        "[prefix=pdfaSchema; name=property]"
+    )
+    xmp_parser.set_strict_parsing(False)
+    assert len(xmp_parser.parse(s).get_all_schemas()) == 1

@@ -39,13 +39,15 @@ for reading but lacks the right to strip encryption.
 
 `StandardProtectionPolicy` bundles owner + user passwords and an
 `AccessPermission` bitmask. The key-length argument on
-`set_encryption_key_length` picks the algorithm:
+`set_encryption_key_length` picks the algorithm. The default is 256
+(AES-256), for password and certificate policies. Use 128 only for
+readers older than Acrobat X; 40-bit RC4 is not secure:
 
 | Key length | Algorithm | Revision |
 |---|---|---|
-| 40 | RC4 | R2 |
+| 40 | RC4 | R3 |
 | 128 | RC4 | R3 |
-| 128 | AES | R4 (when `set_preferred_aes(True)`) |
+| 128 | AES | R4 (when `set_prefer_aes(True)`) |
 | 256 | AES-256 | R6 (PDF 2.0) |
 
 ```python
@@ -71,7 +73,7 @@ with PDDocument.load("plain.pdf") as doc:
 ```
 
 The same flow with `set_encryption_key_length(128)` produces an R3
-(RC4-128) document; call `policy.set_preferred_aes(True)` to upgrade
+(RC4-128) document; call `policy.set_prefer_aes(True)` to upgrade
 to R4 (AES-128).
 
 ## /EncryptMetadata = false

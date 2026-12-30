@@ -413,9 +413,11 @@ def test_serialize_top_level_structured_field_emits_sub_fields() -> None:
     out = io.BytesIO()
     XmpSerializer().serialize(metadata, out, with_xpacket=False)
     blob = out.getvalue()
-    # The structured wrapper contains the inner simple property.
-    assert b"<demo:addr>" in blob
-    assert b"<demo:city>Paris</demo:city>" in blob
+    # The structured property contains the inner simple property directly.
+    assert (
+        b'<demo:addr rdf:parseType="Resource"><demo:city>Paris</demo:city></demo:addr>'
+        in blob
+    )
 
 
 def test_serialize_array_with_structured_child_emits_nested_sub_fields() -> None:

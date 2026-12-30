@@ -5,6 +5,11 @@ import pytest
 
 from pypdfbox.cos import COSName, COSStream
 from pypdfbox.pdmodel import PDDocument, PDRectangle
+from pypdfbox.pdmodel.encryption import (
+    AccessPermission,
+    PDEncryption,
+    StandardSecurityHandler,
+)
 from pypdfbox.pdmodel.font import PDFontFactory
 from pypdfbox.pdmodel.font.pd_font import PDFont
 from pypdfbox.pdmodel.font.pd_font_descriptor import PDFontDescriptor
@@ -93,6 +98,14 @@ def test_wave731_write_decoded_removes_security_when_document_is_encrypted(
     class _Doc:
         def is_encrypted(self) -> bool:
             return True
+
+        def get_current_access_permission(self) -> AccessPermission:
+            return AccessPermission.get_owner_access_permission()
+
+        def get_encryption(self) -> PDEncryption:
+            encryption = PDEncryption()
+            encryption.set_security_handler(StandardSecurityHandler())
+            return encryption
 
         def set_all_security_to_be_removed(self, value: bool) -> None:
             calls.append(f"security={value}")

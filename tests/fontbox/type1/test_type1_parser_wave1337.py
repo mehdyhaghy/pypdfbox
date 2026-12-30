@@ -23,7 +23,6 @@ import pytest
 
 from pypdfbox.fontbox.type1.type1_font_util import Type1FontUtil
 from pypdfbox.fontbox.type1.type1_parser import (
-    TOKEN_CHARSTRING,
     TOKEN_INTEGER,
     TOKEN_LITERAL,
     TOKEN_NAME,
@@ -106,12 +105,11 @@ def test_read_char_string_at_eof_raises() -> None:
         lex.read_char_string(0)
 
 
-def test_read_char_string_negative_length_returns_empty() -> None:
-    # length == -1 short-circuits to empty bytes (line 356).
+def test_read_char_string_negative_length_raises() -> None:
+    # PDFBOX-6416
     lex = Type1Lexer(" \x00\x01\x02")
-    kind, payload = lex.read_char_string(-1)
-    assert kind == TOKEN_CHARSTRING
-    assert payload == b""
+    with pytest.raises(OSError, match="Negative charstring length -1"):
+        lex.read_char_string(-1)
 
 
 def test_read_char_string_length_exceeds_input_raises() -> None:

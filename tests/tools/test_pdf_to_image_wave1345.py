@@ -22,6 +22,7 @@ from PIL import Image
 
 from pypdfbox.loader import Loader as RealLoader
 from pypdfbox.pdmodel import PDDocument
+from pypdfbox.pdmodel.encryption import AccessPermission
 from pypdfbox.tools import pdf_to_image
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
@@ -112,6 +113,9 @@ def test_refresh_appearances_attribute_error_is_swallowed(
         def __init__(self) -> None:
             self._closed = False
 
+        def get_current_access_permission(self) -> AccessPermission:
+            return AccessPermission.get_owner_access_permission()
+
         def get_document_catalog(self) -> _CatalogWithForm:
             return _CatalogWithForm()
 
@@ -166,6 +170,9 @@ def test_refresh_appearances_not_implemented_is_swallowed(
             return _FormPartial()
 
     class _Doc:
+        def get_current_access_permission(self) -> AccessPermission:
+            return AccessPermission.get_owner_access_permission()
+
         def get_document_catalog(self) -> _Catalog:
             return _Catalog()
 

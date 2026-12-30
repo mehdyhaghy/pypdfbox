@@ -994,11 +994,10 @@ def _op_ne(s: Stack) -> None:
 
 
 def _op_lt(s: Stack) -> None:
-    # Comparison ops cast both operands to (Number); a Boolean raises. Upstream
-    # PDFBOX-6331 moved ge/gt/le/eq to ``doubleValue()`` but left ``Lt`` on
-    # ``floatValue()``, so ``lt`` alone still compares in float32.
-    b = _to_float32(_pop_number(s))
-    a = _to_float32(_pop_number(s))
+    # Comparison ops cast both operands to (Number); a Boolean raises. All of
+    # them compare ``doubleValue()`` (PDFBOX-6331).
+    b = _pop_real(s)
+    a = _pop_real(s)
     s.append(a < b)
 
 

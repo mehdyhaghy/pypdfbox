@@ -309,6 +309,7 @@ def test_wave1348_detect_possible_signature_skips_dict_without_type_name() -> No
     nameless.set_int("Length", 0)
 
     with COSWriter(io.BytesIO(), incremental=True) as writer:
+        writer.set_signature_dictionary(nameless)
         writer.detect_possible_signature(nameless)
         assert getattr(writer, "_reached_signature", False) is False
 
@@ -320,6 +321,7 @@ def test_wave1348_detect_possible_signature_skips_unrelated_type() -> None:
     other.set_item(COSName.TYPE, COSName.get_pdf_name("Annot"))  # type: ignore[attr-defined]
 
     with COSWriter(io.BytesIO(), incremental=True) as writer:
+        writer.set_signature_dictionary(other)
         writer.detect_possible_signature(other)
         assert getattr(writer, "_reached_signature", False) is False
 
@@ -335,6 +337,7 @@ def test_wave1348_detect_possible_signature_skips_missing_byterange() -> None:
     )
 
     with COSWriter(io.BytesIO(), incremental=True) as writer:
+        writer.set_signature_dictionary(sig)
         writer.detect_possible_signature(sig)
         assert getattr(writer, "_reached_signature", False) is False
 
@@ -352,6 +355,7 @@ def test_wave1348_detect_possible_signature_skips_when_third_byterange_not_int()
     sig.set_item(COSName.get_pdf_name("ByteRange"), byterange)
 
     with COSWriter(io.BytesIO(), incremental=True) as writer:
+        writer.set_signature_dictionary(sig)
         writer.detect_possible_signature(sig)
         assert getattr(writer, "_reached_signature", False) is False
 
@@ -368,6 +372,7 @@ def test_wave1348_detect_possible_signature_sets_flag_when_byterange_past_source
     )
 
     with _writer_with_signature_source(length=200) as writer:
+        writer.set_signature_dictionary(sig)
         writer.detect_possible_signature(sig)
         assert writer._reached_signature is True
 
@@ -385,6 +390,7 @@ def test_wave1348_detect_possible_signature_doctimestamp_also_triggers_flag() ->
     )
 
     with _writer_with_signature_source(length=200) as writer:
+        writer.set_signature_dictionary(sig)
         writer.detect_possible_signature(sig)
         assert writer._reached_signature is True
 
@@ -400,6 +406,7 @@ def test_wave1348_detect_possible_signature_keeps_flag_down_when_byterange_insid
     )
 
     with _writer_with_signature_source(length=200) as writer:
+        writer.set_signature_dictionary(sig)
         writer.detect_possible_signature(sig)
         assert getattr(writer, "_reached_signature", False) is False
 

@@ -199,7 +199,7 @@ def test_do_image_ignores_soft_mask_lookup_failure(monkeypatch: Any) -> None:
         monkeypatch.setattr(
             renderer,
             "_paste_image",
-            lambda img, interpolate=True: pasted.append(img),
+            lambda img, interpolate=True, pd_image=None: pasted.append(img),
         )
 
         renderer._op_do(None, [COSName.get_pdf_name("Im0")])

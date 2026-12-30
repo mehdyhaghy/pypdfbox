@@ -387,7 +387,9 @@ class LZWDecode(Filter):
                         )
                     curr = entry
                     out += curr
-                    if prev is not None:
+                    # A full table keeps its entries until the next clear
+                    # table code.
+                    if prev is not None and len(code_table) < MAX_TABLE_SIZE:
                         new_entry = prev + curr[:1]
                         code_table.append(new_entry)
                 elif next_command == len(code_table) and prev is not None:

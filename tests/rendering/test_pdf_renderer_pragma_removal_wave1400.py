@@ -70,6 +70,7 @@ def _bare_renderer(gs: _GState | None = None) -> PDFRenderer:
     r._type3_d0_wx = None
     r._type3_d1_wx = None
     r._warned_standard14_fonts = set()
+    r._type3_ignore_color = False
     return r
 
 

@@ -10,7 +10,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.serialization import pkcs7
 from cryptography.x509.oid import NameOID
 
+from pypdfbox.examples.signature.create_signature import CreateSignature
 from pypdfbox.examples.signature.show_signature import ShowSignature
+from pypdfbox.pdmodel import PDDocument, PDPage
 from tests._rsa_key_pool import pooled_rsa_key
 
 # ---------------------------------------------------------------------------
@@ -235,42 +237,34 @@ def test_show_signature_returns_summary_for_added_signature(tmp_path) -> None:
         assert summary["reason"] == "test"
 
 
+# byte range check
 # ---------------------------------------------------------------------------
-# check_content_value_with_file
-# ---------------------------------------------------------------------------
 
 
-def test_check_content_value_with_file_matches(tmp_path, caplog) -> None:
-    show = ShowSignature()
-    # Construct a file whose slice matches the contents.
-    payload = b"hello"
-    hex_body = payload.hex().encode("ascii")
-    # The slice formula is: data[byte_range[0]+byte_range[1]+1 :
-    # byte_range[2]-1]. Pick offsets that frame ``hex_body`` exactly.
-    prefix = b"<"
-    suffix = b">"
-    blob = prefix + hex_body + suffix
-    f = tmp_path / "blob.bin"
-    f.write_bytes(blob)
-    # byte_range[0] + byte_range[1] + 1 = 1  (start of hex_body)
-    # byte_range[2] - 1 = 1 + len(hex_body)
-    br = [0, 0, 1 + len(hex_body) + 1, 0]
-    with caplog.at_level("WARNING"):
-        show.check_content_value_with_file(str(f), br, payload)
-    assert not any("do not match" in r.message for r in caplog.records)
-
-
-def test_check_content_value_with_file_mismatch_warns(tmp_path, caplog) -> None:
-    show = ShowSignature()
-    blob = b"<deadbeef>"
-    f = tmp_path / "blob.bin"
-    f.write_bytes(blob)
-    # Slice = "deadbeef" -> bytes \xde\xad\xbe\xef; compare against
-    # something else.
-    br = [0, 0, 9 + 1, 0]
-    with caplog.at_level("WARNING"):
-        show.check_content_value_with_file(str(f), br, b"\x00\x00")
-    assert any("do not match" in r.message for r in caplog.records)
+@pytest.mark.parametrize(
+    ("change", "valid", "covers", "message"),
+    [
+        (lambda pdf: pdf, True, True, "covers whole document"),
+        (lambda pdf: pdf + b"\n% update\n", True, False, "does not cover whole document"),
+        (lambda pdf: pdf[:-1], False, False, "possible manipulation"),
+    ],
+    ids=["signed", "updated", "truncated"],
+)
+def test_show_signature_checks_byte_range(
+    tmp_path, caplog, pkcs12_bytes, tsa_password, change, valid, covers, message
+) -> None:
+    src = tmp_path / "in.pdf"
+    with PDDocument() as doc:
+        doc.add_page(PDPage())
+        doc.save(src)
+    signed = tmp_path / "signed.pdf"
+    CreateSignature(pkcs12_bytes, tsa_password).sign_detached(src, signed)
+    signed.write_bytes(change(signed.read_bytes()))
+    with caplog.at_level(logging.INFO, logger="pypdfbox.examples.signature.show_signature"):
+        (summary,) = ShowSignature().show_signature(None, signed)
+    assert summary["byte_range_valid"] is valid
+    assert summary["covers_whole_document"] is covers
+    assert message in caplog.text
 
 
 # ---------------------------------------------------------------------------

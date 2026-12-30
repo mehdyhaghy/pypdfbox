@@ -8,6 +8,7 @@ from pypdfbox.cos import COSDictionary, COSName, COSStream
 from pypdfbox.fontbox.ttf import TrueTypeFont, TTFSubsetter
 from pypdfbox.fontbox.ttf.cmap_table import CmapTable
 from pypdfbox.fontbox.ttf.glyph_data import BoundingBox
+from pypdfbox.fontbox.ttf.glyph_table import GlyphTable
 
 from .encoding import (
     BuiltInEncoding,
@@ -126,7 +127,9 @@ class PDTrueTypeFont(PDSimpleFont):
             return None
         try:
             raw = font_file2.to_byte_array()
-            self._ttf = TrueTypeFont.from_bytes(raw)
+            ttf = TrueTypeFont.from_bytes(raw)
+            GlyphTable.check_last_glyph(ttf)
+            self._ttf = ttf
         except Exception:
             _LOG.exception("failed to parse /FontFile2 for %s", self.get_name())
             self._ttf = False

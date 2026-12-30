@@ -69,6 +69,12 @@ def test_adding_schem() -> None:
     assert tmp in vals
     assert tmp2 in vals
 
+    # check schema removal
+    metadata.remove_schema(tmp2)
+    assert metadata.get_all_schemas() == [tmp]
+    metadata.clear_schemas()
+    assert metadata.get_all_schemas() == []
+
 
 def test_init_meta_data_with_info() -> None:
     """Translated from upstream ``testInitMetaDataWithInfo``."""

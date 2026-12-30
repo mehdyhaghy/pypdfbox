@@ -687,3 +687,34 @@ def test_fewer_beads_than_previous_page() -> None:
         assert local_stripper.get_text(doc) == "[][one][][two][]\n[three]\n"
     finally:
         doc.close()
+
+
+def test_too_many_beads(caplog: pytest.LogCaptureFixture) -> None:
+    """PDFBOX-6364."""
+    sections: list[int] = []
+
+    class _Stripper(PDFTextStripper):
+        def end_page(self, page: PDPage) -> None:
+            sections.append(len(self.get_characters_by_article()))
+
+    with PDDocument() as doc:
+        page = _create_page_with_text(doc, "Hello")
+        doc.add_page(page)
+        bead = PDThreadBead()
+        bead.set_rectangle(PDRectangle(0, 0, 10, 10))
+        stripper = _Stripper()
+
+        # at the limit, beads are still used
+        page.set_thread_beads([bead] * 1000)
+        assert stripper.get_text(doc).strip() == "Hello"
+        assert sections == [2001]
+        assert not caplog.records
+
+        # above the limit, they are ignored
+        page.set_thread_beads([bead] * 1001)
+        assert stripper.get_text(doc).strip() == "Hello"
+        assert sections == [2001, 1]
+        assert [record.getMessage() for record in caplog.records] == [
+            "Page 1 has 1001 beads, more than 1000, so its text is not separated by beads"
+        ]
+        assert PDFTextStripper().get_text(doc).strip() == "Hello"

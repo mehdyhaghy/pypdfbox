@@ -5,14 +5,10 @@ behavioral parity with Apache PDFBox 3.0.7
 Focus areas (every one oracle-verified against the live 3.0.7 jar via
 ``NamingTableFuzzProbe``):
 
-  * the string-storage base: upstream computes it as ``6 + 12*numRecords``
-    past the table start (``NamingTable.java`` line 99) and IGNORES the
-    header's declared storage offset;
-  * the PDFBOX-2608 guard: only ``stringOffset > tableLength`` skips the
-    read (record kept, string ``None``) — a string that starts inside the
-    table but crosses the declared table end is read from the following
-    file bytes, and a read past EOF fails the whole parse (``OSError``,
-    mirroring the ``IOException`` out of ``TTFParser.parse``);
+  * the string-storage base is the offset declared in the header, a string
+    that is not completely inside of the table is skipped (record kept,
+    string ``None``), and the number of records is limited to those that fit
+    (PDFBOX-6398; the 3.0.8 oracle still has the old behavior);
   * per-record charset selection: Windows encodings 0/1 and the whole
     Unicode platform decode as Java ``StandardCharsets.UTF_16`` (BOM-aware,
     default BIG-endian), Windows encoding 10 (UCS-4) is NOT special-cased
@@ -411,17 +407,16 @@ def _naming(label: str) -> NamingTable:
     return naming
 
 
-def test_storage_base_is_computed_not_declared() -> None:
+def test_storage_base_is_the_declared_one() -> None:
     naming = _naming("declared_offset_padding_ignored")
-    raw = _u16("Offset Sans")
-    expected = (b"xxxx" + raw)[: len(raw)].decode("utf-16-be")
-    assert naming.get_name_records()[0].get_string() == expected
-    assert naming.get_font_family() == expected
-
-
-def test_declared_offset_lower_than_records_end_also_ignored() -> None:
-    naming = _naming("declared_offset_lies_low")
+    assert naming.get_name_records()[0].get_string() == "Offset Sans"
     assert naming.get_font_family() == "Offset Sans"
+
+
+def test_declared_offset_lower_than_records_end_is_used() -> None:
+    naming = _naming("declared_offset_lies_low")
+    # storage offset 2: the record count is the first character
+    assert naming.get_font_family().startswith("\x01")
 
 
 def test_offset_beyond_table_length_keeps_record_with_none_string() -> None:
@@ -437,22 +432,17 @@ def test_offset_equal_to_table_length_is_read() -> None:
     assert naming.get_name_records()[0].get_string() == "Z"
 
 
-def test_overflow_into_next_table_reads_following_bytes() -> None:
-    naming = _naming("overflow_into_next_table")
-    s = naming.get_name_records()[0].get_string()
-    assert s is not None
-    assert len(s) == 10  # 20 bytes of UTF-16BE
-    assert s.startswith("AB")  # the four in-table bytes \x00A\x00B
+@pytest.mark.parametrize(
+    "label", ["overflow_into_next_table", "overflow_past_eof_error"]
+)
+def test_string_beyond_the_table_is_none(label: str) -> None:
+    records = _naming(label).get_name_records()
+    assert [nr.get_string() for nr in records] == [None]
 
 
-def test_overflow_past_eof_fails_parse() -> None:
-    with pytest.raises((OSError, EOFError)):
-        TTFParser().parse(CASES["overflow_past_eof_error"])
-
-
-def test_record_count_overrunning_table_fails_parse() -> None:
-    with pytest.raises((OSError, EOFError)):
-        TTFParser().parse(CASES["record_count_overruns_table_error"])
+def test_record_count_overrunning_table_is_limited() -> None:
+    naming = _naming("record_count_overruns_table_error")
+    assert naming.get_name_records() == []
 
 
 @pytest.mark.parametrize(
@@ -659,6 +649,19 @@ except ImportError:  # pragma: no cover - harness always present in-repo
     oracle_available = None  # type: ignore[assignment]
 
 
+# Storage offset other than the end of the records, or a string or records
+# beyond the end of the table.
+_PDFBOX_6398_CASES = {
+    "declared_offset_lies_low",
+    "declared_offset_padding_ignored",
+    "overflow_into_next_table",
+    "overflow_past_eof_error",
+    "record_count_overruns_table_error",
+    "string_at_computed_base",
+    *(f"random_{i}" for i in (0, 1, 2, 4, 6, 7, 9)),
+}
+
+
 def _java_dump(font: bytes, path: str) -> str:
     with open(path, "wb") as f:
         f.write(font)
@@ -672,7 +675,19 @@ def _java_dump(font: bytes, path: str) -> str:
     oracle_available is None or not oracle_available(),
     reason="live PDFBox oracle unavailable",
 )
-@pytest.mark.parametrize("label", CASE_IDS)
+@pytest.mark.parametrize(
+    "label",
+    [
+        pytest.param(
+            label,
+            marks=pytest.mark.xfail(
+                label in _PDFBOX_6398_CASES,
+                reason="PDFBOX-6398 is not in the 3.0.8 oracle",
+            ),
+        )
+        for label in CASE_IDS
+    ],
+)
 def test_name_table_matches_live_oracle(label: str, tmp_path) -> None:
     font = CASES[label]
     java = _java_dump(font, str(tmp_path / f"{label}.ttf"))

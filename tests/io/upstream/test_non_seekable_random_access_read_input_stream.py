@@ -345,3 +345,22 @@ def test_pdfbox_5161() -> None:
         assert bytes_read == 4096
         bytes_read = rar.read_into(buf, 0, 3)
         assert bytes_read == 3
+
+
+class _ShortReads(io.BytesIO):
+    """Returns at most 2048 bytes per read, like a sequence of streams."""
+
+    def readinto(self, buffer) -> int:  # type: ignore[no-untyped-def]
+        return super().readinto(memoryview(buffer)[:2048])
+
+
+def test_pdfbox_6412() -> None:
+    """Rewinding works if the source doesn't fill the buffer in one read."""
+    data = bytes(i % 251 for i in range(6144))
+    with NonSeekableRandomAccessReadInputStream(_ShortReads(data)) as rar:
+        buffer = bytearray(5000)
+        assert rar.read_into(buffer) == 5000
+        rar.rewind(5000)
+        assert rar.get_position() == 0
+        assert rar.read_fully(6144) == data
+        assert rar.read() == -1

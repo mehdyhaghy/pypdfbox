@@ -272,3 +272,19 @@ def test_proper_name_type_exposed() -> None:
     """Sanity check — DublinCore's ProperName cardinality columns import
     cleanly from the public surface."""
     assert ProperNameType is not None
+
+
+def test_remove_absent_language_without_property(metadata: XMPMetadata) -> None:
+    """Translated from upstream ``testRemoveAbsentLanguageWithoutProperty``."""
+    dc = metadata.create_and_add_dublin_core_schema()
+    dc.set_title_lang("fr", None)
+    assert dc.get_title_property() is None
+
+
+def test_remove_absent_language_keeps_other_languages(metadata: XMPMetadata) -> None:
+    """Translated from upstream ``testRemoveAbsentLanguageKeepsOtherLanguages``."""
+    dc = metadata.create_and_add_dublin_core_schema()
+    dc.set_title_lang("x-default", "title")
+    dc.set_title_lang("fr", None)
+    assert dc.get_title_languages() == ["x-default"]
+    assert dc.get_title() == "title"

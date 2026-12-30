@@ -233,3 +233,17 @@ def test_get_external_c_map_raises_for_unknown_resource() -> None:
     parser = CMapParser()
     with pytest.raises(OSError, match="Could not find referenced cmap stream"):
         parser.get_external_c_map("DefinitelyNotBundled")
+
+
+def test_bfrange_array_with_an_element_that_is_no_string_is_ignored() -> None:
+    # PDFBOX-6438: skipping only the bad element would shift the ones after it
+    cmap = CMapParser().parse(
+        b"1 begincodespacerange <00> <ff> endcodespacerange "
+        b"2 beginbfrange "
+        b"<41> <43> [<0041> 5 <0042> <0043>] "
+        b"<51> <52> [<0058> <0059>] "
+        b"endbfrange"
+    )
+    assert [cmap.to_unicode_bytes(bytes([code])) for code in (0x41, 0x42, 0x43)] == [None] * 3
+    assert cmap.to_unicode_bytes(b"\x51") == "X"
+    assert cmap.to_unicode_bytes(b"\x52") == "Y"

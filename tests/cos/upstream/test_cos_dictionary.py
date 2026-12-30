@@ -15,6 +15,7 @@ from pypdfbox.cos import (
     COSStream,
     COSString,
 )
+from pypdfbox.pdmodel.pd_rectangle import PDRectangle
 
 
 def test_cos_dictionary_not_equals_cos_stream() -> None:
@@ -119,3 +120,13 @@ def test_to_string_includes_entry_keys() -> None:
     d = COSDictionary([(COSName.TYPE, COSName.PAGE), (COSName.LENGTH, COSInteger(0))])
     assert "Type" in d.to_string()
     assert "Length" in d.to_string()
+
+
+def test_get_object_from_path() -> None:
+    dict1 = COSDictionary()
+    dict1.set_item("Rect", PDRectangle(1, 2).to_cos_array())
+    dict2 = COSDictionary()
+    dict2.set_item("Annots", COSArray([dict1]))
+    rect = PDRectangle.from_cos_array(dict2.get_object_from_path("Annots/[0]/Rect"))
+    assert rect.get_width() == 1
+    assert rect.get_height() == 2

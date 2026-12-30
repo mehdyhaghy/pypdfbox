@@ -207,9 +207,9 @@ class _StubDocument:
         self.encryption = encryption
 
 
-@pytest.mark.parametrize("key_length_bits", [128, 256])
+@pytest.mark.parametrize("key_length_bits", [128, 256, None], ids=["128", "256", "default"])
 def test_prepare_document_round_trip_matches_decrypt_path(
-    key_length_bits: int,
+    key_length_bits: int | None,
 ) -> None:
     """Encrypt a synthetic document, decrypt it, assert keys agree.
 
@@ -229,7 +229,10 @@ def test_prepare_document_round_trip_matches_decrypt_path(
 
     policy = PublicKeyProtectionPolicy()
     policy.add_recipient(recipient)
-    policy.set_encryption_key_length(key_length_bits)
+    if key_length_bits is None:
+        key_length_bits = 256  # PDFBOX-6397: AES-256 is the default
+    else:
+        policy.set_encryption_key_length(key_length_bits)
 
     handler = PublicKeySecurityHandler(protection_policy=policy)
     document = _StubDocument()
@@ -281,6 +284,13 @@ def test_prepare_document_round_trip_matches_decrypt_path(
     assert (decoded.get_permission_bytes() & 0xFFFFFFFF) == (
         permissions.get_permission_bytes() & 0xFFFFFFFF
     )
+
+    # A key length above the message digest length can't be satisfied.
+    default_cf.set_length(512)
+    with pytest.raises(OSError, match="longer than message digest length"):
+        PublicKeySecurityHandler().prepare_for_decryption(
+            document.encryption, b"\x00" * 16, material
+        )
 
 
 # --------------------------------------------------------- new parity surface

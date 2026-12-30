@@ -591,7 +591,9 @@ def test_prepare_for_decryption_perms_mismatch_warns_but_succeeds(
     # Decryption still succeeded — the file_key matches the writer's.
     assert decoder.get_encryption_key() == handler.get_encryption_key()
     # And the warning fired.
-    assert any("Perms" in rec.message for rec in caplog.records)
+    assert any(
+        "Verification of permissions failed" in rec.message for rec in caplog.records
+    )
 
 
 # -------------------------------------------------- r6 charset (UTF-8) tests

@@ -1,4 +1,5 @@
 import io
+import logging
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -16,10 +17,26 @@ from pypdfbox.filter.filter_factory import FilterFactory
 from pypdfbox.pdmodel.graphics.color import PDColorSpace
 
 if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
     from PIL import Image
 
 if TYPE_CHECKING:
     from pypdfbox.pdmodel.pd_resources import PDResources
+
+_LOG = logging.getLogger(__name__)
+
+# The most data that a filter may produce when decoding an inline image,
+# relative to the larger of the length that the image dimensions need and the
+# length of the encoded data. It covers filters that legitimately produce more
+# than the dimensions need: ASCIIHexDecode after FlateDecode (the intermediate
+# data is twice as long) and DCTDecode with more components than the color
+# space (CMYK data with DeviceGray: four times as long). The encoded length
+# covers small images, e.g. a JPEG with its headers.
+_MAX_DECODED_LENGTH_FACTOR: int = 4
+
+# Number of color components for the expected length if the color space can't
+# be determined: CMYK, the device color space with the most components.
+_DEFAULT_NUMBER_OF_COMPONENTS: int = 4
 
 
 # Inline-image dictionary keys. Per PDF 32000-1 §8.9.7, inline images use
@@ -126,6 +143,24 @@ def _numeric_array_to_floats(value: COSBase | None) -> list[float] | None:
     return out
 
 
+class _LimitedOutputStream(io.BytesIO):
+    """Output stream that fails when more data is written to it than a
+    maximum length."""
+
+    def __init__(self, max_length: int) -> None:
+        super().__init__()
+        self._max_length = max_length
+        self._length = 0
+        self.limit_exceeded = False
+
+    def write(self, data: ReadableBuffer, /) -> int:
+        self._length += memoryview(data).nbytes
+        if self._length > self._max_length:
+            self.limit_exceeded = True
+            raise OSError(f"Decoded data is longer than {self._max_length} bytes")
+        return super().write(data)
+
+
 class PDInlineImage:
     """An inline image object embedded directly within a content stream
     via the ``BI``/``ID``/``EI`` operator triplet (PDF 32000-1 §8.9.7).
@@ -140,6 +175,8 @@ class PDInlineImage:
     no-argument ``create_input_stream`` are zero-cost on subsequent
     calls; this matches the upstream eager-decode behavior, where inline
     images are typically tiny (PDF spec discourages payloads above 4KB).
+    An image whose data decodes into far more data than its dimensions need
+    is empty (PDFBOX-6409).
     """
 
     def __init__(
@@ -152,28 +189,81 @@ class PDInlineImage:
         self._resources: PDResources | None = resources
         self._raw_data: bytes = bytes(data)
 
-        decoded: bytes = self._raw_data
-        last_result_params: COSDictionary | None = None
         filters = self.get_filters()
         if filters:
-            current_in: bytes = self._raw_data
-            for index, name in enumerate(filters):
-                src = io.BytesIO(current_in)
-                dst = io.BytesIO()
-                filter_obj = FilterFactory.INSTANCE.get_filter(name)
-                result = filter_obj.decode(src, dst, parameters, index)
-                last_result_params = (
-                    result.parameters if result is not None else None
-                )
-                current_in = dst.getvalue()
-            decoded = current_in
-        self._decoded_data: bytes = decoded
+            decoded = self._decode(filters, repair_parameters=True)
+            # an image whose data is too long is empty, and is skipped
+            self._decoded_data: bytes = decoded if decoded is not None else b""
+        else:
+            self._decoded_data = self._raw_data
 
-        # Repair parameters with any decode-time mutations (e.g. CCITT
-        # /Columns added by the decoder). Mirrors upstream's
-        # ``parameters.addAll(decodeResult.getParameters())`` step.
-        if last_result_params is not None and last_result_params is not parameters:
+    def _decode(
+        self, filters: Sequence[str], *, repair_parameters: bool
+    ) -> bytes | None:
+        """Decode the raw data with ``filters``, the first filters of this
+        image. Returns ``None`` if a filter produced more data than
+        ``_MAX_DECODED_LENGTH_FACTOR`` allows (PDFBOX-6409).
+
+        ``repair_parameters`` adds the parameters repaired by the last filter
+        (e.g. CCITT ``/Columns``) to the image parameters. Mirrors upstream's
+        private ``decode(List<String>, int, boolean)``.
+        """
+        max_length = _MAX_DECODED_LENGTH_FACTOR * max(
+            self._get_expected_length(), len(self._raw_data)
+        )
+        parameters = self._parameters
+        data = self._raw_data
+        last_result_params: COSDictionary | None = None
+        for index, name in enumerate(filters):
+            dst = _LimitedOutputStream(max_length)
+            try:
+                filter_obj = FilterFactory.INSTANCE.get_filter(name)
+            except KeyError as exc:
+                raise OSError(f"Invalid filter: {name}") from exc
+            try:
+                result = filter_obj.decode(io.BytesIO(data), dst, parameters, index)
+            except OSError:
+                if not dst.limit_exceeded:
+                    raise
+            # also checked without exception, in case the filter caught it
+            if dst.limit_exceeded:
+                _LOG.warning(
+                    "Inline image skipped, its data decoded with %s is longer "
+                    "than %d bytes",
+                    name,
+                    max_length,
+                )
+                return None
+            last_result_params = result.parameters if result is not None else None
+            data = dst.getvalue()
+        if (
+            repair_parameters
+            and last_result_params is not None
+            and last_result_params is not parameters
+        ):
             parameters.add_all(last_result_params)
+        return data
+
+    def _get_expected_length(self) -> int:
+        """Return the length of the image data that the image dimensions
+        need, or 0 if the dimensions are missing or invalid. Mirrors
+        upstream's private ``getExpectedLength()``."""
+        width = self.get_width()
+        height = self.get_height()
+        bits_per_component = self.get_bits_per_component()
+        if width <= 0 or height <= 0 or bits_per_component <= 0:
+            return 0
+        try:
+            components = self.get_color_space().get_number_of_components()
+        except (OSError, TypeError, ValueError) as exc:
+            _LOG.debug(
+                "Could not determine the inline image colour space, assuming "
+                "%d components: %s",
+                _DEFAULT_NUMBER_OF_COMPONENTS,
+                exc,
+            )
+            components = _DEFAULT_NUMBER_OF_COMPONENTS
+        return (width * components * bits_per_component + 7) // 8 * height
 
     # ---------- COS surface ----------
 
@@ -518,17 +608,14 @@ class PDInlineImage:
         stops = {
             (s.get_name() if isinstance(s, COSName) else s) for s in stop_filters
         }
-        filters = self.get_filters()
-        current = self._raw_data
-        for index, name in enumerate(filters):
+        filters: list[str] = []
+        for name in self.get_filters():
             if name in stops:
                 break
-            filter_obj = FilterFactory.INSTANCE.get_filter(name)
-            src = io.BytesIO(current)
-            dst = io.BytesIO()
-            filter_obj.decode(src, dst, self._parameters, index)
-            current = dst.getvalue()
-        return io.BytesIO(current)
+            filters.append(name)
+        if not filters:
+            return io.BytesIO(self._raw_data)
+        return io.BytesIO(self._decode(filters, repair_parameters=False) or b"")
 
     # ---------- suffix predicates ----------
 

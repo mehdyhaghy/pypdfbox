@@ -36,6 +36,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 - **Tools, examples and I/O.** PDFBOX-6363 (`PDFHighlighter` literal search), 6376 (`ImportFDF` leaves `/NeedAppearances` alone), 2941 (debugger asks before overwriting after appending the extension), 6387 (`setup_mixed(-1)` / `setup_mixed(0)`), 6321 (`ExportXFDF` and `ImportXFDF` exit 1 when the PDF has no form).
 - **Merging.** PDFBOX-6301 (structure-tree merge offsets `/StructParent(s)` on image and form XObjects and maps `/ParentTree` references to the copies), 6276 (`merge_mark_info` OR-folds the flags), 6277, 6296, 6300 (page labels merged through `PDPageLabels`, seeded decimal page-0 range, flat `/Nums`), 6299 (merger review fixes: destination check first, highest source version in optimized mode, `/Lang` and `/ViewerPreferences` always merged), 6391 (clone-merge skips identical source/target values).
 - **Splitting.** PDFBOX-6283 and follow-ups (named destinations kept, `/Dests` rebuilt per document, per-chunk `/IDTree` and `/RoleMap`, end page validated in `split()`, documents closed on failure), 6391 (shared `/K` arrays cloned once per parent and page; dropped elements remembered).
+- **Upstream sync of 2026-12-30.** Everything with a PDFBOX number under **Unreleased** in the release log (3.0 branch through 3a4649a5).
 
 ### Parsing and I/O
 
@@ -51,6 +52,8 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 ### COS and writing
 
+- **Decoded data and the memory limit.** Filters decode fully in memory; the stream cache memory limit does not apply to decoded data (upstream PDFBOX-6400).
+- **Repeated external signing** does not need the byte range to be reset first; upstream raises.
 - **`get_objects_by_type` on in-memory documents.** With an empty xref table it scans the whole object pool; upstream returns nothing.
 - **`COSObject` equality is by `(object number, generation)`.** Upstream uses Java identity; pypdfbox pools one `COSObject` per key, so resolution results are unchanged. A keyless reference (`0 0 R`, for example after `reset_imported_object_keys`) compares by identity, as upstream does.
 - **Deep nesting on save.** Past 64 levels `COSWriter` switches to an explicit-stack walk with identical bytes, because Python's recursion limit is far below the Java stack.
@@ -66,6 +69,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 ### Fonts
 
+- **CMap without codespace ranges.** `CMap.read_code` reads one byte; PDFBox raises (PDFBOX-6435). `PDType0Font.read_code` raises as upstream.
 - **Unencodable text is substituted, not rejected (permanent, user decision).** `PDFont.encode` writes `?` (simple fonts) or CID 0 (`.notdef`, Type 0) and `get_string_width` returns a number where upstream throws `IllegalArgumentException`; the Type 0 GSUB path logs a warning instead of `IllegalStateException`. These lenient `.notdef` results are not cached. `TextToPDF` inherits the substitution.
 - **`show_text` input superset.** `show_text` and `show_text_with_positioning` also accept pre-encoded `bytes` (written as-is, no subset tracking), and positioning arrays accept `int` adjustments.
 - **Bundled substitutes are Arimo, Tinos and Cousine (Apache 2.0) instead of Liberation (OFL 1.1).** Same metrics and ASCII widths, but PostScript names differ (`Arimo-Regular`) and about 30 non-ASCII code points Liberation covered render as `.notdef`.
@@ -92,7 +96,8 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 - **No pixel-exact rendering parity.** Pillow plus a skia-backed rasterizer replaces Java2D, so anti-aliased edges differ and upstream TIFF/PNG reference comparisons are not ported; parity is checked structurally.
 - **Explicit D65 color math instead of the JVM CMM.** CIE (CalGray, CalRGB, Lab) XYZ to sRGB uses the IEC 61966-2-1 D65 matrix and adapts whitepoints to D65 (upstream adapts to the D50 PCS of `java.awt`); DeviceCMYK, Separation and DeviceN also use deterministic math. Results can differ by tens of 8-bit levels.
 - **Small compositing and resampling differences.** Multiply and ColorBurn over an opaque backdrop can differ by 1/255; stencil masks scale with nearest or bicubic resampling instead of Java's area averaging.
-- **Permissive color-space factory.** `PDColorSpace.create` and `PDResources.get_color_space` return `None` (or construct lazily and fail on use) for malformed, unknown or null specs where upstream throws `IOException` or `MissingResourceException`; short names `G`, `RGB`, `CMYK` resolve in the bare factory; Separation and DeviceN validate the alternate and tint lazily; Lab and Cal spaces default short or non-numeric `/WhitePoint`, `/BlackPoint`, `/Gamma`, `/Range` instead of throwing; `PDPattern` reports 0 components instead of `UnsupportedOperationException`. DeviceN's PDFBOX-5074 check also accepts non-Separation colorant spaces.
+- **Image scaling hook.** `PDFRenderer.get_scaled_image` defaults to nearest or bicubic, not to upstream's smooth scaling. `Line.clip` intersects the segment with the bounds in every direction; upstream only fits lines that go up and to the right.
+- **Permissive color-space factory.** `PDColorSpace.create` and `PDResources.get_color_space` return `None` (or construct lazily and fail on use) for malformed, unknown or null specs where upstream throws `IOException` or `MissingResourceException`; short names `G`, `RGB`, `CMYK` resolve in the bare factory; Separation and DeviceN check the array length and the kind of alternate at construction, but tints and alternates given as dictionaries lazily; DeviceN colorants that are special color spaces other than Separation are skipped (upstream raises); Lab and Cal spaces default short or non-numeric `/WhitePoint`, `/BlackPoint`, `/Gamma`, `/Range` instead of throwing; `PDPattern` reports 0 components instead of `UnsupportedOperationException`. DeviceN's PDFBOX-5074 check also accepts non-Separation colorant spaces.
 - **Images tolerate a bad color space.** `PDImageXObject.get_color_space()` returns `None` for an absent or unknown `/ColorSpace` and accepts inline abbreviations on XObjects, so decoding degrades to a best-effort raster.
 - **Lenient functions.** `PDFunction.create(None)` returns `None`; Type 4 parses its PostScript lazily at eval; Type 0 reads samples lazily (a huge `/Size` evaluates to 0.0 instead of exhausting memory) and rejects `/BitsPerSample` above 32; non-numeric arrays coerce to 0.0 through `to_float_array`; a missing `/Domain` counts as 0 inputs.
 - **Shading and pattern accessors.** `PDShading.get_function()` returns the raw `COSArray` for an array `/Function` (upstream throws; use `get_functions_array()`); a tiling pattern with a short `/BBox` returns `None`, and `set_matrix(None)` clears the entry.
@@ -106,7 +111,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 - **Upstream bugs not reproduced.** `PDMarkInfo.set_suspect` writes the given value (upstream always writes false), and `PDWindowsLaunchParams.set_operation` writes `/O` (upstream writes `/D`, so its getter never sees the value).
 - **`PDEmbeddedFile` checksum is `bytes`.** `get_check_sum` / `set_check_sum` use the binary MD5; the upstream string form is `get_check_sum_string` / `set_check_sum_string`. The `*_mac_resource_fork` stream helpers are additions.
 - **Typed wrappers instead of raw maps.** `PDStructureTreeRoot.get_class_map()` returns a `PDStructureClassMap` or `None` (upstream: a never-null `Map`); `PDJavascriptNameTreeNode` values are the `/JS` source `str` rather than `PDActionJavaScript`; six extra name-tree subclasses (URLS, IDS, Pages, Templates, Renditions, AlternatePresentations) have no upstream class.
-- **Annotation and field superset.** `create_annotation` returns typed classes for Movie, Screen, PrinterMark, Redact, Watermark, 3D and TrapNet (upstream `PDAnnotationUnknown`); a field with `/T` but no `/FT` becomes a `PDFieldStub` (upstream `null`); a name-valued choice `/V` is accepted; `get_field_flags` returns 0 for a non-integer `/Ff`, and `/Ff` is not narrowed to 32 bits.
+- **Annotation and field superset.** `create_annotation` returns typed classes for Movie, PrinterMark, Watermark, 3D and TrapNet (upstream `PDAnnotationUnknown`); a field with `/T` but no `/FT` becomes a `PDFieldStub` (upstream `null`); a name-valued choice `/V` is accepted; `get_field_flags` returns 0 for a non-integer `/Ff`, and `/Ff` is not narrowed to 32 bits.
 - **Appearance generation.** A zero or negative `/DA` font size auto-sizes (a widget too small for any text gets 4 pt where upstream writes a zero or negative size), colors are written as `g`/`rg`/`k` instead of `cs ... sc`, and Highlight appearances are inlined (`gs rg ... f`) rather than wrapped in a transparency-group XObject.
 - **`PDAcroForm.flatten()` of all fields removes `/AcroForm` from the catalog.** Upstream keeps the (now empty) form dictionary and only drops `/XFA` and, without signatures, `/SigFlags`.
 - **Tree leniency.** `PDNumberTreeNode.get_numbers` recurses through `/Kids` (upstream returns null on an intermediate node); kids missing `/Limits` and malformed `/Limits` fall through or return `None` where upstream stops or throws.
@@ -118,6 +123,7 @@ These match the upstream 3.0 branch, so they differ from the 3.0.8 baseline and 
 
 - **PDF/A extension validation in lenient mode.** Lenient `DomXmpParser` warns (`DeprecationWarning`) instead of raising on invalid PDF/A extension declarations that PDFBox rejects in both modes; strict mode only warns on a missing `pdfaSchema:property` Seq. Both raise in 3.0. Custom-namespace properties declared in a PDF/A extension are stored as plain values, not typed `DateType` / `DefinedStructuredType` fields.
 - **Struct namespaces declared.** `XmpSerializer` declares the namespace of structured-type fields (`stRef`, `stEvt`, `stVer`, `stJob`, `xmpGImg`, ...) on `rdf:RDF`; xmpbox 3.0.8 leaves these prefixes unbound, so its own parser rejects its output.
+- **Unknown structure fields.** Strict mode ignores unknown fields written as elements directly in a top-level structure; PDFBox raises. Lenient mode keeps nested fields of an undefined namespace as text; PDFBox raises.
 - **Subset parser without `TypeMapping`.** Unknown schemas and unknown properties are kept instead of raising `NoSchema` or `InvalidType`; values are not type-checked; duplicate properties are last-write-wins; the `<?xpacket?>` envelope (start and end) is optional; cardinality mismatches report different error types; a whitespace-only simple value reads back as `""`.
 
 ### Merging and splitting
@@ -139,6 +145,33 @@ Changes since 1.0.0, the first release after the initial port. Newest first.
 Full notes for each release are on
 [GitHub Releases](https://github.com/mehdyhaghy/pypdfbox/releases); the
 porting history before 1.0.0 is in git history.
+
+### Unreleased
+
+- **Encryption defaults to AES-256** when no key length is set, for password and certificate policies (PDFBOX-6397). It was 40-bit RC4, which is not secure. Readers without AES-256 support (before Acrobat X) can't open such files; call `set_encryption_key_length(128)` for them. Explicit key lengths behave as before.
+- Encryption: passwords given as `str` are encoded for the encryption revision, and `/Perms` is checked against `/P`; on a mismatch only the permissions in both apply (PDFBOX-6394, 6442, 5660). `PDDocument.protect` installs the security handler.
+- Parsing: a raw CR or CRLF inside a literal string is read as LF (PDFBOX-6337). Rebuilding a damaged file keeps its encryption and uses the newest trailer (PDFBOX-6396).
+- Filters and streams: LZW streams that continue after the code table is full decode correctly, and `COSStream.create_view` accepts a filter list (PDFBOX-6400). Filter arrays may contain indirect names, and `PDStream.get_filters` returns only names (PDFBOX-6321). Malformed page content streams are skipped with a warning instead of raising (PDFBOX-6412).
+- I/O: rewinding works on streams that return short reads (PDFBOX-6412, 6413). `SequenceRandomAccessRead.close` closes all readers, then raises the first error (PDFBOX-6321).
+- Functions: the type 4 `lt` operator compares in double precision (PDFBOX-6331).
+- Saving: an incremental save fills only the signature added with `add_signature`; other unsigned placeholders no longer block it (PDFBOX-5660). `set_document_id` is used for new `/ID` values, so repeated external signing gives the same digest.
+- XMP: structured properties are written with `rdf:parseType="Resource"` on the property itself, and nested structures keep their own namespace (PDFBOX-6381, 6426, 6428).
+- XMP: nested structures and structure fields written as attributes are read (PDFBOX-6427, 6447, 6448). As in PDFBox, strict parsing (the default) now raises on an undefined field written as an attribute, such as the `stRef:originalDocumentID` that Photoshop writes, and on text where an array is expected. Lenient parsing keeps both as text.
+- XMP dates: offsets such as `-05'30'` are accepted and the sign applies to the minutes (PDFBOX-6418).
+- Fonts: accented glyphs in CFF fonts are drawn (they were empty in `get_path`), and a base or accent that is itself an accented glyph is skipped (PDFBOX-6377). A TrueType font with damaged glyph data is rejected on load so that a substitute is used; the `name` and `kern` tables are checked against their size (PDFBOX-6392, 6398). Invalid subroutine calls, negative Type 1 charstring lengths and an empty Type 1 header raise `OSError` (PDFBOX-6415, 6416, 6437). A bfrange array with an element that is not a string is ignored (PDFBOX-6438).
+- Fonts: characters outside the BMP are encoded correctly with predefined UTF-16 CMaps (PDFBOX-6419). `PDType0Font.read_code` raises `OSError` if the encoding CMap has no codespace range (PDFBOX-6435). Cousine, Arimo and Tinos are used as Standard 14 substitutes (PDFBOX-6403). `PDType0Font.load*` returns the subclass it is called on (PDFBOX-6306). In `/W2`, a single CID wins over a range, and the first matching range wins (PDFBOX-6319).
+- Forms: setting field values repeatedly no longer parses the default font each time (PDFBOX-6404).
+- Color spaces: ones that refer to themselves or to each other raise `OSError` instead of recursing or returning `None`. Forbidden nested and default color spaces, and Indexed, Separation and DeviceN arrays that are too short, are rejected (PDFBOX-6411, 6421). `DefaultGray`, `DefaultRGB` and `DefaultCMYK` also apply to images, named alternate and base color spaces are resolved, and the `was_default` argument is ignored (PDFBOX-6421). Invalid `/WhitePoint` and `/BlackPoint` arrays use the default (PDFBOX-6422).
+- Images: inline images that decode to far more data than their size needs are skipped, and images that will not be painted are not decoded (PDFBOX-6409). Images larger than 1 GB when decoded are rejected (PDFBOX-6410).
+- Rendering: a shading pattern without a shading paints nothing (PDFBOX-6420). Uncolored tiling patterns ignore color operators and images other than stencil masks. Override `PDFRenderer.get_scaled_image` to replace the downscaling of images (PDFBOX-6432). Degenerate shading triangles with huge coordinates no longer rasterize the whole line (PDFBOX-6407), and the tiling paint cache recognizes equal colors (PDFBOX-6393). `PDFontSetting` defaults to font size 1 (PDFBOX-6443).
+- Merging: `PDFMergerUtility` and `Overlay` no longer lose the page content of encrypted sources; the streams were copied while still encrypted.
+- Splitting: `PageExtractor` returns an empty document for any range that covers no page (PDFBOX-6321). `Splitter` keeps `/IRT` between annotations of the same page and removes it otherwise (PDFBOX-6283).
+- Text extraction: beads are ignored on pages with more than 1000 of them (PDFBOX-6364).
+- `PDJavascriptNameTreeNode` returns `None` for entries that are not JavaScript actions (PDFBOX-6440).
+- Tools: `merge`, `split`, `overlay` and FDF/XFDF import keep the encryption and permissions of encrypted input, and accept `-password` and `-ownerPassword`. `decrypt`, `decode`, `writedecodedstream` and `decompress` need the owner password; `decrypt` returns 1 for a file that is not encrypted. The print, image and form export tools check the document permissions (PDFBOX-6395).
+- Debugger: asks for the password of a protected file, and Save As no longer removes encryption without asking (PDFBOX-6395).
+- Signing: added `PDSignature.is_byte_range_valid()` and `covers_whole_document()`. `SignatureOptions` closes a replaced visual signature, and its source when parsing fails (PDFBOX-5660). The `CreateSignature` example reserves enough space for long certificate chains with external signing (PDFBOX-6423).
+- Annotations: added `PDAnnotationProjection`. `PDAnnotationRedact` is renamed to `PDAnnotationRedaction`; the old name still works but is deprecated (PDFBOX-4884, 6258, 6451).
 
 ### 2.7.0 (2026-12-06)
 

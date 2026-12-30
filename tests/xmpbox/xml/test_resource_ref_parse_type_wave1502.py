@@ -3,7 +3,7 @@ types in the XMP parser and serializer (wave 1502, agent D).
 
 Closes the wave-1499 deferral: a single (``Cardinality.Simple``) structured
 property such as ``xmpMM:DerivedFrom`` is serialized as
-``<xmpMM:DerivedFrom><rdf:li rdf:parseType="Resource">…</rdf:li></…>`` and
+``<xmpMM:DerivedFrom rdf:parseType="Resource">…</xmpMM:DerivedFrom>`` and
 parses back into a typed :class:`ResourceRefType`. These tests pin both
 directions against pypdfbox's own parser/serializer (the oracle pin against
 Apache xmpbox lives in ``tests/xmpbox/oracle/test_xmp_resource_ref_oracle``).
@@ -122,21 +122,21 @@ def test_serialize_derived_from_uses_schema_prefix_wrapper() -> None:
     ref.set_document_id("uuid:doc-456")
     mm.set_derived_from(ref)
     out = _serialize(meta)
-    # Wrapper carries the SCHEMA prefix (xmpMM), not the field prefix (stRef).
-    assert "<xmpMM:DerivedFrom>" in out
+    # The property carries the SCHEMA prefix (xmpMM), not the field prefix
+    # (stRef), and the parseType marker; no rdf:li (PDFBOX-6426).
+    assert '<xmpMM:DerivedFrom rdf:parseType="Resource"><stRef:' in out
     assert "<stRef:DerivedFrom>" not in out
-    # Inner rdf:li carries the parseType marker.
-    assert '<rdf:li rdf:parseType="Resource">' in out
-    # Typed fields keep their own stRef prefix inside the rdf:li.
+    assert "rdf:li" not in out
+    # Typed fields keep their own stRef prefix.
     assert "<stRef:instanceID>uuid:inst-123</stRef:instanceID>" in out
     assert "<stRef:documentID>uuid:doc-456</stRef:documentID>" in out
 
 
 def test_serialize_declares_inner_namespace_and_reparses() -> None:
-    # Upstream ``XmpSerializer`` emits the inner ``stRef:*`` fields WITHOUT
-    # declaring ``xmlns:stRef`` (PDFBOX-2378 only declares namespaces of
-    # simple properties that carry one), so xmpbox 3.0.8 cannot re-parse its
-    # own output. pypdfbox binds the structured type's prefix on ``rdf:RDF``
+    # Upstream ``XmpSerializer`` emits the inner ``stRef:*`` fields of a
+    # structure built through the API WITHOUT declaring ``xmlns:stRef``
+    # (PDFBOX-2378 only declares namespaces of fields that carry one), so
+    # xmpbox cannot re-parse that output. pypdfbox binds the structured type's prefix on ``rdf:RDF``
     # (active divergence) so the packet is well-formed and round-trips.
     meta = XMPMetadata.create_xmp_metadata()
     mm = meta.add_xmp_media_management_schema()
