@@ -44,6 +44,11 @@ class PDLab(PDColorSpace):
             array = COSArray()
             array.add(COSName.get_pdf_name(self.NAME))
             array.add(COSDictionary())
+        elif array.size() < 2:
+            array.grow_to_size(2)
+            array.set(1, COSDictionary())
+        elif not isinstance(array.get_object(1), COSDictionary):
+            array.set(1, COSDictionary())
         super().__init__(array)
         # Cached a*/b* ranges (PDFBOX-6258 / PDFBOX-6264): filled at
         # construction and refreshed whenever the range is changed.

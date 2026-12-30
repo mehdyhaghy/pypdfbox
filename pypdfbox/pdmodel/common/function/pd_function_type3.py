@@ -205,22 +205,21 @@ class PDFunctionType3(PDFunction):
 
         Mirrors upstream ``getEncodeForParameter(int)`` =
         ``new PDRange(getEncode(), n).getMin()/getMax()``, which reads
-        ``encode[2n]`` / ``encode[2n+1]`` and casts each to ``COSNumber``.
-        Raises ``ValueError`` when ``/Encode`` is absent, too short, or carries
-        a non-numeric entry at either index — upstream raises ``NPE`` /
-        ``ClassCastException`` (surfaced as eval failure) on the same inputs.
+        ``encode[2n]`` / ``encode[2n+1]``; a non-numeric entry reads as 0.
+        Raises ``ValueError`` when ``/Encode`` is absent or too short.
         Defensive ``[0, 1]`` defaults are *not* used: that would make pypdfbox
         accept malformed ``/Encode`` arrays upstream rejects."""
         encode = self.get_encode()
         if encode is None:
             raise ValueError("PDFunctionType3 /Encode is absent")
-        lo = encode.get_object(2 * n) if 2 * n < encode.size() else None
-        hi = encode.get_object(2 * n + 1) if 2 * n + 1 < encode.size() else None
-        if not isinstance(lo, COSNumber) or not isinstance(hi, COSNumber):
-            raise ValueError(
-                f"PDFunctionType3 /Encode missing numeric pair for subfunction {n}"
-            )
-        return (float(lo.float_value()), float(hi.float_value()))
+        if 2 * n + 1 >= encode.size():
+            raise ValueError(f"PDFunctionType3 /Encode has no pair for subfunction {n}")
+        lo = encode.get_object(2 * n)
+        hi = encode.get_object(2 * n + 1)
+        return (
+            lo.float_value() if isinstance(lo, COSNumber) else 0.0,
+            hi.float_value() if isinstance(hi, COSNumber) else 0.0,
+        )
 
     def eval(self, input: list[float]) -> list[float]:  # upstream parameter name
         """Stitching evaluation per PDF 32000-1 §7.10.4.
@@ -245,10 +244,8 @@ class PDFunctionType3(PDFunction):
         x = input[0]
 
         domain_ranges = self.get_ranges_for_inputs()
-        if not domain_ranges:
-            # Upstream getDomainForInput(0) dereferences a null /Domain -> NPE.
-            raise ValueError("PDFunctionType3.eval requires /Domain to be defined")
-        domain_lo, domain_hi = domain_ranges[0]
+        # Upstream getDomainForInput(0) is 0 to 0 without a /Domain.
+        domain_lo, domain_hi = domain_ranges[0] if domain_ranges else (0.0, 0.0)
         x = self._clip_to_range_scalar(x, domain_lo, domain_hi)
 
         # Build the typed subfunction array exactly as upstream does — every

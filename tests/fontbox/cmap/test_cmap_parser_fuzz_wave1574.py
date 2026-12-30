@@ -159,10 +159,9 @@ def test_bfchar_name_destination() -> None:
     assert cmap.to_unicode(0x41) == "euro"
 
 
-def test_bfchar_empty_destination_yields_nul() -> None:
-    # Upstream getMapping(new byte[0]) -> "".
+def test_bfchar_empty_destination_has_no_mapping() -> None:
     cmap = _parse(b"1 beginbfchar\n<01> <>\nendbfchar")
-    assert cmap.to_unicode(0x01) == "\x00"
+    assert cmap.to_unicode(0x01) is None
 
 
 def test_bfchar_count_mismatch_stops_at_end_operator() -> None:

@@ -1,6 +1,6 @@
 import io
 
-from pypdfbox.cos import COSArray, COSName, COSStream
+from pypdfbox.cos import COSArray, COSName, COSNull, COSObject, COSStream
 from pypdfbox.pdmodel.common import PDStream
 
 
@@ -530,6 +530,17 @@ def test_get_filters_as_strings_matches_get_filters_names() -> None:
     stream.set_filters(["LZWDecode", "ASCIIHexDecode"])
     expected = [f.name for f in stream.get_filters()]
     assert stream.get_filters_as_strings() == expected
+
+
+def test_get_file_filters_returns_only_names() -> None:
+    # PDFBOX-6321
+    stream = PDStream()
+    stream.get_cos_object().set_item(
+        COSName.get_pdf_name("FFilter"),
+        COSArray([COSObject(1, resolved=COSName.FLATE_DECODE), COSNull.NULL]),
+    )
+    assert stream.get_file_filters() == [COSName.FLATE_DECODE]  # type: ignore[attr-defined]
+    assert stream.get_file_filters_as_strings() == ["FlateDecode"]
 
 
 # ---------- get_file_filters_as_strings ----------

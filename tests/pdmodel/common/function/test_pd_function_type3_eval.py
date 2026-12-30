@@ -265,7 +265,7 @@ def test_eval_without_functions_raises() -> None:
         fn.eval([0.5])
 
 
-def test_eval_without_domain_raises() -> None:
+def test_eval_without_domain_uses_zero_to_zero() -> None:
     fn = _stitch(
         functions=[_type2([0.0], [1.0], 1.0)],
         domain=[0.0, 1.0],
@@ -274,8 +274,7 @@ def test_eval_without_domain_raises() -> None:
     )
     # Wipe /Domain post-construction to trigger the missing-domain branch.
     fn.get_cos_object().remove_item("Domain")
-    with pytest.raises(ValueError):
-        fn.eval([0.5])
+    assert fn.eval([0.5]) == [0.0]
 
 
 def test_eval_with_empty_input_raises() -> None:

@@ -101,7 +101,11 @@ def test_hello_subset_round_trips_via_truetypefont(
 # ---------- write_to_stream parity ---------------------------------------
 
 
-def test_write_to_stream_matches_to_bytes(liberation_sans: TrueTypeFont) -> None:
+def test_write_to_stream_matches_to_bytes(
+    liberation_sans: TrueTypeFont, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Both builds stamp the current second into the head table.
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "0")
     sub_a = TTFSubsetter(liberation_sans)
     sub_a.add_all(ord(c) for c in "abc")
     direct = sub_a.to_bytes()

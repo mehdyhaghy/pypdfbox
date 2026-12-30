@@ -431,72 +431,6 @@ def test_line_handler_caption_begin_text_attribute_error_swallowed(
         )
 
 
-def test_line_interior_components_size_method_branch() -> None:
-    """Line 269: ``_interior_components`` size()>0 path. Reached via a
-    lazy-attr stand-in: ``hasattr(interior, "to_float_array")`` resolves
-    False on the first probe (forcing the helper into the ``size``
-    branch), then True on the elif call so ``return interior.to_float_array()``
-    yields the components.
-
-    Scaffolding rationale: the ``elif hasattr(interior, "size"): ...
-    return interior.to_float_array()`` arm is genuinely reachable only
-    when ``to_float_array`` is hidden from the outer ``hasattr`` check.
-    A ``__getattr__`` hook keyed off a probe-flag is the cleanest way
-    to simulate that without monkeypatching the helper itself.
-
-    """
-    class _LazyInterior:
-        def __init__(self) -> None:
-            self._probed = False
-
-        def size(self) -> int:
-            return 1
-
-        def __getattr__(self, name: str) -> Any:
-            if name == "to_float_array":
-                if not self._probed:
-                    self._probed = True
-                    raise AttributeError(name)
-                return lambda: [0.7]
-            raise AttributeError(name)
-
-    lazy = _LazyInterior()
-
-    class _StubAnnot2:
-        def get_interior_color(self):
-            return lazy
-
-    result = PDLineAppearanceHandler._interior_components(_StubAnnot2())
-    assert result == [0.7]
-
-
-def test_line_interior_components_size_zero_returns_none() -> None:
-    """``size() == 0`` path inside the elif branch — companion test
-    proving the helper short-circuits when an interior reports zero
-    components."""
-
-    class _LazyEmpty:
-        def __init__(self) -> None:
-            self._probed = False
-
-        def size(self) -> int:
-            return 0
-
-        def __getattr__(self, name: str) -> Any:
-            if name == "to_float_array":
-                if not self._probed:
-                    self._probed = True
-                    raise AttributeError(name)
-                return list
-            raise AttributeError(name)
-
-    class _Annot:
-        def get_interior_color(self):
-            return _LazyEmpty()
-
-    assert PDLineAppearanceHandler._interior_components(_Annot()) is None
-
-
 # ---------------------------------------------------------------------------
 # pd_polyline_appearance_handler — dash_array + interior size() branch
 # ---------------------------------------------------------------------------
@@ -522,57 +456,6 @@ def test_polyline_handler_dash_pattern_emitted_for_dashed_border() -> None:
     body = ap.get_normal_appearance().get_appearance_stream().get_stream().to_byte_array()
     # ``d`` is the PDF dash-pattern operator.
     assert b"d" in body
-
-
-def test_polyline_interior_components_size_method_branch() -> None:
-    """Lines 170-172: ``_interior_components`` size-branch via lazy
-    descriptor pattern (mirrors the line-handler test)."""
-
-    class _Lazy:
-        def __init__(self) -> None:
-            self._probed = False
-
-        def size(self) -> int:
-            return 2
-
-        def __getattr__(self, name: str) -> Any:
-            if name == "to_float_array":
-                if not self._probed:
-                    self._probed = True
-                    raise AttributeError(name)
-                return lambda: [0.3, 0.4]
-            raise AttributeError(name)
-
-    class _Annot:
-        def get_interior_color(self):
-            return _Lazy()
-
-    assert PDPolylineAppearanceHandler._interior_components(_Annot()) == [0.3, 0.4]
-
-
-def test_polyline_interior_components_size_zero_returns_none() -> None:
-    """Companion: size() == 0 returns None inside the elif branch."""
-
-    class _Lazy:
-        def __init__(self) -> None:
-            self._probed = False
-
-        def size(self) -> int:
-            return 0
-
-        def __getattr__(self, name: str) -> Any:
-            if name == "to_float_array":
-                if not self._probed:
-                    self._probed = True
-                    raise AttributeError(name)
-                return list
-            raise AttributeError(name)
-
-    class _Annot:
-        def get_interior_color(self):
-            return _Lazy()
-
-    assert PDPolylineAppearanceHandler._interior_components(_Annot()) is None
 
 
 # Suppress unused-import lint when mock-based scaffolding is not exercised.

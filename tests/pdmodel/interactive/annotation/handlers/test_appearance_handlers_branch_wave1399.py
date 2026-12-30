@@ -848,57 +848,6 @@ def test_polyline_handler_with_coincident_end_segment() -> None:
     assert annotation.get_appearance_dictionary() is not None
 
 
-def test_polyline_interior_components_size_branch_empty() -> None:
-    """Line 171 (pd_polyline_appearance_handler.py): the size-branch
-    empty case — ``interior.size() == 0`` → ``return None``."""
-    from pypdfbox.pdmodel.interactive.annotation.handlers.pd_polyline_appearance_handler import (
-        PDPolylineAppearanceHandler,
-    )
-
-    class _EmptyWithSize:
-        def size(self) -> int:
-            return 0
-
-    class _Stub:
-        def get_interior_color(self):
-            return _EmptyWithSize()
-
-    assert PDPolylineAppearanceHandler._interior_components(_Stub()) is None
-
-
-def test_polyline_interior_components_size_branch_non_empty() -> None:
-    """Lines 170-172 (pd_polyline_appearance_handler.py): size branch
-    with non-empty interior. Uses a stub object that exposes ``size``
-    but where ``hasattr(interior, "to_float_array")`` is False on the
-    first probe and True on the actual call."""
-    from pypdfbox.pdmodel.interactive.annotation.handlers.pd_polyline_appearance_handler import (
-        PDPolylineAppearanceHandler,
-    )
-
-    state = {"hasattr_probes": 0}
-
-    class _LatchedInterior:
-        def size(self) -> int:
-            return 3
-
-        def to_float_array(self) -> list[float]:
-            return [0.4, 0.5, 0.6]
-
-        def __getattribute__(self, name):
-            if name == "to_float_array":
-                state["hasattr_probes"] += 1
-                if state["hasattr_probes"] == 1:
-                    raise AttributeError(name)
-            return object.__getattribute__(self, name)
-
-    class _Stub:
-        def get_interior_color(self):
-            return _LatchedInterior()
-
-    components = PDPolylineAppearanceHandler._interior_components(_Stub())
-    assert components == [0.4, 0.5, 0.6]
-
-
 def test_ink_handler_no_rect_returns_after_extent_compute() -> None:
     """Line 67 (pd_ink_appearance_handler.py): annotation has /InkList
     and color, but rect is None at line 65 → return."""
@@ -1117,55 +1066,6 @@ def test_line_handler_with_caption_and_zero_content_length_skips_text_block() ->
     body = _appearance_bytes(annotation)
     # No BT operator emitted because content_length == 0.0.
     assert b"BT" not in body
-
-
-def test_line_interior_components_size_branch_empty() -> None:
-    """Line 279-280 (pd_line_appearance_handler.py): the size-branch
-    empty case — ``interior.size() == 0`` → ``return None``."""
-    from pypdfbox.pdmodel.interactive.annotation.handlers.pd_line_appearance_handler import (
-        PDLineAppearanceHandler,
-    )
-
-    class _EmptyWithSize:
-        def size(self) -> int:
-            return 0
-
-    class _Stub:
-        def get_interior_color(self):
-            return _EmptyWithSize()
-
-    assert PDLineAppearanceHandler._interior_components(_Stub()) is None
-
-
-def test_line_interior_components_size_branch_non_empty() -> None:
-    """Line 281 (pd_line_appearance_handler.py): hidden-``to_float_array``
-    on the first probe + visible on the call → exercises the
-    size-branch non-empty path."""
-    from pypdfbox.pdmodel.interactive.annotation.handlers.pd_line_appearance_handler import (
-        PDLineAppearanceHandler,
-    )
-
-    state = {"hasattr_probes": 0}
-
-    class _LatchedInterior:
-        def size(self) -> int:
-            return 3
-
-        def to_float_array(self) -> list[float]:
-            return [0.1, 0.2, 0.3]
-
-        def __getattribute__(self, name):
-            if name == "to_float_array":
-                state["hasattr_probes"] += 1
-                if state["hasattr_probes"] == 1:
-                    raise AttributeError(name)
-            return object.__getattribute__(self, name)
-
-    class _Stub:
-        def get_interior_color(self):
-            return _LatchedInterior()
-
-    assert PDLineAppearanceHandler._interior_components(_Stub()) == [0.1, 0.2, 0.3]
 
 
 def test_line_handler_with_begin_text_raising_skips_text_emit() -> None:

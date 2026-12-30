@@ -466,7 +466,7 @@ class PDStream:
         sourced from the external file referenced by ``/F``. Same shape
         rules as ``/Filter``. Empty when absent. Mirrors upstream
         ``getFileFilters()`` shape rules: single ``COSName`` →
-        one-element list, ``COSArray`` → its entries, anything else
+        one-element list, ``COSArray`` → its names (PDFBOX-6321), anything else
         (absent, or a non-name / non-array value) → empty list. (Upstream
         returns ``List<String>`` and we deliberately keep ``list[COSName]``
         here for symmetry with :meth:`get_filters`; use
@@ -475,7 +475,8 @@ class PDStream:
         if isinstance(f, COSName):
             return [f]
         if isinstance(f, COSArray):
-            return f.to_list()  # type: ignore[return-value]
+            entries = (f.get_object(i) for i in range(f.size()))
+            return [entry for entry in entries if isinstance(entry, COSName)]
         return []
 
     def get_file_filters_as_strings(self) -> list[str]:

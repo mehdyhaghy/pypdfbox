@@ -80,15 +80,10 @@ class PDRange:
     # ---------- min ----------
 
     def get_min(self) -> float:
-        """The lower bound (entry ``2 * starting_index``)."""
+        """The lower bound (entry ``2 * starting_index``), 0 if it is
+        not a number."""
         entry = self._array.get_object(self._starting_index * 2)
-        if not isinstance(entry, COSNumber):
-            raise TypeError(
-                f"PDRange.get_min: expected COSNumber at index "
-                f"{self._starting_index * 2}, got "
-                f"{type(entry).__name__}"
-            )
-        return entry.float_value()
+        return entry.float_value() if isinstance(entry, COSNumber) else 0.0
 
     def set_min(self, minimum: float) -> None:
         """Replace the lower bound."""
@@ -97,15 +92,10 @@ class PDRange:
     # ---------- max ----------
 
     def get_max(self) -> float:
-        """The upper bound (entry ``2 * starting_index + 1``)."""
+        """The upper bound (entry ``2 * starting_index + 1``), 0 if it is
+        not a number."""
         entry = self._array.get_object(self._starting_index * 2 + 1)
-        if not isinstance(entry, COSNumber):
-            raise TypeError(
-                f"PDRange.get_max: expected COSNumber at index "
-                f"{self._starting_index * 2 + 1}, got "
-                f"{type(entry).__name__}"
-            )
-        return entry.float_value()
+        return entry.float_value() if isinstance(entry, COSNumber) else 0.0
 
     def set_max(self, maximum: float) -> None:
         """Replace the upper bound."""

@@ -74,19 +74,17 @@ def test_get_decode_for_parameter_returns_none_when_array_too_short(cls):
 
 
 @pytest.mark.parametrize("cls", _MESH_TYPES)
-def test_get_decode_for_parameter_returns_none_when_pair_is_non_numeric(cls):
+def test_get_decode_for_parameter_reads_non_numeric_as_zero(cls):
     shading = cls()
     # Build a /Decode array where the y-range pair contains a non-numeric
-    # entry. Upstream's ``PDRange`` ctor would throw; we mirror by returning
-    # None per the project's defensive-parsing convention.
+    # entry, which upstream's PDRange reads as 0.
     arr = COSArray()
     arr.add(COSFloat(0.0))
     arr.add(COSFloat(1.0))
     arr.add(COSName.get_pdf_name("Bogus"))  # non-numeric
     arr.add(COSFloat(2.0))
     shading.set_decode(arr)
-    assert shading.get_decode_for_parameter(1) is None
-    # But the x range (entirely numeric) still resolves.
+    assert shading.get_decode_for_parameter(1) == (0.0, 2.0)
     assert shading.get_decode_for_parameter(0) == (0.0, 1.0)
 
 

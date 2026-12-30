@@ -91,9 +91,9 @@ def test_default_order_is_one() -> None:
     assert fn.get_order() == 1
 
 
-def test_default_size_encode_decode_are_none_when_absent() -> None:
+def test_default_size_encode_decode_when_absent() -> None:
     fn = PDFunctionType0()
-    assert fn.get_size() is None
+    assert fn.get_size().size() == 0
     assert fn.get_encode() is None
     assert fn.get_decode() is None
     # /BitsPerSample falls back to -1 when absent — upstream parity:
@@ -122,7 +122,7 @@ def test_set_size_none_removes_entry() -> None:
     arr.add(COSFloat(2.0))
     fn.set_size(arr)
     fn.set_size(None)
-    assert fn.get_size() is None
+    assert fn.get_size().size() == 0
 
 
 def test_set_bits_per_sample_round_trips() -> None:
@@ -217,9 +217,11 @@ def test_get_encode_values_defaults_to_size_minus_one_per_dim() -> None:
     assert encode.to_float_array() == [0.0, 3.0, 0.0, 7.0]
 
 
-def test_get_encode_values_returns_none_when_size_absent() -> None:
+def test_get_encode_values_is_empty_when_size_absent() -> None:
     fn = PDFunctionType0()
-    assert fn.get_encode_values() is None
+    encode = fn.get_encode_values()
+    assert encode is not None
+    assert encode.size() == 0
 
 
 def test_get_decode_values_returns_explicit_array() -> None:

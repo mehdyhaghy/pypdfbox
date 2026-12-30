@@ -139,8 +139,8 @@ def test_decode_sample_grid_rejects_out_of_range_bits_and_invalid_size() -> None
     with pytest.raises(ValueError, match="BitsPerSample"):
         bad_bits.decode_sample_grid()
 
-    bad_size = _stream_function(size=[0])
-    with pytest.raises(ValueError, match="/Size missing or invalid"):
+    bad_size = _stream_function(size=[])
+    with pytest.raises(ValueError, match="/Size is missing or shorter"):
         bad_size.decode_sample_grid()
 
 

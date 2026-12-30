@@ -268,12 +268,6 @@ class PDSoftMask:
             base = self.get_transfer_function()
             if base is None:
                 return None
-            if (
-                isinstance(base, COSDictionary)
-                and not isinstance(base, COSStream)
-                and base.get_int(COSName.get_pdf_name("FunctionType"), -1) == 4
-            ):
-                raise TypeError("PDFunctionType4 requires a COSStream")
             self._typed_transfer_function = PDFunction.create(base)
         return self._typed_transfer_function
 

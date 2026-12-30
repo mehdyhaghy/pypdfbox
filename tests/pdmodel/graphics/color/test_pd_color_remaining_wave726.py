@@ -126,8 +126,13 @@ def test_wave726_lab_invalid_slot_flags_and_fallback_decode() -> None:
         100.0,
     ]
 
-    with pytest.raises(TypeError, match="Lab array index 1"):
-        PDLab(_cie_array("Lab", COSName.get_pdf_name("Bad"))).get_range()
+    # A missing or wrong dictionary is replaced by an empty one.
+    for array in (
+        _cie_array("Lab", COSName.get_pdf_name("Bad")),
+        COSArray([COSName.get_pdf_name("Lab")]),
+    ):
+        assert PDLab(array).get_range() == [-100.0, 100.0, -100.0, 100.0]
+        assert isinstance(array.get_object(1), COSDictionary)
 
 
 def test_wave726_device_n_rejects_color_spaces_without_cos_form() -> None:

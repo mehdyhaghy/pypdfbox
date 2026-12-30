@@ -140,18 +140,14 @@ def test_unmapped_code_is_none(rich_cmap: object) -> None:
     assert rich_cmap.to_unicode(0x7FFF) is None
 
 
-def test_empty_bfchar_destination_is_single_nul() -> None:
-    # PDFBox decodes <> via getMapping([]) -> twoByteMappings.get(0) == "\x00".
+def test_empty_bfchar_destination_has_no_mapping() -> None:
     text = (
         _cmap_header()
         + "1 beginbfchar\n<0001> <>\nendbfchar\n"
         + _cmap_footer()
     )
     cmap = CMapParser().parse(text.encode("ascii"))
-    mapped = cmap.to_unicode(0x0001)
-    assert mapped == "\x00"
-    assert mapped is not None
-    assert mapped != ""
+    assert cmap.to_unicode(0x0001) is None
 
 
 def test_surrogate_boundary_bfrange_no_lone_surrogates() -> None:

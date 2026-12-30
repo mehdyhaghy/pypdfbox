@@ -649,56 +649,6 @@ def test_line_handler_caption_show_text_swallowed_when_font_raises() -> None:
     assert annotation.get_appearance_dictionary() is not None
 
 
-def test_line_handler_interior_components_helper_with_size_only_object() -> None:
-    class _ColorWithSizeNoToFloat:
-        def __init__(self, components: list[float]) -> None:
-            self._components = components
-
-        def size(self) -> int:
-            return len(self._components)
-
-        def to_float_array(self) -> list[float]:
-            return list(self._components)
-
-    class _Annot:
-        def __init__(self, color) -> None:
-            self._color = color
-
-        def get_interior_color(self):
-            return self._color
-
-    # Non-empty -> returns the array
-    nonempty = _ColorWithSizeNoToFloat([0.1, 0.2])
-    # Drop the to_float_array test branch by simulating a non-hashing attribute
-    # check; we want the size() branch, not the hasattr to_float_array branch.
-    # The simplest is to remove to_float_array via delattr after construction.
-    del _ColorWithSizeNoToFloat.to_float_array
-
-    # Need to re-build because we just removed the class attribute.
-    class _ColorSizeOnly:
-        def __init__(self, components: list[float]) -> None:
-            self._components = components
-
-        def size(self) -> int:
-            return len(self._components)
-
-    # Empty -> returns None via the size==0 branch.
-    empty = _ColorSizeOnly([])
-    assert PDLineAppearanceHandler._interior_components(_Annot(empty)) is None
-
-    # to_float_array bound method patched on the bare object.
-    nonempty2 = _ColorSizeOnly([0.4, 0.5, 0.6])
-    nonempty2.to_float_array = lambda: [0.4, 0.5, 0.6]  # type: ignore[attr-defined]
-    assert PDLineAppearanceHandler._interior_components(_Annot(nonempty2)) == [
-        0.4,
-        0.5,
-        0.6,
-    ]
-
-    # Confirm the unused nonempty/_ColorWithSizeNoToFloat reference doesn't trip linting.
-    assert nonempty._components == [0.1, 0.2]
-
-
 def test_line_handler_interior_components_helper_with_sequence_object() -> None:
     class _ColorAsSeq:
         def __init__(self, components):

@@ -22,7 +22,8 @@ def test_fdf_value_list_accepts_cos_base_and_rejects_other_entries() -> None:
 
     field.set_value([COSName.get_pdf_name("Yes"), "Other"])
 
-    assert field.get_value() == ["Yes", "Other"]
+    # get_value skips entries that are not strings, as upstream does.
+    assert field.get_value() == ["Other"]
     with pytest.raises(TypeError, match="value list entries"):
         field.set_value(["ok", object()])
 

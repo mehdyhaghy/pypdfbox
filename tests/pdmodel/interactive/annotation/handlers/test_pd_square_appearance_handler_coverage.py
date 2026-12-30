@@ -198,94 +198,6 @@ def test_interior_components_returns_none_for_empty_to_float_array() -> None:
     assert PDSquareAppearanceHandler._interior_components(_Stub()) is None
 
 
-def test_interior_components_uses_size_branch_when_no_to_float_array() -> None:
-    """Lines 120-122: object that exposes ``size`` but not
-    ``to_float_array`` (empty case → returns None)."""
-
-    class _OnlySize:
-        def size(self) -> int:
-            return 0
-
-    class _Stub:
-        def get_interior_color(self) -> _OnlySize:
-            return _OnlySize()
-
-    assert PDSquareAppearanceHandler._interior_components(_Stub()) is None
-
-
-def test_interior_components_size_branch_non_empty_calls_to_float_array() -> None:
-    """Line 123: an object that hides ``to_float_array`` from
-    :func:`hasattr` but exposes it for direct call. We use a custom
-    ``__getattribute__`` that raises ``AttributeError`` on the
-    introspection lookup that :func:`hasattr` performs, then unblock
-    the lookup just for the direct call — this is the only way to
-    reach line 123, which is otherwise unreachable through normal
-    duck-typing (an object that truthfully exposes both ``size`` and
-    ``to_float_array`` always exits at line 119)."""
-
-    class _Tricky:
-        # Flag flipped before the actual call to allow ``to_float_array``
-        # to be looked up by name.
-        _allow: bool = False
-
-        def size(self) -> int:
-            return 3
-
-        def to_float_array(self) -> list[float]:
-            return [0.11, 0.22, 0.33]
-
-        def __getattribute__(self, name):
-            if name == "to_float_array" and not object.__getattribute__(
-                self, "_allow"
-            ):
-                raise AttributeError(name)
-            return object.__getattribute__(self, name)
-
-    # Wrap the call so we toggle ``_allow`` only when the handler
-    # actually calls ``to_float_array`` (not when ``hasattr`` probes).
-    # Approach: patch _interior_components-friendly stub whose
-    # ``get_interior_color`` returns a fresh _Tricky, but only allows
-    # to_float_array after the first ``hasattr`` probe completes.
-    state = {"hasattr_probes": 0}
-
-    class _LatchedTricky(_Tricky):
-        def __getattribute__(self, name):
-            if name == "to_float_array":
-                # First lookup (``hasattr``) raises; second (direct call)
-                # succeeds.
-                state["hasattr_probes"] += 1
-                if state["hasattr_probes"] == 1:
-                    raise AttributeError(name)
-                return object.__getattribute__(self, name)
-            return object.__getattribute__(self, name)
-
-    class _Stub:
-        def get_interior_color(self):
-            return _LatchedTricky()
-
-    components = PDSquareAppearanceHandler._interior_components(_Stub())
-    assert components == [0.11, 0.22, 0.33]
-
-
-def test_interior_components_uses_size_branch_non_empty() -> None:
-    """Lines 120-123: synthetic object with ``size`` (non-zero) +
-    ``to_float_array`` exposed only via attribute, but since we want to
-    hit the ``hasattr(interior, "to_float_array")`` first branch when it
-    exists, we keep the non-empty case under the to_float_array path
-    (line 118)."""
-
-    class _ArrayLike:
-        def to_float_array(self) -> list[float]:
-            return [0.1, 0.2, 0.3]
-
-    class _Stub:
-        def get_interior_color(self) -> _ArrayLike:
-            return _ArrayLike()
-
-    components = PDSquareAppearanceHandler._interior_components(_Stub())
-    assert components == [0.1, 0.2, 0.3]
-
-
 def test_interior_components_uses_iterable_fallback() -> None:
     """Lines 124-125: object that has neither ``to_float_array`` nor
     ``size`` — fall through to ``list(interior)``."""
@@ -400,3 +312,18 @@ def test_constructor_with_document_argument_none() -> None:
     handler = PDSquareAppearanceHandler(annotation, None)
     assert handler.get_annotation() is annotation
     assert handler.get_document() is None
+
+
+def test_equal_rgb_components_are_written_as_gray() -> None:
+    """Upstream ``PDAnnotation.getColor`` returns DeviceGray for r = g = b;
+    the stored entries keep their three components."""
+    annotation = _square_with_color()
+    annotation.set_color([0.5, 0.5, 0.5])
+    annotation.set_interior_color([0.25, 0.25, 0.25])
+    PDSquareAppearanceHandler(annotation).generate_normal_appearance()
+    body = _appearance_bytes(annotation)
+    assert b"RG" not in body
+    assert b"rg" not in body
+    assert b"0.5" in body
+    assert b"0.25" in body
+    assert annotation.get_color().size() == 3

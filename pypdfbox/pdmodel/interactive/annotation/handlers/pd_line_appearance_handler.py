@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from .annotation_border import AnnotationBorder
 from .pd_abstract_appearance_handler import PDAbstractAppearanceHandler
@@ -253,22 +253,6 @@ class PDLineAppearanceHandler(PDAbstractAppearanceHandler):
     def generate_down_appearance(self) -> None:
         # No down appearance generated (PDLineAppearanceHandler.java:337).
         return None
-
-    @staticmethod
-    def _interior_components(annotation: Any) -> list[float] | None:
-        interior = getattr(annotation, "get_interior_color", lambda: None)()
-        if interior is None:
-            return None
-        if hasattr(interior, "to_float_array"):
-            arr = interior.to_float_array()
-            return arr if arr else None
-        if hasattr(interior, "size"):
-            if interior.size() == 0:
-                return None
-            floats: list[float] = interior.to_float_array()
-            return floats
-        seq = list(interior)
-        return seq if seq else None
 
 
 __all__ = ["PDLineAppearanceHandler"]
