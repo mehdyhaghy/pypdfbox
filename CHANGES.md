@@ -165,7 +165,7 @@ porting history before 1.0.0 is in git history.
 - **Breaking, upstream parity:** `DomXmpParser` raises `XmpParsingException` (`NoValueType` / `RequiredProperty`) on invalid PDF/A extension declarations in lenient mode too, and strict mode raises `RequiredProperty` on a schema without a `pdfaSchema:property` Seq (such as one written by `PDFAExtensionSchema.add_extension_schema`); 2.x warns with a `DeprecationWarning`.
 - **Breaking, upstream parity:** `PDEncryption.get_perms()` returns the raw `/Perms` bytes; 2.x pads or truncates them to 16. As upstream, `/UE` and `/OE` are still read as 32 bytes (`get_user_encryption_key()` / `get_owner_encryption_key()`), while `compute_encrypted_key_rev56()` given a partial block raises.
 
-### 2.8.0 (unreleased)
+### 2.8.0 (2026-12-30)
 
 - **Encryption defaults to AES-256** when no key length is set, for password and certificate policies (PDFBOX-6397). It was 40-bit RC4, which is not secure. Readers without AES-256 support (before Acrobat X) can't open such files; call `set_encryption_key_length(128)` for them. Explicit key lengths behave as before.
 - Encryption: passwords given as `str` are encoded for the encryption revision, and `/Perms` is checked against `/P`; on a mismatch only the permissions in both apply (PDFBOX-6394, 6442, 5660). `PDDocument.protect` installs the security handler.
