@@ -1070,17 +1070,6 @@ class PDFMergerUtility:
                     obj_mapping,
                     visited_x_objects,
                 )
-                # Mirror upstream appendDocument's struct-tree branch, which
-                # finishes the per-page annotation handling with
-                # ``newPage.setAnnotations(annotations)`` (after the geometry
-                # setters above). That write-back MATERIALISES an /Annots key
-                # appended at the end of the page dict — even when the source
-                # page had none and the resolved list is empty — so a merged
-                # struct-tree page always carries a trailing /Annots array.
-                # Re-feeding the page's own resolved annotations keeps the
-                # array contents (and order) identical to the clone while
-                # pinning the key position to match PDFBox byte-for-byte.
-                new_page.set_annotations(new_page.get_annotations())
 
             dest_pages.add(new_page)
 

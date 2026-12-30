@@ -191,3 +191,13 @@ def test_transfer_function_typed_function_dict() -> None:
     fn.set_item("N", COSInteger.get(1))
     sm.set_transfer_function(fn)
     assert isinstance(sm.get_transfer_function_typed(), PDFunctionType2)
+
+
+def test_type4_transfer_function_without_stream_resolves() -> None:
+    function = COSDictionary()
+    function.set_int("FunctionType", 4)
+    dictionary = COSDictionary()
+    dictionary.set_item("TR", function)
+    resolved = PDSoftMask(dictionary).get_transfer_function_typed()
+    assert resolved is not None
+    assert resolved.get_function_type() == 4

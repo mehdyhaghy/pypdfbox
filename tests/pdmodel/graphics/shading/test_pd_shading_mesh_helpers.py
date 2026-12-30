@@ -118,7 +118,7 @@ def test_decode_for_parameter_with_integer_entries(cls: MeshShadingClass) -> Non
 
 
 @pytest.mark.parametrize("cls", MESH_TYPES)
-def test_decode_for_parameter_rejects_boolean_entries(
+def test_decode_for_parameter_reads_boolean_entries_as_zero(
     cls: MeshShadingClass,
 ) -> None:
     """Booleans have a Python ``value`` attribute but are not COS numbers."""
@@ -130,8 +130,8 @@ def test_decode_for_parameter_rejects_boolean_entries(
     arr.add(COSBoolean.TRUE)
     shading.get_cos_object().set_item("Decode", arr)
 
-    assert shading.get_decode_for_parameter(0) is None
-    assert shading.get_decode_for_parameter(1) is None
+    assert shading.get_decode_for_parameter(0) == (0.0, 0.0)
+    assert shading.get_decode_for_parameter(1) == (0.0, 0.0)
 
 
 # ---------- get_number_of_color_components ----------

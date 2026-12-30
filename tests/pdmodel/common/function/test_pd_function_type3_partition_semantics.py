@@ -280,16 +280,14 @@ def test_empty_functions_raises() -> None:
 # ---------- Missing /Domain raises ----------
 
 
-def test_missing_domain_raises() -> None:
-    """Type 3 requires /Domain to know the partition extents."""
+def test_missing_domain_is_zero_to_zero() -> None:
     parent = COSDictionary()
     parent.set_int("FunctionType", 3)
     parent.set_item("Functions", COSArray([_type2(c0=[0.0], c1=[1.0], n=1.0)]))
     parent.set_item("Bounds", COSArray())
     parent.set_item("Encode", COSArray([COSFloat(0.0), COSFloat(1.0)]))
     fn = PDFunctionType3(parent)
-    with pytest.raises(ValueError, match="Domain"):
-        fn.eval([0.5])
+    assert fn.eval([0.5]) == [0.0]
 
 
 # ---------- /Range clipping at top level ----------

@@ -57,7 +57,7 @@ def test_accessors_ignore_malformed_array_entries_and_keep_numeric_defaults() ->
 
     fn = PDFunctionType0(raw)
 
-    assert fn.get_size() is None
+    assert fn.get_size().size() == 0
     assert fn.get_encode() is None
     assert fn.get_decode() is None
     # Upstream parity: absent /BitsPerSample yields -1 (single-arg getInt
@@ -166,32 +166,35 @@ def test_bits_per_sample_setter_reloads_mutated_stream_bytes() -> None:
     assert fn.get_samples() == [[0x30], [0x40]]
 
 
-@pytest.mark.parametrize(
-    ("size", "match"),
-    [
-        ([2], "/Size missing or invalid"),
-        ([0, 2], "/Size missing or invalid"),
-    ],
-)
-def test_malformed_size_shape_raises_for_samples_and_eval(
-    size: list[int],
-    match: str,
-) -> None:
+def test_short_size_raises_for_samples_and_eval() -> None:
     fn = _build_type0(
         domain=[0.0, 1.0, 0.0, 1.0],
         range_=[0.0, 1.0],
-        size=size,
+        size=[2],
         bits=8,
         samples=[0, 255, 255, 0],
     )
 
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match="/Size is missing or shorter"):
         fn.get_samples()
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match="/Size is missing or shorter"):
         fn.eval([0.5, 0.5])
 
 
-def test_non_numeric_size_entry_is_treated_as_invalid_shape() -> None:
+def test_empty_grid_dimension_evaluates_as_zero_samples() -> None:
+    fn = _build_type0(
+        domain=[0.0, 1.0, 0.0, 1.0],
+        range_=[0.0, 1.0],
+        size=[0, 2],
+        bits=8,
+        samples=[255, 255, 255, 255],
+    )
+
+    assert fn.get_samples() == []
+    assert fn.eval([0.5, 0.5]) == [0.0]
+
+
+def test_non_numeric_size_entry_is_zero() -> None:
     raw = COSStream()
     raw.set_int("FunctionType", 0)
     raw.set_item("Domain", _float_array([0.0, 1.0]))
@@ -201,8 +204,8 @@ def test_non_numeric_size_entry_is_treated_as_invalid_shape() -> None:
     raw.set_data(b"\x00\xff")
     fn = PDFunctionType0(raw)
 
-    with pytest.raises(ValueError, match="/Size missing or invalid"):
-        fn.get_samples()
+    assert fn.get_samples() == []
+    assert fn.eval([0.5]) == [0.0]
 
 
 def test_eval_function_for_type0_is_implemented_not_deferred() -> None:

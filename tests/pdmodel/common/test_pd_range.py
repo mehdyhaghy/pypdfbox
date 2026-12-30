@@ -95,18 +95,16 @@ def test_get_min_max_accept_cos_integer() -> None:
     assert rng.get_max() == 255.0
 
 
-def test_get_min_raises_for_non_number_entry() -> None:
+def test_get_min_is_zero_for_non_number_entry() -> None:
     array = COSArray([COSString(b"oops"), COSFloat(1.0)])
     rng = PDRange(array)
-    with pytest.raises(TypeError, match="get_min"):
-        rng.get_min()
+    assert rng.get_min() == 0.0
 
 
-def test_get_max_raises_for_non_number_entry() -> None:
+def test_get_max_is_zero_for_non_number_entry() -> None:
     array = COSArray([COSFloat(0.0), COSString(b"oops")])
     rng = PDRange(array)
-    with pytest.raises(TypeError, match="get_max"):
-        rng.get_max()
+    assert rng.get_max() == 0.0
 
 
 def test_starting_index_offsets_array_writes() -> None:

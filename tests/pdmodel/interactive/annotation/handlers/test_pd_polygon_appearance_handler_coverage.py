@@ -255,18 +255,6 @@ def test_interior_components_returns_none_for_empty_to_float_array() -> None:
     assert PDPolygonAppearanceHandler._interior_components(_Stub()) is None
 
 
-def test_interior_components_size_branch_empty_returns_none() -> None:
-    class _OnlySize:
-        def size(self) -> int:
-            return 0
-
-    class _Stub:
-        def get_interior_color(self) -> _OnlySize:
-            return _OnlySize()
-
-    assert PDPolygonAppearanceHandler._interior_components(_Stub()) is None
-
-
 def test_interior_components_iterable_fallback() -> None:
     class _Iterable:
         def __iter__(self):
@@ -293,38 +281,6 @@ def test_interior_components_iterable_empty_returns_none() -> None:
             return _EmptyIterable()
 
     assert PDPolygonAppearanceHandler._interior_components(_Stub()) is None
-
-
-def test_interior_components_size_branch_non_empty_calls_to_float_array() -> None:
-    """Lines 161-163: object exposes ``size`` (non-zero) but
-    :func:`hasattr` for ``to_float_array`` returns False on probe — then
-    direct call succeeds. Mirrors the equivalent square-handler test."""
-
-    state = {"hasattr_probes": 0}
-
-    class _LatchedTricky:
-        def size(self) -> int:
-            return 3
-
-        def to_float_array(self) -> list[float]:
-            return [0.11, 0.22, 0.33]
-
-        def __getattribute__(self, name):
-            if name == "to_float_array":
-                state["hasattr_probes"] += 1
-                if state["hasattr_probes"] == 1:
-                    raise AttributeError(name)
-            return object.__getattribute__(self, name)
-
-    class _Stub:
-        def get_interior_color(self):
-            return _LatchedTricky()
-
-    assert PDPolygonAppearanceHandler._interior_components(_Stub()) == [
-        0.11,
-        0.22,
-        0.33,
-    ]
 
 
 # ----------------------------------------------------------------------

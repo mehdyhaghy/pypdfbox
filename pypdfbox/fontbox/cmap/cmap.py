@@ -96,9 +96,9 @@ class CMap:
         self._codespace_ranges: list[CodespaceRange] = []
 
         # Unicode mappings, partitioned by input byte length (1 / 2 / 3-4).
-        self._char_to_unicode_one_byte: dict[int, str] = {}
-        self._char_to_unicode_two_bytes: dict[int, str] = {}
-        self._char_to_unicode_more_bytes: dict[int, str] = {}
+        self._char_to_unicode_one_byte: dict[int, str | None] = {}
+        self._char_to_unicode_two_bytes: dict[int, str | None] = {}
+        self._char_to_unicode_more_bytes: dict[int, str | None] = {}
 
         # CID mappings: dict-of-dicts keyed by input byte length.
         self._code_to_cid: dict[int, dict[int, int]] = {}
@@ -598,20 +598,24 @@ class CMap:
         self.add_base_font_character(_bytes_for_code(code, length), unicode_str)
 
     def add_base_font_character(
-        self, code_bytes: bytes | bytearray | memoryview, unicode_str: str
+        self, code_bytes: bytes | bytearray | memoryview, unicode_str: str | None
     ) -> None:
-        """Equivalent to upstream ``addCharMapping(byte[], String)``."""
+        """Equivalent to upstream ``addCharMapping(byte[], String)``.
+        ``None`` records a code without a Unicode value."""
         codes = bytes(code_bytes)
         n = len(codes)
         if n == 1:
             self._char_to_unicode_one_byte[_to_int(codes)] = unicode_str
-            self._unicode_to_byte_codes[unicode_str] = codes
+            if unicode_str is not None:
+                self._unicode_to_byte_codes[unicode_str] = codes
         elif n == 2:
             self._char_to_unicode_two_bytes[_to_int(codes)] = unicode_str
-            self._unicode_to_byte_codes[unicode_str] = codes
+            if unicode_str is not None:
+                self._unicode_to_byte_codes[unicode_str] = codes
         elif n in (3, 4):
             self._char_to_unicode_more_bytes[_to_int(codes)] = unicode_str
-            self._unicode_to_byte_codes[unicode_str] = codes
+            if unicode_str is not None:
+                self._unicode_to_byte_codes[unicode_str] = codes
         else:
             _log.warning("Mappings with more than 4 bytes aren't supported yet")
             return
@@ -619,7 +623,7 @@ class CMap:
             self._space_mapping = _to_int(codes)
 
     def add_char_mapping(
-        self, codes: bytes | bytearray | memoryview, unicode_str: str
+        self, codes: bytes | bytearray | memoryview, unicode_str: str | None
     ) -> None:
         """Direct port of upstream ``CMap.addCharMapping(byte[], String)``
         (CMap.java line 349). Adds a character-code-to-Unicode mapping
@@ -649,12 +653,15 @@ class CMap:
         self._char_to_unicode_two_bytes.update(other._char_to_unicode_two_bytes)
         self._char_to_unicode_more_bytes.update(other._char_to_unicode_more_bytes)
         for k, v in other._char_to_unicode_one_byte.items():
-            self._unicode_to_byte_codes[v] = bytes([k & 0xFF])
+            if v is not None:
+                self._unicode_to_byte_codes[v] = bytes([k & 0xFF])
         for k, v in other._char_to_unicode_two_bytes.items():
-            self._unicode_to_byte_codes[v] = bytes([(k >> 8) & 0xFF, k & 0xFF])
+            if v is not None:
+                self._unicode_to_byte_codes[v] = bytes([(k >> 8) & 0xFF, k & 0xFF])
         for k, v in other._char_to_unicode_more_bytes.items():
             length = 3 if k <= 0xFFFFFF else 4
-            self._unicode_to_byte_codes[v] = _bytes_for_code(k, length)
+            if v is not None:
+                self._unicode_to_byte_codes[v] = _bytes_for_code(k, length)
         # The parent is kept, not merged: it is asked only for codes this CMap
         # doesn't map itself, so this CMap's own mappings win and a usecmap
         # chain resolves nearest-first. See _find_cid().

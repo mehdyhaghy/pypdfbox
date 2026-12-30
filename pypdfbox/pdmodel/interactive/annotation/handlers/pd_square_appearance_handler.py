@@ -106,22 +106,5 @@ class PDSquareAppearanceHandler(PDAbstractAppearanceHandler):
                 return float(base.value)
         return 1.0
 
-    @staticmethod
-    def _interior_components(annotation: Any) -> list[float] | None:
-        interior = getattr(annotation, "get_interior_color", lambda: None)()
-        if interior is None:
-            return None
-        # Annotation may expose interior as COSArray, list, or tuple.
-        if hasattr(interior, "to_float_array"):
-            arr = interior.to_float_array()
-            return arr if arr else None
-        if hasattr(interior, "size"):
-            if interior.size() == 0:
-                return None
-            floats: list[float] = interior.to_float_array()
-            return floats
-        seq = list(interior)
-        return seq if seq else None
-
 
 __all__ = ["PDSquareAppearanceHandler"]

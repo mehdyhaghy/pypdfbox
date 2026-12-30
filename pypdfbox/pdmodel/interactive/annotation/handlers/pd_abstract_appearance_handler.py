@@ -1,5 +1,5 @@
 import math
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pypdfbox.cos import COSName, COSStream
 
@@ -625,7 +625,30 @@ class PDAbstractAppearanceHandler(PDAppearanceHandler):
         color = annotation.get_color()
         if color is None or color.size() == 0:
             return None
-        return color.to_float_array()
+        return PDAbstractAppearanceHandler._equal_rgb_to_gray(color.to_float_array())
+
+    @staticmethod
+    def _interior_components(annotation: Any) -> list[float] | None:
+        """Read ``/IC`` off the annotation as float components. Returns
+        ``None`` when it is absent or empty."""
+        interior = getattr(annotation, "get_interior_color", lambda: None)()
+        if interior is None:
+            return None
+        if hasattr(interior, "to_float_array"):
+            components = list(interior.to_float_array())
+        else:
+            components = list(interior)
+        if not components:
+            return None
+        return PDAbstractAppearanceHandler._equal_rgb_to_gray(components)
+
+    @staticmethod
+    def _equal_rgb_to_gray(components: list[float]) -> list[float]:
+        """Collapse an RGB color with three equal components to gray, as
+        upstream ``PDAnnotation.getColor(COSName)`` does."""
+        if len(components) == 3 and components[0] == components[1] == components[2]:
+            return components[:1]
+        return components
 
     @staticmethod
     def _pd_color_from_components(components: list[float]):  # type: ignore[no-untyped-def]

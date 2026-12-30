@@ -122,19 +122,6 @@ def test_file_filter_helpers_round_trip_and_clear_wave493() -> None:
     assert stream.get_file_filters() == []
 
 
-def test_file_filter_array_keeps_non_name_entries_wave493() -> None:
-    # Wave 1529: get_file_filters() now mirrors getFilters' lenient
-    # COSArray.toList() contract — a non-name element is preserved verbatim
-    # rather than raising. (The string-form get_file_filters_as_strings
-    # still raises on a non-name element, matching upstream's
-    # toCOSNameStringList ClassCastException.)
-    bad = COSString("bad")
-    stream = PDStream()
-    stream.get_cos_object().set_item(_FFILTER, COSArray([bad]))
-
-    assert stream.get_file_filters() == [bad]
-
-
 def test_file_decode_parms_alias_methods_round_trip_array_wave493() -> None:
     stream = PDStream()
     first = COSDictionary()

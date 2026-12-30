@@ -66,11 +66,13 @@ class PDFunctionType0(PDFunction):
     def get_function_type(self) -> int:
         return 0
 
-    def get_size(self) -> COSArray | None:
+    def get_size(self) -> COSArray:
+        """Return ``/Size``, or an empty array when it is missing or has
+        the wrong type."""
         item = self.get_cos_object().get_dictionary_object(_SIZE)
         if isinstance(item, COSArray):
             return item
-        return None
+        return COSArray()
 
     def set_size(self, size: COSArray | None) -> None:
         """Set ``/Size`` — one entry per input dimension (sample count
@@ -124,15 +126,12 @@ class PDFunctionType0(PDFunction):
         Upstream the method is private and used by ``getEncodeForParameter``
         and ``eval``; pypdfbox exposes it for parity / diagnostic callers
         that want the resolved array including the spec-default fill-in.
-        Returns ``None`` only when ``/Size`` is also absent (no shape to
-        synthesise defaults from).
+        The array is empty when ``/Size`` is also absent.
         """
         encode = self.get_encode()
         if encode is not None:
             return encode
         size = self.get_size()
-        if size is None:
-            return None
         # Default per PDF 32000-1 Table 38: (0, Size[i] - 1) per dim.
         synthesised = COSArray()
         for i in range(size.size()):
@@ -267,13 +266,13 @@ class PDFunctionType0(PDFunction):
                 f"[{_MIN_BITS}, {_MAX_BITS}]"
             )
         sizes = self._get_size_list()
-        if len(sizes) < num_in or any(s < 1 for s in sizes[:num_in]):
-            raise ValueError("/Size missing or invalid for declared input dimensions")
+        if len(sizes) < num_in:
+            raise ValueError("/Size is missing or shorter than the input dimensions")
         body = self._get_sample_bytes()
 
         total_cells = 1
         for i in range(num_in):
-            total_cells *= sizes[i]
+            total_cells *= max(sizes[i], 0)
         out: list[list[int]] = []
         for cell in range(self._available_cells(total_cells, num_out, bits, body)):
             coords: list[int] = []
@@ -378,8 +377,6 @@ class PDFunctionType0(PDFunction):
 
     def _get_size_list(self) -> list[int]:
         size = self.get_size()
-        if size is None:
-            return []
         out: list[int] = []
         for i in range(size.size()):
             item = size.get(i)
@@ -515,13 +512,13 @@ class PDFunctionType0(PDFunction):
                 f"[{_MIN_BITS}, {_MAX_BITS}]"
             )
         sizes = self._get_size_list()
-        if len(sizes) < num_in or any(s < 1 for s in sizes[:num_in]):
-            raise ValueError("/Size missing or invalid for declared input dimensions")
+        if len(sizes) < num_in:
+            raise ValueError("/Size is missing or shorter than the input dimensions")
         body = self._get_sample_bytes()
 
         total_cells = 1
         for i in range(num_in):
-            total_cells *= sizes[i]
+            total_cells *= max(sizes[i], 0)
         grid: list[list[float]] = []
         for cell in range(self._available_cells(total_cells, num_out, bits, body)):
             # Reconstruct per-axis coords for this linear index.
@@ -634,8 +631,8 @@ class PDFunctionType0(PDFunction):
             )
 
         sizes = self._get_size_list()
-        if len(sizes) < num_in or any(s < 1 for s in sizes[:num_in]):
-            raise ValueError("/Size missing or invalid for declared input dimensions")
+        if len(sizes) < num_in:
+            raise ValueError("/Size is missing or shorter than the input dimensions")
 
         # Upstream PDFBox (PDFunctionType0.eval, 3.0.7) ignores /Order entirely
         # and ALWAYS performs n-linear interpolation — there is no cubic branch
@@ -688,7 +685,9 @@ class PDFunctionType0(PDFunction):
             floors.append(f)
             fracs.append(frac)
 
-        body = self._get_sample_bytes()
+        # A grid with an empty dimension has no samples, they all read as 0.
+        no_samples = any(s < 1 for s in sizes[:num_in])
+        body = b"" if no_samples else self._get_sample_bytes()
         sample_max = (1 << bits) - 1
         n = num_in
 
@@ -701,8 +700,8 @@ class PDFunctionType0(PDFunction):
             # offset (0 or 1) as a binary number with axis 0 as the
             # least-significant bit.
             total = 1 << n
-            corners: list[float] = []
-            for idx in range(total):
+            corners: list[float] = [0.0] * total if no_samples else []
+            for idx in range(0 if no_samples else total):
                 coords: list[int] = []
                 for i in range(n):
                     pos = (idx >> i) & 1

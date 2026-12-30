@@ -95,7 +95,8 @@ class FDFField:
 
         - ``COSString`` → ``str``
         - ``COSName`` → ``str`` (without leading slash)
-        - ``COSArray`` (multi-select) → list of strings
+        - ``COSArray`` (multi-select) → list of strings, other entries are
+          skipped
         - ``COSStream`` → decoded text (``COSStream.to_text_string()``)
         - anything else → ``OSError`` (matches upstream ``IOException``)
         """
@@ -107,7 +108,7 @@ class FDFField:
         if isinstance(v, COSName):
             return v.name
         if isinstance(v, COSArray):
-            return [_cos_value_to_python(e) for e in v]
+            return v.to_cos_string_string_list()
         if isinstance(v, COSString):
             return v.get_string()
         if isinstance(v, COSStream):

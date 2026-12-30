@@ -123,9 +123,11 @@ class PDShadingType6(PDMeshBasedShadingType):
             return None
         lo = v.get_object(param_num * 2)
         hi = v.get_object(param_num * 2 + 1)
-        if not isinstance(lo, COSNumber) or not isinstance(hi, COSNumber):
-            return None
-        return (lo.float_value(), hi.float_value())
+        # A non-numeric bound reads as 0, as in upstream PDRange.
+        return (
+            lo.float_value() if isinstance(lo, COSNumber) else 0.0,
+            hi.float_value() if isinstance(hi, COSNumber) else 0.0,
+        )
 
     def get_number_of_color_components(self) -> int:
         """Return the number of color components for this shading.

@@ -47,9 +47,7 @@ class PDMarkInfo:
         self._dictionary.set_boolean(_SUSPECTS, value)
 
     def set_suspect(self, value: bool) -> None:
-        # Upstream-named mutator (PDFBox: setSuspect()). Upstream's
-        # implementation always writes ``false`` regardless of the argument
-        # (a longstanding bug); we write the actual value.
+        # Upstream-named mutator (PDFBox: setSuspect()).
         self.set_suspects(value)
 
     # ---------- pypdfbox enrichments ----------
