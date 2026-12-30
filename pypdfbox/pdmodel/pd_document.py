@@ -42,6 +42,7 @@ _RESOURCE_CACHE_UNSET = object()
 # (mirrors ``StandardSecurityHandler.FILTER``; kept as a literal here to avoid a
 # module-load circular import and to stay stable under decrypt-path test doubles).
 _STANDARD_SECURITY_FILTER = "Standard"
+_PUBLIC_KEY_SECURITY_FILTER = "Adobe.PubSec"
 
 
 # Source-type alias for ``PDDocument.load`` — same shape as ``Loader.load_pdf``.
@@ -262,21 +263,29 @@ class PDDocument:
         cls,
         source: PDDocumentSource,
         password: str | bytes | None = None,
+        *,
+        key_store: BinaryIO | bytes | bytearray | str | os.PathLike[str] | None = None,
+        alias: str | None = None,
     ) -> PDDocument:
         """Convenience classmethod — forwards to ``Loader.load_pdf`` and
         wraps the result in a ``PDDocument``. Matches PRD §7's example
         usage ``with PDDocument.load(path) as doc: …``.
 
         When ``password`` is supplied the document is auto-decrypted on
-        load (mirrors ``PDDocument.load(File, String)`` upstream)."""
+        load (mirrors ``PDDocument.load(File, String)`` upstream).
+        ``key_store`` and ``alias`` open a document encrypted with a
+        certificate, see :meth:`Loader.load_pdf`."""
         # Local import to avoid a circular import at module load time.
         from pypdfbox.loader import Loader
 
-        cos_doc = (
-            Loader.load_pdf(source)
-            if password is None
-            else Loader.load_pdf(source, password)
-        )
+        if key_store is not None:
+            cos_doc = Loader.load_pdf(
+                source, password, key_store=key_store, alias=alias
+            )
+        elif password is None:
+            cos_doc = Loader.load_pdf(source)
+        else:
+            cos_doc = Loader.load_pdf(source, password)
         return cls(cos_doc)
 
     # ---------- COS surface ----------
@@ -1060,7 +1069,7 @@ class PDDocument:
         ``PDEncryption`` to the document. ``Loader.load_pdf`` passes the
         parser's instance here, so the key is not derived a second time; the
         handler is used only when it wraps this document's /Encrypt
-        dictionary under the Standard /Filter."""
+        dictionary."""
         from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
         from pypdfbox.pdmodel.encryption.standard_security_handler import (
             StandardSecurityHandler,
@@ -1094,6 +1103,15 @@ class PDDocument:
         # (``StandardSecurityHandler.FILTER``); compare on the name so the check
         # is independent of the handler-class binding instantiated below.
         filter_name = encryption.get_filter()
+        if filter_name == _PUBLIC_KEY_SECURITY_FILTER:
+            if prepared_handler is not None:
+                # Prepared by the parser with the key store.
+                self._apply_decryption(encryption, prepared_handler)
+                return
+            raise OSError(
+                "Provided decryption material is not compatible with the document - "
+                "did you pass a null keyStore?"
+            )
         if filter_name != _STANDARD_SECURITY_FILTER:
             raise OSError(f"No security handler for filter {filter_name}")
 

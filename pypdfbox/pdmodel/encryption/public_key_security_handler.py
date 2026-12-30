@@ -4,7 +4,8 @@ Mirrors ``org.apache.pdfbox.pdmodel.encryption.PublicKeySecurityHandler``.
 
 Decrypt path walks the ``/Recipients`` CMS-enveloped blobs on an
 ``/Encrypt`` dictionary, decrypts the first one that matches the supplied
-private key (via ``cryptography.hazmat.primitives.serialization.pkcs7``),
+private key (via ``cryptography.hazmat.primitives.serialization.pkcs7``, or
+``_cms_envelope`` for the RC2 and 3DES envelopes that module can't open),
 and derives the file-encryption key per PDF 32000-1 §7.6.5.
 
 Encrypt path generates a 20-byte seed, builds a one-recipient PKCS#7
@@ -85,9 +86,9 @@ class PublicKeySecurityHandler(SecurityHandler):
         from .public_key_decryption_material import PublicKeyDecryptionMaterial
 
         if not isinstance(decryption_material, PublicKeyDecryptionMaterial):
-            raise TypeError(
-                "prepare_for_decryption expects PublicKeyDecryptionMaterial, "
-                f"got {type(decryption_material).__name__}"
+            raise OSError(
+                "Provided decryption material is not compatible with the document - "
+                "did you pass a null keyStore?"
             )
 
         # Stash the material on the base so callers (e.g. PDDocument) can
@@ -99,7 +100,7 @@ class PublicKeySecurityHandler(SecurityHandler):
         cert = decryption_material.get_certificate()
         private_key = decryption_material.get_private_key()
         if cert is None or private_key is None:
-            raise ValueError(
+            raise OSError(
                 "PublicKeyDecryptionMaterial is missing a certificate or private key"
             )
 
@@ -118,7 +119,7 @@ class PublicKeySecurityHandler(SecurityHandler):
             if default_cf is not None:
                 recipients_array = default_cf.get_recipients()
         if recipients_array is None or recipients_array.size() == 0:
-            raise ValueError(
+            raise OSError(
                 "/Recipients array missing or empty on /Encrypt dictionary "
                 "(checked both the top level and /CF /DefaultCryptFilter)"
             )
@@ -129,46 +130,43 @@ class PublicKeySecurityHandler(SecurityHandler):
         for i in range(recipients_array.size()):
             entry = recipients_array.get_object(i)
             if not isinstance(entry, COSString):
-                raise ValueError(
+                raise OSError(
                     f"/Recipients[{i}] is not a COSString (got {type(entry).__name__})"
                 )
             recipient_blobs.append(entry.get_bytes())
 
         envelope_plaintext: bytes | None = None
         rsa_private_key = cast("RSAPrivateKey", private_key)
-        unsupported_algo: bool = False
+        failures: list[str] = []
         for blob in recipient_blobs:
             try:
-                envelope_plaintext = pkcs7.pkcs7_decrypt_der(
-                    blob, cert, rsa_private_key, options=[]
-                )
-            except UnsupportedAlgorithm:
-                # The CMS envelope uses a content-encryption cipher the
-                # ``cryptography`` PKCS#7 backend can't decrypt (it supports
-                # AES-128/256-CBC only). Apache PDFBox and Acrobat default to
-                # RC2-CBC for the recipient envelope, which OpenSSL no longer
-                # exposes — so a PDFBox/Acrobat-produced public-key file is not
-                # decryptable here regardless of the private key. Flag it so the
-                # final error names the real cause instead of "wrong key".
-                unsupported_algo = True
-                continue
+                try:
+                    envelope_plaintext = pkcs7.pkcs7_decrypt_der(
+                        blob, cert, rsa_private_key, options=[]
+                    )
+                except UnsupportedAlgorithm:
+                    # The library opens AES envelopes only; PDFBox writes RC2.
+                    from . import _cms_envelope
+
+                    envelope_plaintext = _cms_envelope.decrypt(
+                        blob, cert, rsa_private_key
+                    )
+            except UnsupportedAlgorithm as exc:
+                failures.append(str(exc))
             except Exception:  # try every recipient before giving up
                 continue
             if envelope_plaintext is not None:
                 break
 
         if envelope_plaintext is None:
-            if unsupported_algo:
-                raise UnsupportedAlgorithm(
-                    "Recipient envelope uses an unsupported CMS content cipher "
-                    "(e.g. RC2-CBC, the Apache PDFBox / Acrobat default). The "
-                    "cryptography PKCS#7 backend decrypts AES-128/256-CBC "
-                    "envelopes only; RC2 is not exposed by OpenSSL. pypdfbox "
-                    "writes AES envelopes, which interoperate; reading a "
-                    "PDFBox-RC2 public-key file is not supported."
-                )
-            raise ValueError(
-                "Supplied private key matched none of the /Recipients envelopes"
+            from . import _cms_envelope
+
+            for blob in recipient_blobs:
+                failures.extend(_cms_envelope.describe_recipients(blob, cert))
+            raise OSError(
+                f"The certificate matches none of {len(recipient_blobs)} recipient "
+                "entries, or the private key does not belong to it"
+                + "".join(f"\n{i}: {text}" for i, text in enumerate(failures, 1))
             )
 
         # Upstream PublicKeySecurityHandler#prepareForDecryption (Java line
@@ -178,7 +176,7 @@ class PublicKeySecurityHandler(SecurityHandler):
         # perms(4); anything else is corruption, so reject it strictly rather
         # than tolerantly truncating.
         if len(envelope_plaintext) != _SEED_LENGTH + 4:
-            raise ValueError(
+            raise OSError(
                 f"The enveloped data does not contain 24 bytes "
                 f"(got {len(envelope_plaintext)})"
             )

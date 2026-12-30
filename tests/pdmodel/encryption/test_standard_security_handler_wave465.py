@@ -45,7 +45,7 @@ def _legacy_encryption(
 def test_wave465_prepare_for_decryption_rejects_wrong_material_type() -> None:
     handler = StandardSecurityHandler()
 
-    with pytest.raises(TypeError, match="StandardDecryptionMaterial"):
+    with pytest.raises(OSError, match="not compatible"):
         handler.prepare_for_decryption(PDEncryption(), b"", object())
 
 

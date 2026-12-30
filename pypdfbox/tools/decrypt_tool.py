@@ -27,7 +27,12 @@ class Decrypt:
             raise OSError("infile is required")
         out = self.outfile if self.outfile is not None else self.infile
         try:
-            with PDDocument.load(self.infile, self.password or "") as document:
+            with PDDocument.load(
+                self.infile,
+                self.password or "",
+                key_store=self.key_store,
+                alias=self.alias,
+            ) as document:
                 if not document.is_encrypted():
                     sys.stderr.write("Error: Document is not encrypted.\n")
                     return 1

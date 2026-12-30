@@ -174,8 +174,8 @@ def test_decrypt_tool_default_outfile_overwrites_input(tmp_path: Path) -> None:
 
 
 def test_decrypt_tool_keystore_and_alias_attrs_recorded(tmp_path: Path) -> None:
-    """``-keyStore`` / ``-alias`` populate the runner attributes even if
-    the cert-decrypt path itself isn't wired."""
+    """``-keyStore`` / ``-alias`` are accepted for an unencrypted
+    document, whose key store is never read."""
     # We construct the runner directly so we don't trip the missing-file
     # OSError in decrypt_pdf — the goal is to cover the attribute
     # assignments in ``main()``.

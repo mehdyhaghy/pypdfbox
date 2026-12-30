@@ -35,6 +35,7 @@ class _NoDocumentParser:
         access: object,
         decryption_password: str | bytes | None = None,
         scratch_file: object | None = None,
+        **_key_store_arguments: object,
     ) -> None:
         self.access = access
 
@@ -84,6 +85,7 @@ class _EncryptedParser:
         access: object,
         decryption_password: str | bytes | None = None,
         scratch_file: object | None = None,
+        **_key_store_arguments: object,
     ) -> None:
         self.access = access
 

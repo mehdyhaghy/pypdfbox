@@ -143,10 +143,20 @@ with PDDocument.load("plain.pdf") as doc:
 Alice lands in her own envelope; Bob and Carol share an envelope
 because they have identical permissions.
 
-To open a public-key encrypted document, load the document with the
-matching private key and certificate (typically from a PKCS#12
-keystore) — see `pypdfbox decrypt --keyStore ...` in
-[the CLI guide](cli.md).
+To open a document that is encrypted with a certificate, pass a PKCS#12
+key store with the matching certificate and private key. `password` is
+the password of the key store:
+
+```python
+with PDDocument.load("locked-pubkey.pdf", "p12-pin", key_store="alice.p12") as doc:
+    print(doc.get_number_of_pages())
+```
+
+`key_store` can be a path, bytes or a binary stream, and `alias` names
+the entry to use if there is more than one. `Loader.load_pdf` takes the
+same arguments, and `pypdfbox decrypt -keyStore ...` removes the
+encryption, see [the CLI guide](cli.md). Files written by PDFBox and
+Acrobat open too.
 
 ## See also
 

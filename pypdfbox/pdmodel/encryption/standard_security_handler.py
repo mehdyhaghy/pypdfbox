@@ -970,9 +970,7 @@ class StandardSecurityHandler(SecurityHandler):
         decryption_material: object,
     ) -> None:
         if not isinstance(decryption_material, StandardDecryptionMaterial):
-            raise TypeError(
-                "StandardSecurityHandler requires StandardDecryptionMaterial"
-            )
+            raise OSError("Decryption material is not compatible with the document")
 
         # Upstream takes a ``COSArray`` for ``documentIDArray`` and pulls
         # bytes from element 0; pypdfbox callers usually pass raw bytes

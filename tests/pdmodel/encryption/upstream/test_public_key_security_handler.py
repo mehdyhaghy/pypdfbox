@@ -180,7 +180,7 @@ def test_wrong_private_key_raises_value_error() -> None:
     # raises "does not contain 24 bytes" for that case too). Either way the
     # wrong key must be rejected.
     with pytest.raises(
-        ValueError, match="matched none|does not contain 24 bytes"
+        OSError, match="matches none|does not contain 24 bytes"
     ):
         decrypt_handler.prepare_for_decryption(
             doc.encryption, b"\x00" * 16, material
@@ -197,7 +197,7 @@ def test_rejects_non_public_key_material() -> None:
         StandardDecryptionMaterial,
     )
 
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError, match="null keyStore"):
         handler.prepare_for_decryption(
             PDEncryption(),
             b"id",

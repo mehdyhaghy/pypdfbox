@@ -331,8 +331,7 @@ def test_validation_time_stamp_sign_time_stamp_appends_token() -> None:
 def test_decrypt_run_keystore_oserror_branch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """``_load_pkcs12_keystore`` raises ``FileNotFoundError`` (OSError
-    subclass) when the keystore file doesn't exist — covers lines 161-165."""
+    """A key store file that doesn't exist gives exit code 4."""
     src = _make_encrypted_pdf(tmp_path / "enc.pdf")
     missing_keystore = tmp_path / "does-not-exist.p12"
     out = tmp_path / "out.pdf"

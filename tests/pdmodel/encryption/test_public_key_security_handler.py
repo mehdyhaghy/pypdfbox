@@ -1,5 +1,8 @@
+from pathlib import Path
+
 import pytest
 
+from pypdfbox.pdmodel import PDDocument
 from pypdfbox.pdmodel.encryption.access_permission import AccessPermission
 from pypdfbox.pdmodel.encryption.public_key_decryption_material import (
     PublicKeyDecryptionMaterial,
@@ -11,6 +14,7 @@ from pypdfbox.pdmodel.encryption.public_key_recipient import PublicKeyRecipient
 from pypdfbox.pdmodel.encryption.public_key_security_handler import (
     PublicKeySecurityHandler,
 )
+from pypdfbox.text import PDFTextStripper
 from tests._rsa_key_pool import pooled_rsa_key
 
 
@@ -147,7 +151,7 @@ def test_prepare_for_decryption_rejects_wrong_material_type() -> None:
     from pypdfbox.pdmodel.encryption.pd_encryption import PDEncryption
 
     handler = PublicKeySecurityHandler()
-    with pytest.raises(TypeError):
+    with pytest.raises(OSError, match="null keyStore"):
         handler.prepare_for_decryption(PDEncryption(), b"id", object())
 
 
@@ -160,7 +164,7 @@ def test_prepare_for_decryption_requires_recipient_array() -> None:
     # /Recipients lookup branch instead.
     material._certificate = object()  # type: ignore[assignment]
     material._private_key_raw = object()  # type: ignore[assignment]
-    with pytest.raises(ValueError, match="Recipients"):
+    with pytest.raises(OSError, match="Recipients"):
         handler.prepare_for_decryption(PDEncryption(), b"id", material)
 
 
@@ -497,3 +501,26 @@ def test_compute_recipients_field_picks_aes256_for_256_bit_policy() -> None:
     envelopes = handler.compute_recipients_field(b"\x00" * 20)
     assert len(envelopes) == 1
     assert envelopes[0][0] == 0x30
+
+
+_FIXTURES = Path(__file__).parents[2] / "fixtures" / "pdmodel" / "encryption"
+
+
+def test_opens_rc2_envelope_written_by_pdfbox() -> None:
+    """PDFBox encrypts the recipient envelopes with RC2."""
+    source = _FIXTURES / "pdfbox_3_0_8_rc2_envelope.pdf"
+    with PDDocument.load(source, "test1", key_store=_FIXTURES / "test1.pfx") as doc:
+        assert PDFTextStripper().get_text(doc).strip() == "Test"
+    with pytest.raises(OSError, match=r"serial-#: rid 2 vs\. cert 3"):
+        PDDocument.load(source, "test2", key_store=_FIXTURES / "test2.pfx")
+    with pytest.raises(OSError, match="null keyStore"):
+        PDDocument.load(source, "test1")
+
+
+def test_key_store_does_not_open_a_password_protected_document() -> None:
+    with pytest.raises(OSError, match="not compatible"):
+        PDDocument.load(
+            _FIXTURES / "rc4_128_empty_user_password.pdf",
+            "test1",
+            key_store=_FIXTURES / "test1.pfx",
+        )

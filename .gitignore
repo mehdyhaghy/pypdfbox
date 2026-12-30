@@ -58,6 +58,9 @@ node_modules/
 *.key
 *.pfx
 *.p12
+# Public test certificates of Apache PDFBox
+!tests/fixtures/pdmodel/encryption/*.pfx
+!tests/fixtures/pdmodel/encryption/*.p12
 *.pkcs12
 *.keystore
 *.jks
